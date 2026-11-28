@@ -68,7 +68,7 @@ Hessian: per-pair 12×12 Hessians are projected to positive semi-definite (eigen
 
 ### 1.4 Obstacle potential (`contact/obstacle.py`)
 Rigid obstacles provide a signed distance φ(x) with exact ∇φ and ∇²φ:
-`PlaneObstacle`, `SphereObstacle`, `CapsuleObstacle` (probe: sphere tip + shaft as one capsule), `CylinderObstacle` (infinite or capped), `MeshObstacle` (closest-point Euclidean distance on triangles with angle-weighted pseudonormal sign; requires a closed, consistently oriented surface or an explicit open-surface side).
+`PlaneObstacle`, `SphereObstacle`, `CapsuleObstacle` (probe: sphere tip + shaft as one capsule), `CylinderObstacle` (infinite or capped), `MeshObstacle` (closest-point Euclidean distance on triangles with angle-weighted pseudonormal sign; exact for a closed, consistently oriented surface, which is auto-reoriented per connected component by nesting depth (even depth outward, odd depth inward, so hollow-shell cavities work; components must not intersect); for an open surface the face winding defines the free side).
 
 Two potentials, chosen per obstacle contact:
 - `"barrier"` (default for full-order): E = κ Σ_i A_i b(φ_i²)/d̂² for φ_i > 0; requires φ_i > 0 at the start.
@@ -251,6 +251,7 @@ Deleted when their replacement lands (phase in brackets). No aliases, no compati
 Each phase ends with a report and **stops for user review** before the next one starts.
 
 ### Phase 1 — Geometry kernels
+Status (2026-11-28): implemented; three `tester` review rounds, gate judged met by `tester`. Fixed: near-parallel EE branch switch, multi-component mesh orientation (now pseudonormal containment per component, bounding-box pruned), ill-conditioned 2×2 normal equations (dual-basis kernel), thin-triangle region test, orientation memory, zero-thickness sheets/folds rejected with ValueError. 223 tests pass; 1 strict xfail documents the thin-triangle (a_rel ~1e-9) input-conditioning limit. Known: 1e-6 accuracy needs a_rel ≳ 5e-6 at h = 0.1 L (Phase 2 surface builder should warn below ~1e-6). Awaiting user sign-off.
 Build: `distance.py` (PT, EE, all sub-branches, mollifier), `barrier.py`, `obstacle.py` (all obstacle types), the friction smoothing functions f₀/f₁, and the `inverse/observation.py` import.
 Gate (tests written by `tester`):
 - FD gradient and Hessian vs. analytical, relative error < 10⁻⁶, on randomized configurations covering every branch (PP/PE/PT/EE, parallel edges, near-zero distance).
@@ -295,12 +296,12 @@ Gate: every equation in the docs links to the method that implements it and matc
 
 | ID | Question | Proposal |
 |---|---|---|
-| D1 | Add nonlinear strain energy to all materials/elements/domains (needed for the energy line search)? | **Yes**, in Phase 3. Residual-norm fallback otherwise. |
+| D1 | Add nonlinear strain energy to all materials/elements/domains (needed for the energy line search)? | **Yes** (agreed 2026-11-28), in Phase 3. |
 | D2 | Contact dynamics with Newmark β = 1/4, γ = 1/2 (generalized-α kept only without contact)? | **Yes** (agreed). |
 | D3 | Barrier implemented in-house (not `ipctk`)? | **Yes** (agreed). |
-| D4 | Default d̂ = 0.1 · mean surface edge length? Gives a visible gap up to d̂ (≈0.36 mm on the 1102 brain mesh). | **Yes**; smaller for benchmarks needing precision. |
-| D5 | Remove contact velocity damping (`c_damping`) entirely? | **Yes**; Rayleigh damping covers physical dissipation. |
-| D6 | Move Hertz analytical solutions out of the library into the test/verification code? | **Yes**; they are reference data, not simulation features. |
+| D4 | Default d̂ = 0.1 · mean surface edge length? Gives a visible gap up to d̂ (≈0.36 mm on the 1102 brain mesh). | **Yes** (agreed 2026-11-28); smaller for benchmarks needing precision. |
+| D5 | Remove contact velocity damping (`c_damping`) entirely? | **Yes** (agreed 2026-11-28); Rayleigh damping covers physical dissipation. |
+| D6 | Move Hertz analytical solutions out of the library into the test/verification code? | **Yes** (agreed 2026-11-28); they are reference data, not simulation features. |
 | D7 | Brain–skull: if the brain and the decimated skull already intersect at the start, use `potential="penalty"` for the skull, or fix the mesh so the barrier can be used? | Check in Phase 2; decide then. |
 
 ---

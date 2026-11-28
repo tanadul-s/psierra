@@ -41,7 +41,7 @@ import numpy as np
 import scipy.sparse as spsp
 import vtk
 
-from psierra.collision.triangle import TriangleContactGeometry
+from psierra.contact.distance import PointTriangleDistance
 from psierra.mesh.surface import SurfaceMesh
 from psierra.mesh.volumetric import VolumetricMesh
 from psierra.reduction.basis import PODBasis
@@ -374,7 +374,10 @@ class SensorObservationOperator:
             vertices = smesh.nodes[face_local_nodes]  # (3, 3)
 
             # Compute exact non-negative Voronoi barycentric weights
-            weights_arr = TriangleContactGeometry.closest_barycentric(closest, vertices)
+            _, weights_batch, _ = PointTriangleDistance.compute_closest_points(
+                np.asarray(closest)[None], vertices[None]
+            )
+            weights_arr = weights_batch[0]
             weights = (float(weights_arr[0]), float(weights_arr[1]), float(weights_arr[2]))
 
             # Map local surface node indices to global volumetric node indices
