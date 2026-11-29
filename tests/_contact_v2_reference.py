@@ -113,3 +113,213 @@ def barrier(s: np.ndarray, s_hat: float) -> tuple[np.ndarray, np.ndarray, np.nda
         0.0,
     )
     return b, db, d2b
+
+
+# ---------------------------------------------------------------------------
+# Improved max approximator (contract §1.3a; Li et al. 2023, Convergent IPC §4.2–4.3)
+# ---------------------------------------------------------------------------
+
+
+def _surface_topology(F: np.ndarray, n_v: int) -> dict:
+    """Edges (sorted rows), faces per edge, interior edges/vertices and valence of one surface."""
+    directed = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    E, counts = np.unique(np.sort(directed, axis=1), axis=0, return_counts=True)
+    interior_edge = counts == 2
+    boundary_vertex = np.zeros(n_v, dtype=bool)
+    boundary_vertex[E[~interior_edge].ravel()] = True
+    valence = np.bincount(E.ravel(), minlength=n_v)
+    return {"E": E, "interior_edge": interior_edge, "interior_vertex": ~boundary_vertex, "valence": valence}
+
+
+class ImprovedMaxReference:
+    """Brute-force contact energy of contract §1.3a over *all* primitives (no broad phase).
+
+    E_c = κ/d̂² [ α Σ_x (A_x/2) Ψ_s(x) + (1 − α) Σ_e (A_e/2) Ψ_w(e) ],
+
+    Ψ_s(x) = Σ_{t ∌ x} b(x,t) − Σ_{e ∈ E_int, e ⊄ St(x)} b(x,e) + Σ_{y ∈ V_int, y ∉ St(x)} b(x,y),
+    Ψ_w(e) = Σ_{e' ∩ e = ∅} b(e,e') − Σ_{y ∉ e} (ρ(y) − 1) b(y,e).
+
+    Written from the formulas, one vertex / edge at a time:
+    - vertices are identified by their global row (``rows``) for every incidence test;
+    - St(x) = all faces containing row(x), their edges and their vertices;
+    - E_int / V_int / ρ are computed per surface (an edge is interior when two faces
+      of its own surface share it);
+    - without self-contact a primitive is admissible only if it belongs to another
+      surface than x (or e);
+    - A_x = (1/3) Σ incident face areas, A_e = (1/3) Σ incident face areas (reference X);
+    - d̂ = ρ_d h̄ (h̄ mean edge length over all surfaces), κ = κ̂ E / d̂.
+    """
+
+    def __init__(self, parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> None:
+        X, F, E, rows, Av, Ae, sv, sf, se, int_e, int_v, val = ([] for _ in range(12))
+        off = 0
+        for k, (Xk, Fk, rk) in enumerate(parts):
+            Xk, Fk = np.asarray(Xk, dtype=np.float64), np.asarray(Fk, dtype=np.int64)
+            topo = _surface_topology(Fk, len(Xk))
+            Ek = topo["E"]
+            area = triangle_areas(Xk, Fk)
+            av = np.zeros(len(Xk))
+            for j in range(3):
+                np.add.at(av, Fk[:, j], area / 3.0)
+            lookup = {tuple(e): i for i, e in enumerate(Ek)}
+            ae = np.zeros(len(Ek))
+            for f, a in zip(Fk, area):
+                for i, j in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+                    ae[lookup[(min(i, j), max(i, j))]] += a / 3.0
+            X.append(Xk)
+            F.append(Fk + off)
+            E.append(Ek + off)
+            rows.append(np.asarray(rk, dtype=np.int64))
+            Av.append(av)
+            Ae.append(ae)
+            sv.append(np.full(len(Xk), k))
+            sf.append(np.full(len(Fk), k))
+            se.append(np.full(len(Ek), k))
+            int_e.append(topo["interior_edge"])
+            int_v.append(topo["interior_vertex"])
+            val.append(topo["valence"])
+            off += len(Xk)
+        self.X, self.F, self.E = np.vstack(X), np.vstack(F), np.vstack(E)
+        self.rows = np.concatenate(rows)
+        self.Av, self.Ae = np.concatenate(Av), np.concatenate(Ae)
+        self.sv, self.sf, self.se = np.concatenate(sv), np.concatenate(sf), np.concatenate(se)
+        self.interior_edge, self.interior_vertex = np.concatenate(int_e), np.concatenate(int_v)
+        self.valence = np.concatenate(val)
+        self.hbar = float(np.mean(np.linalg.norm(self.X[self.E[:, 1]] - self.X[self.E[:, 0]], axis=1)))
+        r = self.rows
+        self.face_rows = r[self.F]
+        self.edge_rows = r[self.E]
+        # Closed star of each vertex, by global row.
+        self.star_vertices: list[set[int]] = []
+        self.star_edges: list[set[tuple[int, int]]] = []
+        for i in range(len(self.X)):
+            fr = self.face_rows[np.any(self.face_rows == r[i], axis=1)]
+            self.star_vertices.append(set(fr.ravel().tolist()))
+            self.star_edges.append(
+                {tuple(sorted((int(f[a]), int(f[b])))) for f in fr for a, b in ((0, 1), (1, 2), (2, 0))}
+            )
+
+    def parameters(self, rho: float, kappa_hat: float, E: float) -> tuple[float, float]:
+        dhat = rho * self.hbar
+        return dhat, kappa_hat * E / dhat
+
+    def terms(self, x: np.ndarray, self_contact: bool, alpha: float, dhat: float) -> dict:
+        """All terms with s < ŝ: {(kind, key): [weight, s, local vertices]} (weights without κ/d̂²).
+
+        Keys: PT (x, f), EE (e, e') with e < e', PE (point, edge) (Ψ_s and Ψ_w merged),
+        PP (x, y) ordered.
+        """
+        y = np.asarray(x, dtype=np.float64)[self.rows]
+        s_hat = dhat * dhat
+        out: dict = {}
+
+        def add(key: tuple, w: float, s: float, verts: tuple) -> None:
+            if s >= s_hat or w == 0.0:
+                return
+            if key in out:
+                out[key][0] += w
+            else:
+                out[key] = [w, s, verts]
+
+        nv, ne = len(self.X), len(self.E)
+        for i in range(nv):
+            ok_f = np.ones(len(self.F), bool) if self_contact else self.sf != self.sv[i]
+            ok_e = np.ones(ne, bool) if self_contact else self.se != self.sv[i]
+            ok_v = np.ones(nv, bool) if self_contact else self.sv != self.sv[i]
+            ri = self.rows[i]
+            wx = alpha * 0.5 * self.Av[i]
+            # PT: triangles not containing x.
+            fs = np.flatnonzero(ok_f & np.all(self.face_rows != ri, axis=1))
+            if fs.size:
+                t = y[self.F[fs]]
+                d = point_triangle_distance(np.repeat(y[i][None], fs.size, 0), t[:, 0], t[:, 1], t[:, 2])
+                for f, dd in zip(fs, d):
+                    add(("PT", (i, int(f))), wx, dd * dd, (i, *self.F[f]))
+            # PE (Ψ_s): interior edges not in St(x).
+            for e in np.flatnonzero(ok_e & self.interior_edge):
+                if tuple(sorted(self.edge_rows[e].tolist())) in self.star_edges[i]:
+                    continue
+                a, b = self.E[e]
+                d = point_segment_distance(y[i][None], y[a][None], y[b][None])[0]
+                add(("PE", (i, int(e))), -wx, d * d, (i, a, b))
+            # PP: interior vertices not in St(x).
+            for j in np.flatnonzero(ok_v & self.interior_vertex):
+                if self.rows[j] in self.star_vertices[i]:
+                    continue
+                add(("PP", (i, int(j))), wx, float(np.sum((y[i] - y[j]) ** 2)), (i, j))
+
+        if alpha < 1.0:
+            for e in range(ne):
+                we = (1.0 - alpha) * 0.5 * self.Ae[e]
+                ok_e = np.ones(ne, bool) if self_contact else self.se != self.se[e]
+                ok_v = np.ones(nv, bool) if self_contact else self.sv != self.se[e]
+                re = self.edge_rows[e]
+                a0, a1 = self.E[e]
+                # EE: edges disjoint from e (each unordered pair receives A_e/2 from both sides).
+                gs = np.flatnonzero(ok_e & ~np.any(np.isin(self.edge_rows, re), axis=1))
+                if gs.size:
+                    eb = self.E[gs]
+                    n = gs.size
+                    d = segment_segment_distance(
+                        np.repeat(y[a0][None], n, 0), np.repeat(y[a1][None], n, 0), y[eb[:, 0]], y[eb[:, 1]]
+                    )
+                    for g, (b0, b1), dd in zip(gs, eb, d):
+                        key = ("EE", (min(e, int(g)), max(e, int(g))))
+                        add(key, we, dd * dd, (a0, a1, b0, b1) if e < g else (b0, b1, a0, a1))
+                # PE (Ψ_w): vertices y not on e, weight −(ρ(y) − 1).
+                js = np.flatnonzero(ok_v & ~np.isin(self.rows, re))
+                if js.size:
+                    n = js.size
+                    d = point_segment_distance(y[js], np.repeat(y[a0][None], n, 0), np.repeat(y[a1][None], n, 0))
+                    for j, dd in zip(js, d):
+                        add(("PE", (int(j), e)), -we * (self.valence[j] - 1), dd * dd, (j, a0, a1))
+        return out
+
+    def energy(self, x: np.ndarray, self_contact: bool, alpha: float, rho: float, kappa_hat: float, E: float) -> float:
+        dhat, kappa = self.parameters(rho, kappa_hat, E)
+        terms = self.terms(x, self_contact, alpha, dhat)
+        total = sum(w * barrier(np.array([s]), dhat * dhat)[0][0] for w, s, _ in terms.values())
+        return float(kappa * total / dhat**2)
+
+    def diagnostics(
+        self, x: np.ndarray, self_contact: bool, alpha: float, rho: float, kappa_hat: float, E: float
+    ) -> tuple[int, float]:
+        """(number of active terms, signed Σ −∂E_k/∂d_k)."""
+        dhat, kappa = self.parameters(rho, kappa_hat, E)
+        terms = self.terms(x, self_contact, alpha, dhat)
+        force = 0.0
+        for w, s, _ in terms.values():
+            db = barrier(np.array([s]), dhat * dhat)[1][0]
+            force += -kappa / dhat**2 * w * db * 2.0 * np.sqrt(s)
+        return len(terms), float(force)
+
+    def point_term(self, x: np.ndarray, i: int, self_contact: bool, dhat: float) -> float:
+        """Ψ_s(x_i) [L^2·...] = Σ of the point's barrier terms (α = 1, no area factor)."""
+        terms = self.terms(x, self_contact, 1.0, dhat)
+        s_hat = dhat * dhat
+        total = 0.0
+        for (kind, key), (w, s, _) in terms.items():
+            if key[0] == i:
+                total += np.sign(w) * barrier(np.array([s]), s_hat)[0][0]
+        return float(total)
+
+    def edge_term(self, x: np.ndarray, e: int, self_contact: bool, dhat: float) -> float:
+        """Ψ_w(e) by brute force (no area factor)."""
+        yv = np.asarray(x, dtype=np.float64)[self.rows]
+        s_hat = dhat * dhat
+        re = self.edge_rows[e]
+        a0, a1 = self.E[e]
+        ok_e = ~np.any(np.isin(self.edge_rows, re), axis=1)
+        ok_v = ~np.isin(self.rows, re)
+        if not self_contact:
+            ok_e &= self.se != self.se[e]
+            ok_v &= self.sv != self.se[e]
+        gs, js = np.flatnonzero(ok_e), np.flatnonzero(ok_v)
+        eb = self.E[gs]
+        d_ee = segment_segment_distance(
+            np.repeat(yv[a0][None], gs.size, 0), np.repeat(yv[a1][None], gs.size, 0), yv[eb[:, 0]], yv[eb[:, 1]]
+        )
+        d_pe = point_segment_distance(yv[js], np.repeat(yv[a0][None], js.size, 0), np.repeat(yv[a1][None], js.size, 0))
+        return float(
+            barrier(d_ee**2, s_hat)[0].sum() - np.sum((self.valence[js] - 1) * barrier(d_pe**2, s_hat)[0])
+        )

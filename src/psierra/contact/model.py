@@ -2,34 +2,26 @@
 
 Contact v2, Phase 2 (see ``.agents/contracts/contact_v2.md`` §1.3, §1.4, §2.2–§2.5).
 
-Surface contact (deformable–deformable and self-contact), barrier potential:
+Surface contact (deformable–deformable and self-contact), barrier potential,
+improved max approximator (contract §1.3a; Li et al. 2023, §4.2–4.3):
 
-    E_c(x) = κ Σ_k w_k m_k(x) b(s_k(x)) / d̂²        [F·L]
+    E_c(x) = κ/d̂² [ α Σ_x (A_x/2) Ψ_s(x) + (1 − α) Σ_e (A_e/2) Ψ_w(e) ]     [F·L]
 
-    s_k   squared distance of primitive pair k (point–triangle or edge–edge)
-    b     log barrier with activation ŝ = d̂² (``BarrierPotential``)
-    m_k   edge–edge mollifier (1 for point–triangle pairs)
-    w_k   area weight: A_v / 2 for a point–triangle pair (vertex area; each
-          body pair is seen from both sides), (A_a + A_b) / 2 for an edge–edge
-          pair (each unordered edge pair appears once)
-    d̂    = ρ_d h̄, h̄ mean reference surface edge length
-    κ    = κ̂ E_ref / d̂ (contact pressure scale ≈ κ̂ E_ref)
-
-Every candidate pair contributes on its own closest-feature branch; pairs that
-see the same feature (a vertex near an edge shared by two triangles, for
-example) are not merged. Known limitation (strict xfail
-``test_flat_contact_force_is_independent_of_lateral_position``): the normal
-force on a point at fixed gap above a flat triangulated surface depends on its
-lateral position (measured 87× larger above a mesh vertex than above a face
-centroid), and a tangential force appears on a frictionless flat surface. The
-formulation is under review (contract §1.3).
+    Ψ_s(x)  Σ point–triangle barriers − Σ point–edge (interior edges)
+            + Σ point–point (interior vertices): ≈ max over triangles
+    Ψ_w(e)  Σ edge–edge barriers − Σ (valence − 1) point–edge barriers
+    b       log barrier on squared distance, activation ŝ = d̂² (``BarrierPotential``)
+    A_x, A_e  reference vertex / edge areas (``ContactSurface``)
+    d̂     = ρ_d h̄, h̄ mean reference surface edge length
+    κ      = κ̂ E_ref / d̂ (contact pressure scale ≈ κ̂ E_ref)
+    α      = ``point_fraction`` (default 1: point term only; see ``SurfaceContact``)
 
 Obstacle contact (rigid obstacles with signed distance φ, |∇φ| = 1):
 
     barrier:  E = κ Σ_i A_i b(φ_i²) / d̂²,      requires φ_i > 0
     penalty:  E = ½ k_n Σ_i A_i ⟨−φ_i⟩²,  k_n = κ̂ E_ref / h̄
 
-Per-pair Hessians are projected to positive semi-definite (eigenvalues clamped
+Per-term Hessians are projected to positive semi-definite (eigenvalues clamped
 at 0) before assembly. ``compute_*`` methods are pure: for the same x and the
 same cached candidate set they return identical results and change no state.
 
@@ -51,10 +43,15 @@ from typing import Literal, Protocol
 import numpy as np
 import scipy.sparse as spsp
 
-from psierra.contact.barrier import BarrierPotential, PairEnergy, ScalarChainRule
+from psierra.contact.barrier import BarrierPotential, ScalarChainRule
 from psierra.contact.broadphase import SpatialHashBroadPhase
 from psierra.contact.ccd import ObstacleCCD, SurfaceCCD
-from psierra.contact.distance import EdgeEdgeDistance, EdgeEdgeMollifier, PointTriangleDistance
+from psierra.contact.distance import (
+    EdgeEdgeDistance,
+    PointEdgeDistance,
+    PointPointDistance,
+    PointTriangleDistance,
+)
 from psierra.contact.obstacle import Obstacle
 from psierra.contact.surface import ContactSurface
 
@@ -70,7 +67,8 @@ class ContactDiagnostics:
             negative for a penetrating penalty obstacle).
         max_penetration: largest penetration −φ of penalty obstacles [L] (0 for barrier).
         energy: contact energy [F·L].
-        total_normal_force: Σ over active pairs of |∂E/∂d| [F].
+        total_normal_force: Σ over active terms of −∂E_k/∂d_k [F] (surface
+            contact: signed, the subtracted correction terms count negatively).
         total_friction_force: Σ of friction force magnitudes [F] (0 until friction lands).
     """
 
@@ -147,8 +145,61 @@ def _check_parameters(youngs_modulus: float, n_dofs: int, dhat_ratio: float, sti
         raise NotImplementedError("Friction is implemented in contact v2 Phase 3; use friction=0.0")
 
 
+@dataclass(frozen=True)
+class _TermGroup:
+    """Scaled energies and derivatives of the active terms of one pair type."""
+
+    value: np.ndarray  # (N,)
+    gradient: np.ndarray  # (N, 3k)
+    hessian: np.ndarray | None  # (N, 3k, 3k)
+    dofs: np.ndarray  # (N, 3k)
+    distance: np.ndarray  # (N,)
+    normal_force: np.ndarray  # (N,) signed -∂E_k/∂d_k
+
+
 class SurfaceContact:
     """Barrier contact between deformable surfaces, optionally including self-contact.
+
+    Energy (contract §1.3a, improved max approximator of Li et al. 2023):
+
+        E_c = κ/d̂² [ α Σ_x (A_x/2) Ψ_s(x) + (1 − α) Σ_e (A_e/2) Ψ_w(e) ]
+
+        Ψ_s(x) = Σ_{t ∌ x} b(x,t) − Σ_{e ∈ E_int, e ⊄ St(x)} b(x,e) + Σ_{y ∈ V_int, y ∉ St(x)} b(x,y)
+        Ψ_w(e) = Σ_{e′ ∩ e = ∅} b(e,e′) − Σ_{y ∉ e} (ρ(y) − 1) b(y,e)
+
+    b(·,·) = b(s) of the squared distance of the pair, E_int the edges shared by
+    two faces, V_int the vertices on no boundary edge, ρ(y) the number of edges
+    at y, St(x) the closed star of x (faces containing x, their edges and
+    vertices; it only matters for self-contact). α = ``point_fraction``.
+
+    Ψ_s approximates max_t b(x,t) by inclusion–exclusion: on a flat or locally
+    convex patch the triangle, edge and vertex barriers that see the same
+    closest point cancel to one barrier (tested). The edge term Ψ_w (α < 1)
+    repels crossing edges that have no vertex near the other surface, but it
+    is not uniform for flat contact: an edge lying above a flat sheet gets one
+    barrier per crossed sheet edge (1–3× per edge depending on direction and
+    lateral offset; α = 1/2 blend 1.5–1.7× the one-barrier energy density,
+    tests/test_contact_v2_improved_max.py). The default α = 1 therefore uses
+    Ψ_s only; edge–edge pairs then still limit the step (CCD), so edges cannot
+    cross, but exert no force. No edge–edge mollifier is used (Li et al. 2023,
+    §4.3); as a consequence, for α < 1 the energy is not differentiable at
+    exactly parallel overlapping edge pairs (strict xfail
+    ``test_parallel_edge_pair_energy_is_differentiable_for_blend``).
+
+    Measured (tests): Ψ_s is C¹ along probe paths across edges and vertices,
+    exact (= max_t b) on convex ridges, and over-estimates in a concave crease
+    (2 b(g² cos²θ) − b(g²) vs b(g² cos²θ); e.g. 15 % at half-angle 30°, g = 0.3 d̂).
+
+    The approximation assumes an "acceptable" d̂ (Li et al. 2023, Def. 1): every
+    connected component of the boundary inside the d̂-ball around x contains at
+    most one vertex. It is not checked at run time. When it fails, e.g. in
+    self-contact with edges shorter than d̂, an undeformed flat sheet already has
+    nonzero energy and in-plane forces from point–triangle terms one ring
+    outside St(x) (strict xfail
+    ``test_flat_sheet_with_short_edges_has_no_self_contact_energy``).
+    Correction terms have negative weights; per-term PSD
+    projection keeps the assembled Hessian PSD but is a coarser approximation
+    than projecting the summed Ψ_s.
 
     Args:
         surfaces: contact surfaces (one per body), with global vertex rows and DOFs.
@@ -157,13 +208,15 @@ class SurfaceContact:
         n_dofs: total number of global DOFs (length of gradient vectors).
         dhat_ratio: ρ_d, d̂ = ρ_d h̄.
         stiffness_ratio: κ̂, κ = κ̂ E_ref / d̂.
+        point_fraction: α ∈ (0, 1]; 1 = point term only (default), 1/2 = the
+            blend of Li et al. (2023, §4.3.1).
         friction: Coulomb coefficient μ (Phase 3; must be 0 for now).
         friction_smoothing_ratio: ρ_f, ε_u = ρ_f h̄ (Phase 3).
         eta: CCD fraction η of the current distance a step may consume.
 
-    Pair exclusion is purely topological: a point–triangle pair is excluded when
-    the point is a vertex of the triangle, an edge–edge pair when the edges share
-    a vertex (vertices are identified by their row in x).
+    Pair exclusion is topological: a point–triangle pair is excluded when the
+    point is a vertex of the triangle, an edge–edge pair when the edges share a
+    vertex (vertices are identified by their row in x).
 
     Raises:
         ValueError: from ``update_candidates`` if an edge crosses a triangle at x
@@ -180,6 +233,7 @@ class SurfaceContact:
         n_dofs: int,
         dhat_ratio: float = 0.1,
         stiffness_ratio: float = 1.0,
+        point_fraction: float = 1.0,
         friction: float = 0.0,
         friction_smoothing_ratio: float = 1e-3,
         eta: float = 0.9,
@@ -189,9 +243,12 @@ class SurfaceContact:
         if not self_contact and len(surfaces) < 2:
             raise ValueError("Without self_contact at least two surfaces are required")
         _check_parameters(youngs_modulus, n_dofs, dhat_ratio, stiffness_ratio, friction)
+        if not np.isfinite(point_fraction) or not 0.0 < point_fraction <= 1.0:
+            raise ValueError("point_fraction must lie in (0, 1]")
         self.surfaces = tuple(surfaces)
         self.self_contact = bool(self_contact)
         self.n_dofs = int(n_dofs)
+        self.point_fraction = float(point_fraction)
 
         v_off = np.cumsum([0] + [s.n_vertices for s in surfaces])
         self.vertex_nodes = np.concatenate([s.vertex_nodes for s in surfaces])
@@ -206,6 +263,7 @@ class SurfaceContact:
         self._vertex_surface = np.repeat(np.arange(len(surfaces)), [s.n_vertices for s in surfaces])
         self._face_surface = np.repeat(np.arange(len(surfaces)), [len(s.faces) for s in surfaces])
         self._edge_surface = np.repeat(np.arange(len(surfaces)), [len(s.edges) for s in surfaces])
+        self._build_topology()
 
         X = self.reference_positions
         self.mean_edge_length = float(np.mean(np.linalg.norm(X[self.edges[:, 1]] - X[self.edges[:, 0]], axis=1)))
@@ -215,14 +273,42 @@ class SurfaceContact:
         self.broad_phase = SpatialHashBroadPhase(self.faces, self.edges)
         self.ccd = SurfaceCCD(eta=eta)
 
-        self._pt = np.zeros((0, 2), dtype=np.int64)
-        self._ee = np.zeros((0, 2), dtype=np.int64)
-        self._ee_threshold = np.zeros(0)
+        empty = np.zeros((0, 2), dtype=np.int64)
+        self._pt, self._ee, self._pe, self._pp = empty, empty, empty, empty
+        self._pt_weight, self._ee_weight, self._pe_weight, self._pp_weight = (np.zeros(0) for _ in range(4))
+
+    # ------------------------------------------------------------------ topology
+
+    def _build_topology(self) -> None:
+        """Face–edge map, interior edges/vertices, valence and closed-star keys (local indices)."""
+        n_v, n_e = len(self.vertex_nodes), len(self.edges)
+        # Edges are sorted per surface and surfaces are offset, so the keys are sorted.
+        edge_key = self.edges[:, 0] * n_v + self.edges[:, 1]
+        local = np.stack([self.faces[:, [0, 1]], self.faces[:, [1, 2]], self.faces[:, [2, 0]]], axis=1)
+        local = np.sort(local, axis=2)
+        self._face_edges = np.searchsorted(edge_key, local[..., 0] * n_v + local[..., 1])  # (n_f, 3)
+        faces_per_edge = np.bincount(self._face_edges.ravel(), minlength=n_e)
+        self._edge_interior = faces_per_edge == 2
+        on_boundary = np.zeros(n_v, dtype=bool)
+        on_boundary[self.edges[~self._edge_interior].ravel()] = True
+        self._vertex_interior = ~on_boundary
+        self._valence = np.bincount(self.edges.ravel(), minlength=n_v)
+        # Closed star St(x): the edge opposite x in each face containing x, and x's neighbours.
+        opposite = self._face_edges[:, [1, 2, 0]]  # edge opposite local vertex 0, 1, 2
+        self._star_edge_keys = np.unique(self.faces.ravel() * n_e + opposite.ravel())
+        self._neighbour_keys = np.unique(
+            np.concatenate([self.edges[:, 0] * n_v + self.edges[:, 1], self.edges[:, 1] * n_v + self.edges[:, 0]])
+        )
 
     # ------------------------------------------------------------------ candidates
 
     def update_candidates(self, x: np.ndarray, dx: np.ndarray | None = None) -> None:
-        """Candidate pairs within d̂ at x, or along x → x + dx when dx is given."""
+        """Candidate pairs within d̂ at x, or along x → x + dx when dx is given.
+
+        Point–triangle and edge–edge candidates come from the broad phase.
+        The point–edge and point–point correction terms are derived from them:
+        a feature within d̂ of x is part of a triangle (or edge) within d̂ of x.
+        """
         x = _check_positions(x, self.vertex_nodes)
         xs = x[self.vertex_nodes]
         dxs = None if dx is None else np.asarray(dx, dtype=np.float64)[self.vertex_nodes]
@@ -243,10 +329,58 @@ class SurfaceContact:
             keep &= self._edge_surface[ee[:, 0]] != self._edge_surface[ee[:, 1]]
         self._ee = ee[keep]
         self._check_intersections(xs)
-        X = self.reference_positions
-        self._ee_threshold = EdgeEdgeMollifier.compute_threshold(
-            X[self.edges[self._ee[:, 0]]], X[self.edges[self._ee[:, 1]]]
-        )
+        self._build_terms()
+
+    def _build_terms(self) -> None:
+        """Topological weights of every term (contract §1.3a), without the factor κ/d̂²."""
+        alpha = self.point_fraction
+        n_v, n_e = len(self.vertex_nodes), len(self.edges)
+        node = self.vertex_nodes
+        x_pt = self._pt[:, 0]
+        self._pt_weight = alpha * 0.5 * self.vertex_areas[x_pt]
+
+        # Ψ_s corrections from the edges and vertices of candidate triangles.
+        pe_x = np.repeat(x_pt, 3)
+        pe_e = self._face_edges[self._pt[:, 1]].ravel()
+        keep = self._edge_interior[pe_e] & np.all(node[self.edges[pe_e]] != node[pe_x][:, None], axis=1)
+        keep &= ~np.isin(pe_x * n_e + pe_e, self._star_edge_keys)
+        pe_x, pe_e = pe_x[keep], pe_e[keep]
+        # One term per (point, edge): an interior edge belongs to two candidate faces.
+        _, first = np.unique(pe_x * n_e + pe_e, return_index=True)
+        pe_x, pe_e = pe_x[first], pe_e[first]
+        pe_w = -alpha * 0.5 * self.vertex_areas[pe_x]
+
+        pp_x = np.repeat(x_pt, 3)
+        pp_y = self.faces[self._pt[:, 1]].ravel()
+        keep = self._vertex_interior[pp_y] & (node[pp_y] != node[pp_x])
+        keep &= ~np.isin(pp_x * n_v + pp_y, self._neighbour_keys)
+        pp_x, pp_y = pp_x[keep], pp_y[keep]
+        pp_key, pp_first = np.unique(pp_x * n_v + pp_y, return_index=True)
+        self._pp = np.column_stack([pp_x[pp_first], pp_y[pp_first]]).reshape(-1, 2)
+        self._pp_weight = alpha * 0.5 * self.vertex_areas[self._pp[:, 0]]
+
+        if alpha < 1.0:
+            ea, eb = self._ee[:, 0], self._ee[:, 1]
+            self._ee_weight = (1.0 - alpha) * 0.5 * (self.edge_areas[ea] + self.edge_areas[eb])
+            # Ψ_w corrections: endpoints y of one edge against the other edge, weight (ρ(y) − 1).
+            y = np.concatenate([self.edges[eb].ravel(), self.edges[ea].ravel()])
+            e = np.concatenate([np.repeat(ea, 2), np.repeat(eb, 2)])
+            keep = np.all(node[self.edges[e]] != node[y][:, None], axis=1)
+            y, e = y[keep], e[keep]
+            key, first = np.unique(y * n_e + e, return_index=True)
+            y, e = y[first], e[first]
+            pe_x = np.concatenate([pe_x, y])
+            pe_e = np.concatenate([pe_e, e])
+            pe_w = np.concatenate([pe_w, -(1.0 - alpha) * 0.5 * self.edge_areas[e] * (self._valence[y] - 1)])
+        else:
+            self._ee_weight = np.zeros(len(self._ee))
+
+        # Merge a Ψ_s and a Ψ_w term on the same (point, edge) pair into one weight.
+        key, inverse = np.unique(pe_x * n_e + pe_e, return_inverse=True)
+        weight = np.bincount(inverse.ravel(), weights=pe_w, minlength=len(key)) if len(key) else np.zeros(0)
+        nonzero = weight != 0.0
+        self._pe = np.column_stack([key // n_e, key % n_e])[nonzero].reshape(-1, 2)
+        self._pe_weight = weight[nonzero]
 
     def _check_intersections(self, xs: np.ndarray) -> None:
         """Raise if an edge crosses a triangle at xs (surfaces already intersect).
@@ -285,6 +419,7 @@ class SurfaceContact:
 
     @property
     def n_candidates(self) -> int:
+        """Point–triangle plus edge–edge candidate pairs (the correction terms are not counted)."""
         return len(self._pt) + len(self._ee)
 
     # ------------------------------------------------------------------ pair terms
@@ -296,60 +431,62 @@ class SurfaceContact:
         xs = x[self.vertex_nodes]
         return pt_v, xs[pt_v], ee_v, xs[ee_v]
 
-    def _pair_terms(
-        self, x: np.ndarray, with_hessian: bool
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray, np.ndarray, np.ndarray]:
-        """Scaled energies, gradients, Hessians, DOFs, distances and |∂E/∂d| of active pairs."""
+    def _term_vertices(self) -> list[tuple[np.ndarray, np.ndarray, type]]:
+        """(local vertices (N, k), weights (N,), distance class) of every term type."""
+        ee_used = self._ee_weight != 0.0
+        return [
+            (np.column_stack([self._pt[:, 0], self.faces[self._pt[:, 1]]]), self._pt_weight, PointTriangleDistance),
+            (
+                np.column_stack([self.edges[self._ee[ee_used, 0]], self.edges[self._ee[ee_used, 1]]]),
+                self._ee_weight[ee_used],
+                EdgeEdgeDistance,
+            ),
+            (np.column_stack([self._pe[:, 0], self.edges[self._pe[:, 1]]]), self._pe_weight, PointEdgeDistance),
+            (self._pp, self._pp_weight, PointPointDistance),
+        ]
+
+    @staticmethod
+    def _split(kind: type, pos: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Kernel arguments of a (N, k, 3) position block."""
+        if kind is EdgeEdgeDistance:
+            return pos[:, :2], pos[:, 2:]
+        if kind is PointPointDistance:
+            return pos[:, 0], pos[:, 1]
+        return pos[:, 0], pos[:, 1:]
+
+    def _pair_terms(self, x: np.ndarray, with_hessian: bool) -> list[_TermGroup]:
+        """Scaled energies, derivatives, DOFs, distances and normal forces of the active terms."""
         x = _check_positions(x, self.vertex_nodes)
-        pt_v, pt_x, ee_v, ee_x = self._pair_positions(x)
+        xs = x[self.vertex_nodes]
         s_hat = self.barrier.activation_squared
         scale = self.stiffness / s_hat
-
-        values, grads, hessians, dofs, dists, forces = [], [], [], [], [], []
-        if len(pt_v):
-            sq = PointTriangleDistance.compute(pt_x[:, 0], pt_x[:, 1:])
-            self._check_distance(sq.value)
-            act = sq.value < s_hat
-            b = self.barrier.compute(sq.value[act])
-            e = ScalarChainRule.compose(b, sq.gradient[act], sq.hessian[act])
-            w = scale * 0.5 * self.vertex_areas[pt_v[act, 0]]
-            values.append(w * e.value)
-            grads.append(w[:, None] * e.gradient)
-            if with_hessian:
-                hessians.append(w[:, None, None] * e.hessian)
-            dofs.append(self.vertex_dofs[pt_v[act]].reshape(-1, 12))
-            d = np.sqrt(sq.value[act])
-            dists.append(d)
-            forces.append(w * np.abs(b.first) * 2.0 * d)
-        if len(ee_v):
-            sq = EdgeEdgeDistance.compute(ee_x[:, :2], ee_x[:, 2:])
-            self._check_distance(sq.value)
-            act = sq.value < s_hat
-            b = self.barrier.compute(sq.value[act])
-            e_b = ScalarChainRule.compose(b, sq.gradient[act], sq.hessian[act])
-            m = EdgeEdgeMollifier.compute(ee_x[act, :2], ee_x[act, 2:], self._ee_threshold[act])
-            e = ScalarChainRule.multiply(PairEnergy(m.value, m.gradient, m.hessian), e_b)
-            w = scale * 0.5 * (self.edge_areas[self._ee[act, 0]] + self.edge_areas[self._ee[act, 1]])
-            values.append(w * e.value)
-            grads.append(w[:, None] * e.gradient)
-            if with_hessian:
-                hessians.append(w[:, None, None] * e.hessian)
-            dofs.append(self.vertex_dofs[ee_v[act]].reshape(-1, 12))
-            d = np.sqrt(sq.value[act])
-            dists.append(d)
-            forces.append(w * m.value * np.abs(b.first) * 2.0 * d)
-
-        def cat(parts: list[np.ndarray], shape: tuple[int, ...]) -> np.ndarray:
-            return np.concatenate(parts) if parts else np.zeros((0, *shape))
-
-        return (
-            cat(values, ()),
-            cat(grads, (12,)),
-            cat(hessians, (12, 12)) if with_hessian else None,
-            cat(dofs, (12,)).astype(np.int64),
-            cat(dists, ()),
-            cat(forces, ()),
-        )
+        groups = []
+        for verts, weight, kind in self._term_vertices():
+            k = verts.shape[1]
+            if len(verts) == 0:
+                continue
+            args = self._split(kind, xs[verts])
+            s = kind.compute_squared_distance(*args)
+            self._check_distance(s)
+            act = np.flatnonzero(s < s_hat)
+            if act.size == 0:
+                continue
+            sq = kind.compute(*(a[act] for a in args))
+            b = self.barrier.compute(sq.value)
+            e = ScalarChainRule.compose(b, sq.gradient, sq.hessian)
+            w = scale * weight[act]
+            d = np.sqrt(sq.value)
+            groups.append(
+                _TermGroup(
+                    value=w * e.value,
+                    gradient=w[:, None] * e.gradient,
+                    hessian=w[:, None, None] * e.hessian if with_hessian else None,
+                    dofs=self.vertex_dofs[verts[act]].reshape(-1, 3 * k),
+                    distance=d,
+                    normal_force=-w * b.first * 2.0 * d,  # -∂(w b)/∂d, b' = db/ds <= 0
+                )
+            )
+        return groups
 
     @staticmethod
     def _check_distance(s: np.ndarray) -> None:
@@ -360,20 +497,28 @@ class SurfaceContact:
 
     def compute_energy(self, x: np.ndarray) -> float:
         """E_c(x) [F·L] over the cached candidate set."""
-        return float(self._pair_terms(x, with_hessian=False)[0].sum())
+        return float(sum(g.value.sum() for g in self._pair_terms(x, with_hessian=False)))
 
     def compute_gradient(self, x: np.ndarray) -> np.ndarray:
         """∇E_c (n_dofs,) [F]; the contact force is f_c = −∇E_c."""
-        _, g, _, dofs, _, _ = self._pair_terms(x, with_hessian=False)
-        return _Assembly.gradient(self.n_dofs, dofs, g)
+        grad = np.zeros(self.n_dofs)
+        for g in self._pair_terms(x, with_hessian=False):
+            grad += _Assembly.gradient(self.n_dofs, g.dofs, g.gradient)
+        return grad
 
     def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
-        """Sum of PSD-projected pair Hessians (n_dofs, n_dofs) [F/L]."""
-        _, _, H, dofs, _, _ = self._pair_terms(x, with_hessian=True)
-        return _Assembly.hessian(self.n_dofs, dofs, _Assembly.project_psd(H))
+        """Sum of per-term PSD-projected Hessians (n_dofs, n_dofs) [F/L]."""
+        H = spsp.csr_matrix((self.n_dofs, self.n_dofs))
+        for g in self._pair_terms(x, with_hessian=True):
+            H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.project_psd(g.hessian))
+        return H.tocsr()
 
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:
-        """Largest α ∈ (0, 1] keeping every candidate pair at distance >= (1 − η) d(0)."""
+        """Largest α ∈ (0, 1] keeping every PT and EE candidate at distance >= (1 − η) d(0).
+
+        Point–edge and point–point terms need no separate bound: their distance
+        is never below that of a point–triangle candidate containing the feature.
+        """
         x = _check_positions(x, self.vertex_nodes)
         dx = np.asarray(dx, dtype=np.float64)
         if dx.shape != x.shape:
@@ -402,14 +547,14 @@ class SurfaceContact:
         """Friction lagging (Phase 3). No state without friction."""
 
     def compute_diagnostics(self, x: np.ndarray) -> ContactDiagnostics:
-        e, _, _, _, d, f = self._pair_terms(x, with_hessian=False)
+        groups = self._pair_terms(x, with_hessian=False)
         return ContactDiagnostics(
             n_candidates=self.n_candidates,
-            n_active=len(e),
+            n_active=int(sum(len(g.value) for g in groups)),
             min_distance=self.compute_min_distance(x),
             max_penetration=0.0,
-            energy=float(e.sum()),
-            total_normal_force=float(f.sum()),
+            energy=float(sum(g.value.sum() for g in groups)),
+            total_normal_force=float(sum(g.normal_force.sum() for g in groups)),
             total_friction_force=0.0,
         )
 

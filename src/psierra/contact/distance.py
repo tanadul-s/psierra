@@ -2,11 +2,16 @@
 
 Contact v2, Phase 1 (see ``.agents/contracts/contact_v2.md`` §1.2).
 
-Two pair types are supported, each with local coordinates
-``q = [x0, x1, x2, x3]`` (four vertices, 12 DOFs):
+Four pair types are supported, with local coordinates q = [x0, ..., x_{k-1}]
+(k vertices, 3k DOFs):
 
-- point–triangle: ``x0`` = point, ``x1..x3`` = triangle vertices
-- edge–edge:      ``x0, x1`` = edge a,  ``x2, x3`` = edge b
+- point–triangle (k = 4): ``x0`` = point, ``x1..x3`` = triangle vertices
+- edge–edge      (k = 4): ``x0, x1`` = edge a,  ``x2, x3`` = edge b
+- point–edge     (k = 3): ``x0`` = point, ``x1, x2`` = edge vertices
+- point–point    (k = 2): ``x0``, ``x1``
+
+Point–edge and point–point pairs are the correction terms of the improved max
+approximator (contract §1.3a).
 
 The distance is evaluated on the branch selected by the closest features
 (point–point, point–edge, point–triangle, edge–edge). On every branch the
@@ -85,8 +90,16 @@ class EdgeEdgeBranch(IntEnum):
     EDGE_EDGE = 8
 
 
-def _unit(i: int) -> np.ndarray:
-    e = np.zeros(4)
+class PointEdgeBranch(IntEnum):
+    """Distance branch of a point–edge pair (point = x0, edge = x1, x2)."""
+
+    POINT_POINT_0 = 0  # closest to edge vertex x1
+    POINT_POINT_1 = 1  # closest to edge vertex x2
+    POINT_EDGE = 2  # closest to the edge interior
+
+
+def _unit(i: int, k: int = 4) -> np.ndarray:
+    e = np.zeros(k)
     e[i] = 1.0
     return e
 
@@ -126,15 +139,28 @@ _EE_BRANCHES: dict[int, tuple[np.ndarray, np.ndarray]] = {
 }
 
 
+_PE_BRANCHES: dict[int, tuple[np.ndarray, np.ndarray]] = {
+    PointEdgeBranch.POINT_POINT_0: (_unit(0, 3) - _unit(1, 3), np.zeros((3, 0))),
+    PointEdgeBranch.POINT_POINT_1: (_unit(0, 3) - _unit(2, 3), np.zeros((3, 0))),
+    # r = p - e0 - u (e1 - e0)
+    PointEdgeBranch.POINT_EDGE: (_unit(0, 3) - _unit(1, 3), (_unit(1, 3) - _unit(2, 3))[:, None]),
+}
+
+# r = p - q
+_PP_BRANCHES: dict[int, tuple[np.ndarray, np.ndarray]] = {0: (np.array([1.0, -1.0]), np.zeros((2, 0)))}
+
+
 @dataclass(frozen=True)
 class SquaredDistance:
     """Squared distance of N primitive pairs and its derivatives.
 
     Attributes:
         value: (N,) squared distance s [L^2].
-        gradient: (N, 12) ds/dq [L] (see the module note on nearly parallel edges).
-        hessian: (N, 12, 12) d^2 s / dq^2 [-], symmetric.
-        branch: (N,) branch id (``PointTriangleBranch`` or ``EdgeEdgeBranch``).
+        gradient: (N, 3k) ds/dq [L] (see the module note on nearly parallel edges);
+            k = 4 (point–triangle, edge–edge), 3 (point–edge), 2 (point–point).
+        hessian: (N, 3k, 3k) d^2 s / dq^2 [-], symmetric.
+        branch: (N,) branch id (``PointTriangleBranch``, ``EdgeEdgeBranch``,
+            ``PointEdgeBranch``; 0 for point–point).
     """
 
     value: np.ndarray
@@ -144,14 +170,18 @@ class SquaredDistance:
 
 
 class _AffineBranchKernel:
-    """Value, gradient and Hessian of s = min_z |sum_i w_i(z) x_i|^2 on one branch."""
+    """Value, gradient and Hessian of s = min_z |sum_i w_i(z) x_i|^2 on one branch.
+
+    Works for any number k of local vertices (k = len(w0)): 4 for point–triangle
+    and edge–edge, 3 for point–edge, 2 for point–point. Local DOFs are 3k.
+    """
 
     @staticmethod
     def compute(
         x: np.ndarray, w0: np.ndarray, W: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Evaluate s, grad s, Hess s for pairs ``x`` of shape (N, 4, 3)."""
-        n = x.shape[0]
+        """Evaluate s, grad s, Hess s for pairs ``x`` of shape (N, k, 3)."""
+        n, k = x.shape[0], len(w0)
         nz = W.shape[1]
         r0 = np.einsum("i,nia->na", w0, x)  # (N, 3)
         if nz:
@@ -181,14 +211,14 @@ class _AffineBranchKernel:
             w = w0[None, :] + z @ W.T  # (N, 4)
             r = r0 + np.einsum("nj,nja->na", z, D)
         else:
-            w = np.broadcast_to(w0, (n, 4))
+            w = np.broadcast_to(w0, (n, k))
             r = r0
         s = np.einsum("na,na->n", r, r)
-        gradient = (2.0 * w[:, :, None] * r[:, None, :]).reshape(n, 12)
+        gradient = (2.0 * w[:, :, None] * r[:, None, :]).reshape(n, 3 * k)
 
         if not nz:
             eye3 = np.eye(3)
-            return s, gradient, 2.0 * np.einsum("ni,nj,ab->niajb", w, w, eye3).reshape(n, 12, 12)
+            return s, gradient, 2.0 * np.einsum("ni,nj,ab->niajb", w, w, eye3).reshape(n, 3 * k, 3 * k)
         # Hess s = f_qq - f_qz f_zz^{-1} f_zq with f_qq = 2 (w w^T) (x) I3,
         # f_qz[(i,a), j] = 2 (W_ij r_a + w_i D_ja), f_zz^{-1} = A^{-1}/2 and A^{-1} D = D*.
         # Expanding the product analytically avoids the cancellation of
@@ -197,23 +227,23 @@ class _AffineBranchKernel:
         #   Q = I - D^T D*  (= n^ n^T for nz = 2),  M = D* D*^T = A^{-1},
         #   C[(i,a),(l,b)] = (W D*)_{ib} r_a w_l.
         M = np.einsum("nja,nka->njk", D_dual, D_dual)
-        WD = np.einsum("ij,njb->nib", W, D_dual)  # (N, 4, 3)
+        WD = np.einsum("ij,njb->nib", W, D_dual)  # (N, k, 3)
         H = 2.0 * np.einsum("ni,nl,nab->nialb", w, w, Q)
         H -= 2.0 * np.einsum("ij,njk,lk,na,nb->nialb", W, M, W, r, r)
         C = np.einsum("nib,na,nl->nialb", WD, r, w)
         H -= 2.0 * (C + np.einsum("nialb->nlbia", C))
-        hessian = H.reshape(n, 12, 12)
+        hessian = H.reshape(n, 3 * k, 3 * k)
         hessian = 0.5 * (hessian + np.swapaxes(hessian, 1, 2))
         return s, gradient, hessian
 
 
     @staticmethod
     def compute_residual(x: np.ndarray, w0: np.ndarray, W: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Weights w(z*) (N, 4) and residual r = sum_i w_i x_i (N, 3), same z as ``compute``."""
+        """Weights w(z*) (N, k) and residual r = sum_i w_i x_i (N, 3), same z as ``compute``."""
         n, nz = x.shape[0], W.shape[1]
         r = np.einsum("i,nia->na", w0, x)
         if not nz:
-            return np.broadcast_to(w0, (n, 4)).copy(), r
+            return np.broadcast_to(w0, (n, len(w0))).copy(), r
         r0 = r
         D = np.einsum("ij,nia->nja", W, x)
         if nz == 2:
@@ -506,13 +536,78 @@ class EdgeEdgeDistance:
         return _evaluate_branches(x, branch, _EE_BRANCHES)
 
 
+class PointEdgeDistance:
+    """Point–segment squared distance and exact derivatives, local DOFs [p, e0, e1] (9)."""
+
+    @classmethod
+    def compute_branch(cls, points: np.ndarray, edges: np.ndarray) -> np.ndarray:
+        """Return the ``PointEdgeBranch`` of each pair: t = (p - e0).d / |d|^2 clipped to [0, 1]."""
+        p = _as_pairs(points, "points", (0, 3))
+        e = _as_pairs(edges, "edges", (0, 2, 3))
+        if len(p) != len(e):
+            raise ValueError("points and edges must have the same length")
+        d = e[:, 1] - e[:, 0]
+        dd = np.einsum("ij,ij->i", d, d)
+        if np.any(dd == 0.0):
+            raise ValueError("Degenerate edge: nonzero length required")
+        t = np.einsum("ij,ij->i", p - e[:, 0], d) / dd
+        return np.where(
+            t <= 0.0, int(PointEdgeBranch.POINT_POINT_0),
+            np.where(t >= 1.0, int(PointEdgeBranch.POINT_POINT_1), int(PointEdgeBranch.POINT_EDGE)),
+        ).astype(np.int64)
+
+    @classmethod
+    def compute_squared_distance(cls, points: np.ndarray, edges: np.ndarray) -> np.ndarray:
+        """Squared distance s [L^2] only (same branch and z as ``compute``)."""
+        p = _as_pairs(points, "points", (0, 3))
+        e = _as_pairs(edges, "edges", (0, 2, 3))
+        branch = cls.compute_branch(p, e)
+        return _evaluate_branch_values(np.concatenate([p[:, None, :], e], axis=1), branch, _PE_BRANCHES)
+
+    @classmethod
+    def compute(cls, points: np.ndarray, edges: np.ndarray) -> SquaredDistance:
+        """Squared distance, gradient (N, 9) and Hessian (N, 9, 9) for N point–edge pairs.
+
+        Args:
+            points: (N, 3) points [L].
+            edges: (N, 2, 3) edge vertices [L].
+        """
+        p = _as_pairs(points, "points", (0, 3))
+        e = _as_pairs(edges, "edges", (0, 2, 3))
+        branch = cls.compute_branch(p, e)
+        return _evaluate_branches(np.concatenate([p[:, None, :], e], axis=1), branch, _PE_BRANCHES)
+
+
+class PointPointDistance:
+    """Point–point squared distance s = |p - q|^2 with derivatives, local DOFs [p, q] (6)."""
+
+    @classmethod
+    def compute_squared_distance(cls, points_a: np.ndarray, points_b: np.ndarray) -> np.ndarray:
+        """Squared distance s [L^2] only."""
+        p = _as_pairs(points_a, "points_a", (0, 3))
+        q = _as_pairs(points_b, "points_b", (0, 3))
+        if len(p) != len(q):
+            raise ValueError("points_a and points_b must have the same length")
+        return np.einsum("na,na->n", p - q, p - q)
+
+    @classmethod
+    def compute(cls, points_a: np.ndarray, points_b: np.ndarray) -> SquaredDistance:
+        """Squared distance, gradient (N, 6) and Hessian (N, 6, 6) for N point–point pairs."""
+        p = _as_pairs(points_a, "points_a", (0, 3))
+        q = _as_pairs(points_b, "points_b", (0, 3))
+        if len(p) != len(q):
+            raise ValueError("points_a and points_b must have the same length")
+        branch = np.zeros(len(p), dtype=np.int64)
+        return _evaluate_branches(np.stack([p, q], axis=1), branch, _PP_BRANCHES)
+
+
 def _evaluate_branches(
     x: np.ndarray, branch: np.ndarray, table: dict[int, tuple[np.ndarray, np.ndarray]]
 ) -> SquaredDistance:
-    n = len(x)
+    n, m = len(x), 3 * x.shape[1]
     value = np.zeros(n)
-    gradient = np.zeros((n, 12))
-    hessian = np.zeros((n, 12, 12))
+    gradient = np.zeros((n, m))
+    hessian = np.zeros((n, m, m))
     for code, (w0, W) in table.items():
         sel = np.flatnonzero(branch == code)
         if sel.size == 0:
@@ -536,7 +631,7 @@ def _evaluate_branch_values(
 def _evaluate_branch_residuals(
     x: np.ndarray, branch: np.ndarray, table: dict[int, tuple[np.ndarray, np.ndarray]]
 ) -> tuple[np.ndarray, np.ndarray]:
-    w = np.zeros((len(x), 4))
+    w = np.zeros((len(x), x.shape[1]))
     r = np.zeros((len(x), 3))
     for code, (w0, W) in table.items():
         sel = np.flatnonzero(branch == code)

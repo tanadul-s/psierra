@@ -1,20 +1,25 @@
 """Phase 2 gate: assembled contact potentials (contact v2, contract §1.3–1.5, §2.2–2.5, §5).
 
 Independent references used here:
-- ``_ref_surface_energy``: the contract energy E_c = κ Σ_k w_k m_k b(s_k)/d̂²
-  rebuilt by brute force over *all* primitive pairs (not the broad phase),
-  with independent distances, areas, mollifier and barrier, topological
-  exclusion by global node row, PT weight A_v/2 and EE weight (A_a + A_b)/2
-  (contract §1.3 + Status amendment), d̂ = ρ_d h̄, κ = κ̂ E/d̂;
+- ``ImprovedMaxReference`` (``_contact_v2_reference``): the contract §1.3a energy
+  E_c = κ/d̂² [α Σ_x (A_x/2) Ψ_s(x) + (1 − α) Σ_e (A_e/2) Ψ_w(e)] rebuilt by brute
+  force over *all* primitives (no broad phase), one vertex / edge at a time,
+  with independent distances, areas, interior edges/vertices, valences, closed
+  stars and barrier, topological exclusion by global node row, d̂ = ρ_d h̄,
+  κ = κ̂ E/d̂; checked for α = 1 (default) and α = 1/2;
 - closed-form single-pair configurations (one PT pair, one EE pair) and
   closed-form obstacle energies (plane/sphere/capsule/cylinder SDFs);
 - central finite differences of energy (gradient) and gradient (Hessian),
   compared with the *unprojected* Hessian (projection disabled by patching
   ``_Assembly.project_psd`` with the identity, tests only);
-- conservation: the barrier is a function of pairwise distances only, so the
+- conservation: every term is a function of pairwise distances only, so the
   forces must satisfy Σ f = 0 and Σ x × f = 0 exactly (up to roundoff);
 - dimensional analysis: x → λx, E → μE gives E_c → μ λ³ E_c,
   ∇E_c → μ λ² ∇E_c, ∇²E_c → μ λ ∇²E_c.
+
+Flat-contact uniformity, open boundaries, closed-star exclusion, continuity
+and the concave-region error of the improved max approximator are tested in
+``test_contact_v2_improved_max.py``.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import pyvista as pv
 
 import psierra.contact.model as model_module
 from _contact_v2_reference import (
+    ImprovedMaxReference,
     barrier,
     grid_sheet,
     point_triangle_distance,
@@ -70,7 +76,7 @@ def _areas(X: np.ndarray, F: np.ndarray, E: np.ndarray) -> tuple[np.ndarray, np.
 
 
 class _Combined:
-    """Brute-force view of several (X, F, node rows) surfaces."""
+    """Brute-force view of several (X, F, node rows) surfaces: PT/EE distances and §1.3a energy."""
 
     def __init__(self, parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> None:
         Xs, Fs, Es, rows, Avs, Aes, sv, sf, se = [], [], [], [], [], [], [], [], []
@@ -93,6 +99,7 @@ class _Combined:
         self.Av, self.Ae = np.concatenate(Avs), np.concatenate(Aes)
         self.sv, self.sf, self.se = np.concatenate(sv), np.concatenate(sf), np.concatenate(se)
         self.hbar = float(np.mean(np.linalg.norm(self.X[self.E[:, 1]] - self.X[self.E[:, 0]], axis=1)))
+        self.improved = ImprovedMaxReference(parts)
 
     def pairs(self, self_contact: bool) -> tuple[np.ndarray, np.ndarray]:
         r = self.rows
@@ -116,20 +123,9 @@ class _Combined:
         dee = segment_segment_distance(y[ea[:, 0]], y[ea[:, 1]], y[eb[:, 0]], y[eb[:, 1]])
         return pt, dpt, ee, dee
 
-    def energy(self, x: np.ndarray, self_contact: bool, rho: float, kappa_hat: float, E: float) -> float:
-        dhat = rho * self.hbar
-        kappa = kappa_hat * E / dhat
-        pt, dpt, ee, dee = self.distances(x, self_contact)
-        b_pt = barrier(dpt**2, dhat**2)[0]
-        total = np.sum(0.5 * self.Av[pt[:, 0]] * b_pt)
-        y, Y = x[self.rows], self.X
-        ea, eb = self.E[ee[:, 0]], self.E[ee[:, 1]]
-        c = np.sum(np.cross(y[ea[:, 1]] - y[ea[:, 0]], y[eb[:, 1]] - y[eb[:, 0]]) ** 2, axis=1)
-        eps = 1e-3 * np.sum((Y[ea[:, 1]] - Y[ea[:, 0]]) ** 2, axis=1) * np.sum((Y[eb[:, 1]] - Y[eb[:, 0]]) ** 2, axis=1)
-        m = np.where(c < eps, (2.0 - c / eps) * c / eps, 1.0)
-        b_ee = barrier(dee**2, dhat**2)[0]
-        total += np.sum(0.5 * (self.Ae[ee[:, 0]] + self.Ae[ee[:, 1]]) * m * b_ee)
-        return float(kappa * total / dhat**2)
+    def energy(self, x: np.ndarray, self_contact: bool, alpha: float, rho: float, kappa_hat: float, E: float) -> float:
+        """Contract §1.3a energy (improved max approximator), brute force."""
+        return self.improved.energy(x, self_contact, alpha, rho, kappa_hat, E)
 
 
 # ---------------------------------------------------------------------------
@@ -141,9 +137,30 @@ def _two_body_patch(kind: str, seed: int = 0):
     """Lower 4x4 sheet (h = 1) and an upper sheet / pyramid above it, in near contact."""
     rng = np.random.default_rng(seed)
     XL, FL = grid_sheet(4, 4, 1.0)
-    if kind != "aligned":
-        XL[:, 2] += 0.01 * rng.standard_normal(len(XL))
-        XL[:, :2] += 0.05 * rng.standard_normal((len(XL), 2))
+    if kind in ("near_vertex", "near_edge"):
+        # Wavy lower sheet (so vertex and edge branches carry lateral forces) and an upper grid
+        # whose vertices sit 0.03-0.05 laterally from lower vertices (near_vertex) or from lower
+        # edge midpoints (near_edge): point-point and point-edge correction terms are active.
+        XL[:, 2] += 0.02 * rng.standard_normal(len(XL))
+        XU, FU = grid_sheet(3, 3, 1.0)
+        FU = FU[:, [0, 2, 1]]
+        XU = XU + ([0.04, 0.03, 0.0] if kind == "near_vertex" else [0.5, 0.03, 0.0])
+        XU[:, 2] += 0.1 + 0.02 * rng.uniform(-1, 1, len(XU))
+    else:
+        if kind != "aligned":
+            XL[:, 2] += 0.01 * rng.standard_normal(len(XL))
+            XL[:, :2] += 0.05 * rng.standard_normal((len(XL), 2))
+        XU, FU = _upper_patch(kind, rng)
+    rows_l = np.arange(len(XL))
+    rows_u = len(XL) + np.arange(len(XU))
+    sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=rows_l)
+    su = ContactSurface.from_arrays(XU, FU, vertex_nodes=rows_u, body_index=1)
+    x = np.vstack([XL, XU])
+    ref = _Combined([(XL, FL, rows_l), (XU, FU, rows_u)])
+    return [sl, su], x, ref
+
+
+def _upper_patch(kind: str, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     if kind == "vertex_dominated":
         # Downward pyramid (open, 4 faces), apex closest to the lower sheet.
         XU = np.array([[1.7, 1.6, 0.06], [1.0, 1.0, 1.0], [2.5, 1.0, 1.0], [2.5, 2.4, 1.0], [1.0, 2.4, 1.0]])
@@ -167,13 +184,7 @@ def _two_body_patch(kind: str, seed: int = 0):
         XU[:, 2] += 0.12
         if kind != "aligned":
             XU[:, 2] += 0.04 * rng.uniform(-1, 1, len(XU))
-    rows_l = np.arange(len(XL))
-    rows_u = len(XL) + np.arange(len(XU))
-    sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=rows_l)
-    su = ContactSurface.from_arrays(XU, FU, vertex_nodes=rows_u, body_index=1)
-    x = np.vstack([XL, XU])
-    ref = _Combined([(XL, FL, rows_l), (XU, FU, rows_u)])
-    return [sl, su], x, ref
+    return XU, FU
 
 
 def _self_contact_patch(seed: int = 0):
@@ -212,7 +223,11 @@ def _surface_contact(surfaces, x, *, self_contact: bool, rho: float = 0.3, **kw)
     return sc
 
 
-TWO_BODY = ["rotated", "aligned", "near_parallel", "partial_overlap", "edge_dominated", "vertex_dominated"]
+TWO_BODY = [
+    "rotated", "aligned", "near_parallel", "partial_overlap", "edge_dominated", "vertex_dominated",
+    "near_vertex", "near_edge",
+]
+ALPHAS = [1.0, 0.5]  # point_fraction: default (Ψ_s only) and the blend of Li et al. (2023)
 
 
 def _patch(name: str):
@@ -257,22 +272,49 @@ def _unprojected(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("alpha", ALPHAS)
 @pytest.mark.parametrize("name", TWO_BODY + ["self_contact"])
-def test_surface_energy_matches_brute_force_reference(name: str) -> None:
+def test_surface_energy_matches_brute_force_reference(name: str, alpha: float) -> None:
+    """Contract §1.3a energy over the broad-phase candidates = brute force over all primitives."""
     surfaces, x, ref, self_contact = _patch(name)
-    sc = _surface_contact(surfaces, x, self_contact=self_contact)
-    E_ref = ref.energy(x, self_contact, 0.3, 1.0, E_REF)
+    sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
+    E_ref = ref.energy(x, self_contact, alpha, 0.3, 1.0, E_REF)
     assert E_ref > 0.0, "patch must be in contact"
     assert sc.compute_energy(x) == pytest.approx(E_ref, rel=1e-10)
+    # The correction terms are present: the improved approximator differs from the PT sum.
+    terms = ref.improved.terms(x, self_contact, alpha, sc.activation_distance)
+    kinds = {k for k, _ in terms}
+    assert "PT" in kinds
+    if alpha < 1.0:
+        assert "EE" in kinds
     # d̂ = ρ_d h̄ over all surfaces, κ = κ̂ E/d̂.
     assert sc.activation_distance == pytest.approx(0.3 * ref.hbar, rel=1e-14)
     assert sc.stiffness == pytest.approx(E_REF / (0.3 * ref.hbar), rel=1e-14)
 
 
-@pytest.mark.parametrize("name", TWO_BODY + ["self_contact"])
-def test_surface_gradient_and_hessian_match_finite_differences(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+_PARALLEL_EDGE_KINK = pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Formulation property at α < 1 (contract §1.3a decision, no edge-edge mollifier): the 'aligned' patch "
+        "has exactly parallel, overlapping edge pairs, where the edge-edge squared distance has a kink. FD "
+        "gradient rel. error 3.3e-2; at DOF 92 the one-sided derivatives are -42814 / -47689 for steps 1e-5 "
+        "and 1e-7 alike, so it is not FD noise. See test_contact_v2_improved_max::"
+        "test_parallel_edge_pair_energy_is_differentiable_for_blend."
+    ),
+)
+_FD_CASES = [
+    pytest.param(name, alpha, marks=_PARALLEL_EDGE_KINK) if (name == "aligned" and alpha < 1.0) else (name, alpha)
+    for name in TWO_BODY + ["self_contact"]
+    for alpha in ALPHAS
+]
+
+
+@pytest.mark.parametrize(("name", "alpha"), _FD_CASES)
+def test_surface_gradient_and_hessian_match_finite_differences(
+    name: str, alpha: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
     surfaces, x, _, self_contact = _patch(name)
-    sc = _surface_contact(surfaces, x, self_contact=self_contact)
+    sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     eps = 1e-7
     g = sc.compute_gradient(x)
     g_fd = _fd_gradient(sc.compute_energy, x, eps)
@@ -299,10 +341,13 @@ def test_surface_gradient_and_hessian_match_finite_differences(name: str, monkey
     assert err_h < FD_RTOL, f"Hessian rel. error {err_h:.2e}"
 
 
+@pytest.mark.parametrize("alpha", ALPHAS)
 @pytest.mark.parametrize("name", TWO_BODY + ["self_contact"])
-def test_projection_only_removes_negative_directions(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_projection_only_removes_negative_directions(
+    name: str, alpha: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
     surfaces, x, _, self_contact = _patch(name)
-    sc = _surface_contact(surfaces, x, self_contact=self_contact)
+    sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     Hp = sc.compute_hessian(x).toarray()
     with monkeypatch.context() as m:
         m.setattr(model_module._Assembly, "project_psd", staticmethod(lambda H: H))
@@ -339,11 +384,12 @@ def _momentum(g: np.ndarray, x: np.ndarray, origin: np.ndarray) -> tuple[float, 
     return float(lin), float(ang)
 
 
+@pytest.mark.parametrize("alpha", ALPHAS)
 @pytest.mark.parametrize("name", TWO_BODY + ["self_contact"])
 @pytest.mark.parametrize("origin", [(0.0, 0.0, 0.0), (37.0, -12.0, 5.0)])
-def test_surface_forces_conserve_linear_and_angular_momentum(name: str, origin: tuple) -> None:
+def test_surface_forces_conserve_linear_and_angular_momentum(name: str, origin: tuple, alpha: float) -> None:
     surfaces, x, _, self_contact = _patch(name)
-    sc = _surface_contact(surfaces, x, self_contact=self_contact)
+    sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     g = sc.compute_gradient(x)
     assert np.abs(g).max() > 0.0
     lin, ang = _momentum(g, x, np.asarray(origin))
@@ -351,33 +397,37 @@ def test_surface_forces_conserve_linear_and_angular_momentum(name: str, origin: 
     assert ang < 1e-10, f"|Σ x×f| / Σ|x||f| = {ang:.2e}"
 
 
-def test_momentum_balance_under_large_rigid_motion() -> None:
+@pytest.mark.parametrize("alpha", ALPHAS)
+@pytest.mark.parametrize("name", ["rotated", "near_vertex"])
+def test_momentum_balance_under_large_rigid_motion(name: str, alpha: float) -> None:
     """Rigidly rotated and translated patch: still balanced, same energy (distance invariance)."""
-    surfaces, x, ref, _ = _patch("rotated")
+    surfaces, x, ref, _ = _patch(name)
     R = rotation_matrix([0.3, -0.5, 0.8], 1.9)
     t = np.array([100.0, -40.0, 7.0])
     y = x @ R.T + t
-    sc = _surface_contact(surfaces, x, self_contact=False)
+    sc = _surface_contact(surfaces, x, self_contact=False, point_fraction=alpha)
     E0 = sc.compute_energy(x)
     sc.update_candidates(y)
     assert sc.compute_energy(y) == pytest.approx(E0, rel=1e-9)
     lin, ang = _momentum(sc.compute_gradient(y), y, y.mean(axis=0))
     assert lin < 1e-10 and ang < 1e-10
     # Gradient rotates with the body.
-    sc0 = _surface_contact(surfaces, x, self_contact=False)
+    sc0 = _surface_contact(surfaces, x, self_contact=False, point_fraction=alpha)
     np.testing.assert_allclose(
         sc.compute_gradient(y).reshape(-1, 3), sc0.compute_gradient(x).reshape(-1, 3) @ R.T,
         atol=1e-8 * np.abs(sc0.compute_gradient(x)).max(),
     )
 
 
-@pytest.mark.parametrize("name", ["rotated", "self_contact"])
-def test_compute_methods_are_pure(name: str) -> None:
+@pytest.mark.parametrize("alpha", ALPHAS)
+@pytest.mark.parametrize("name", ["rotated", "near_vertex", "self_contact"])
+def test_compute_methods_are_pure(name: str, alpha: float) -> None:
     surfaces, x, _, self_contact = _patch(name)
-    sc = _surface_contact(surfaces, x, self_contact=self_contact)
+    sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     x0 = x.copy()
     dx = 0.05 * np.random.default_rng(1).standard_normal(x.shape)
     pt0, ee0 = sc._pt.copy(), sc._ee.copy()
+    terms0 = [(v.copy(), w.copy()) for v, w, _ in sc._term_vertices()]
     first = (
         sc.compute_energy(x), sc.compute_gradient(x), sc.compute_hessian(x).toarray(),
         sc.compute_max_step(x, dx), sc.compute_min_distance(x), sc.compute_diagnostics(x),
@@ -394,6 +444,13 @@ def test_compute_methods_are_pure(name: str) -> None:
     np.testing.assert_array_equal(x, x0)
     np.testing.assert_array_equal(sc._pt, pt0)
     np.testing.assert_array_equal(sc._ee, ee0)
+    for (v0, w0), (v1, w1, _) in zip(terms0, sc._term_vertices()):
+        np.testing.assert_array_equal(v0, v1)
+        np.testing.assert_array_equal(w0, w1)
+    # Evaluating at another state and coming back changes nothing either.
+    sc.compute_hessian(x + 0.01 * dx)
+    assert sc.compute_energy(x) == first[0]
+    np.testing.assert_array_equal(sc.compute_gradient(x), first[1])
     # update_lagged_state is a no-op without friction.
     sc.update_lagged_state(x)
     assert sc.compute_energy(x) == first[0]
@@ -446,8 +503,7 @@ def test_single_point_triangle_closed_form(ratio: float) -> None:
     assert diag.total_normal_force == pytest.approx(Fn, rel=1e-10)
 
 
-@pytest.mark.parametrize("ratio", [0.1, 0.6])
-def test_single_edge_edge_closed_form(ratio: float) -> None:
+def _single_edge_edge_setup(ratio: float):
     _, _, XL, XU = _single_pair_surfaces("ee", 0.0)
     rho = 0.02
     E_all = np.vstack([XL, XU])
@@ -456,14 +512,59 @@ def test_single_edge_edge_closed_form(ratio: float) -> None:
     dhat = rho * hbar
     d = ratio * dhat
     surfaces, x, XL, XU = _single_pair_surfaces("ee", d)
-    sc = _surface_contact(surfaces, x, self_contact=False, rho=rho)
+    return surfaces, x, XL, XU, rho, dhat, d
+
+
+@pytest.mark.parametrize("alpha", [0.5, 0.2])
+@pytest.mark.parametrize("ratio", [0.1, 0.6])
+def test_single_edge_edge_closed_form(ratio: float, alpha: float) -> None:
+    """Crossed edges, every vertex farther than d̂ from the other body: only Ψ_w acts.
+
+    E = κ/d̂² (1 − α) (A_ab + A_pq)/2 b(d²) (no mollifier, contract §1.3a decision);
+    the Ψ_w point–edge corrections vanish because every endpoint is farther than d̂
+    from the other edge.
+    """
+    surfaces, x, XL, XU, rho, dhat, d = _single_edge_edge_setup(ratio)
+    sc = _surface_contact(surfaces, x, self_contact=False, rho=rho, point_fraction=alpha)
     kappa = E_REF / dhat  # κ = κ̂ E/d̂ with κ̂ = 1
     A_ab = triangle_areas(XL, np.array([[0, 1, 2]]))[0] / 3.0  # boundary edge, one face
     A_pq = triangle_areas(XU, np.array([[0, 1, 2]]))[0] / 3.0
-    b, _, _ = barrier(np.array([d * d]), dhat * dhat)
-    E = kappa / dhat**2 * 0.5 * (A_ab + A_pq) * 1.0 * b[0]  # perpendicular edges: m = 1
+    b, db, _ = barrier(np.array([d * d]), dhat * dhat)
+    w = (1.0 - alpha) * 0.5 * (A_ab + A_pq)
+    E = kappa / dhat**2 * w * b[0]
     assert sc.compute_energy(x) == pytest.approx(E, rel=1e-12)
-    assert sc.compute_diagnostics(x).n_active == 1
+    diag = sc.compute_diagnostics(x)
+    assert diag.n_active == 1
+    Fn = -kappa / dhat**2 * w * db[0] * 2.0 * d
+    assert diag.total_normal_force == pytest.approx(Fn, rel=1e-10)
+    # Force on the upper edge PQ (nodes 3, 4) is +z and sums to Fn; the apex R carries none.
+    f = -sc.compute_gradient(x).reshape(-1, 3)
+    assert f[3:5, 2].sum() == pytest.approx(Fn, rel=1e-10)
+    np.testing.assert_allclose(f[5], 0.0, atol=1e-12 * Fn)
+    np.testing.assert_allclose(f[:3].sum(axis=0) + f[3:].sum(axis=0), 0.0, atol=1e-10 * Fn)
+
+
+@pytest.mark.parametrize("ratio", [0.1, 0.6])
+def test_single_edge_edge_point_fraction_one_has_no_force_but_limits_the_step(ratio: float) -> None:
+    """α = 1 (default): crossed edges exert no force, but EE CCD still bounds the step (contract §1.3a)."""
+    surfaces, x, XL, XU, rho, dhat, d = _single_edge_edge_setup(ratio)
+    sc = _surface_contact(surfaces, x, self_contact=False, rho=rho)
+    assert sc.point_fraction == 1.0
+    # The crossed pair AB–PQ (nodes 0-1 and 3-4) is a candidate (the broad phase may add more) ...
+    ee_rows = {frozenset(map(frozenset, (sc.vertex_nodes[sc.edges[a]], sc.vertex_nodes[sc.edges[b]]))) for a, b in sc._ee}
+    assert frozenset([frozenset([0, 1]), frozenset([3, 4])]) in ee_rows
+    assert sc.compute_energy(x) == 0.0  # ... without energy
+    assert np.all(sc.compute_gradient(x) == 0.0)
+    assert sc.compute_hessian(x).nnz == 0 or np.all(sc.compute_hessian(x).data == 0.0)
+    diag = sc.compute_diagnostics(x)
+    assert diag.n_active == 0 and diag.total_normal_force == 0.0
+    assert diag.min_distance == pytest.approx(d, rel=1e-12)
+    # Move the upper edge down by 2d: the step stops at d(α) >= (1 − η) d = 0.1 d, α <= 0.45.
+    dx = np.zeros_like(x)
+    dx[3:, 2] = -2.0 * d
+    alpha = sc.compute_max_step(x, dx)
+    assert 0.0 < alpha <= 0.45 + 1e-12
+    assert d - 2.0 * d * alpha >= 0.1 * d * (1 - 1e-9)
 
 
 # ---------------------------------------------------------------------------
@@ -471,21 +572,79 @@ def test_single_edge_edge_closed_form(ratio: float) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_topological_self_contact_exclusion() -> None:
+def _row_key(kind: str, rows: np.ndarray) -> tuple:
+    """Term key by global node rows: PT (x, {t}), EE {{a}, {b}}, PE (x, {e}), PP (x, y)."""
+    r = [int(v) for v in rows]
+    if kind == "PT":
+        return ("PT", r[0], frozenset(r[1:]))
+    if kind == "EE":
+        return ("EE", frozenset([frozenset(r[:2]), frozenset(r[2:])]))
+    if kind == "PE":
+        return ("PE", r[0], frozenset(r[1:]))
+    return ("PP", r[0], r[1])
+
+
+_KIND = {"PointTriangleDistance": "PT", "EdgeEdgeDistance": "EE", "PointEdgeDistance": "PE", "PointPointDistance": "PP"}
+
+
+def _model_terms(sc: SurfaceContact, x: np.ndarray) -> dict:
+    """Active terms of the model (s < ŝ, nonzero weight): {row key: weight}."""
+    xs = x[sc.vertex_nodes]
+    out: dict = {}
+    for verts, weight, kind in sc._term_vertices():
+        if len(verts) == 0:
+            continue
+        s = kind.compute_squared_distance(*sc._split(kind, xs[verts]))
+        for v, w, si in zip(verts, weight, s):
+            if si < sc.barrier.activation_squared and w != 0.0:
+                key = _row_key(_KIND[kind.__name__], sc.vertex_nodes[v])
+                assert key not in out, f"duplicate term {key}"
+                out[key] = float(w)
+    return out
+
+
+def _reference_terms(ref: "_Combined", x: np.ndarray, self_contact: bool, alpha: float, dhat: float) -> dict:
+    out = {}
+    for (kind, _), (w, _, verts) in ref.improved.terms(x, self_contact, alpha, dhat).items():
+        out[_row_key(kind, ref.rows[list(verts)])] = w
+    return out
+
+
+@pytest.mark.parametrize("alpha", ALPHAS)
+def test_topological_self_contact_exclusion(alpha: float) -> None:
     surfaces, x, ref, _ = _patch("self_contact")
-    sc = _surface_contact(surfaces, x, self_contact=True)
+    sc = _surface_contact(surfaces, x, self_contact=True, point_fraction=alpha)
     # Structural: no PT pair with the point in the triangle, no EE pair sharing a vertex.
     node = sc.vertex_nodes
     assert len(sc._pt) > 0 and len(sc._ee) > 0
     assert not np.any(node[sc.faces[sc._pt[:, 1]]] == node[sc._pt[:, 0]][:, None])
     ea, eb = node[sc.edges[sc._ee[:, 0]]], node[sc.edges[sc._ee[:, 1]]]
     assert not np.any(ea[:, :, None] == eb[:, None, :])
+    # Correction terms: no point on its own edge, no point–point term with itself or a neighbour,
+    # point–point only towards interior vertices; at α = 1 every point–edge term is a Ψ_s term,
+    # so its edge is interior and outside the closed star of the point.
+    pe_p, pe_e = sc._pe[:, 0], sc._pe[:, 1]
+    assert len(pe_p) > 0
+    assert not np.any(node[sc.edges[pe_e]] == node[pe_p][:, None])
+    row_to_ref = {int(r): i for i, r in enumerate(ref.rows)}
+    for p, y in sc._pp:
+        i = row_to_ref[int(node[p])]
+        assert int(node[y]) not in ref.improved.star_vertices[i]
+        assert ref.improved.interior_vertex[row_to_ref[int(node[y])]]
+    if alpha == 1.0:
+        for p, e in sc._pe:
+            i = row_to_ref[int(node[p])]
+            assert tuple(sorted(node[sc.edges[e]].tolist())) not in ref.improved.star_edges[i]
     # Behavioural: incident pairs have zero distance, so including any would raise.
     assert np.isfinite(sc.compute_energy(x))
-    # Every non-excluded pair within d̂ is a candidate (count active pairs by brute force).
-    pt, dpt, ee, dee = ref.distances(x, True)
+    # The active term set equals the brute-force set (same pairs, same weights).
     dhat = sc.activation_distance
-    assert sc.compute_diagnostics(x).n_active == int(np.sum(dpt < dhat) + np.sum(dee < dhat))
+    model, reference = _model_terms(sc, x), _reference_terms(ref, x, True, alpha, dhat)
+    assert set(model) == set(reference)
+    for k in model:
+        assert model[k] == pytest.approx(reference[k], rel=1e-12)
+    assert sc.compute_diagnostics(x).n_active == len(reference)
+    pt, dpt, ee, dee = ref.distances(x, True)
     assert sc.compute_min_distance(x) == pytest.approx(min(dpt.min(), dee.min()), rel=1e-12)
 
 
@@ -543,29 +702,39 @@ def test_uniform_rescaling_of_geometry_and_modulus(lam: float, mu: float) -> Non
     assert sc2.compute_min_distance(y) == pytest.approx(lam * sc.compute_min_distance(x), rel=1e-12)
 
 
-@pytest.mark.parametrize("name", ["rotated", "partial_overlap", "self_contact"])
-def test_diagnostics_consistency(name: str) -> None:
+@pytest.mark.parametrize("alpha", ALPHAS)
+@pytest.mark.parametrize("name", ["rotated", "partial_overlap", "near_vertex", "near_edge", "self_contact"])
+def test_diagnostics_consistency(name: str, alpha: float) -> None:
     surfaces, x, ref, self_contact = _patch(name)
-    sc = _surface_contact(surfaces, x, self_contact=self_contact)
+    sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     d = sc.compute_diagnostics(x)
     assert isinstance(d, ContactDiagnostics)
     assert d.energy == pytest.approx(sc.compute_energy(x), rel=1e-15)
+    # Active terms and signed normal force Σ −∂E_k/∂d_k from the brute-force term set.
+    n_ref, f_ref = ref.improved.diagnostics(x, self_contact, alpha, 0.3, 1.0, E_REF)
+    assert d.n_active == n_ref
+    assert d.total_normal_force == pytest.approx(f_ref, rel=1e-10)
+    model = _model_terms(sc, x)
+    reference = _reference_terms(ref, x, self_contact, alpha, sc.activation_distance)
+    assert set(model) == set(reference)
+    # Candidates count PT + EE only; min_distance uses PT and EE only (contract §1.3a).
+    assert d.n_candidates == sc.n_candidates == len(sc._pt) + len(sc._ee)
     pt, dpt, ee, dee = ref.distances(x, self_contact)
-    assert d.n_active == int(np.sum(dpt < sc.activation_distance) + np.sum(dee < sc.activation_distance))
-    assert d.n_candidates == sc.n_candidates >= d.n_active
     assert d.min_distance == pytest.approx(min(dpt.min(), dee.min()), rel=1e-12)
     assert d.max_penetration == 0.0 and d.total_friction_force == 0.0
     assert d.total_normal_force > 0.0
 
 
-@pytest.mark.parametrize("name", ["rotated", "edge_dominated", "self_contact"])
-def test_swept_candidates_cover_every_trial_state(name: str) -> None:
+@pytest.mark.parametrize("alpha", ALPHAS)
+@pytest.mark.parametrize("name", ["rotated", "edge_dominated", "near_edge", "self_contact"])
+def test_swept_candidates_cover_every_trial_state(name: str, alpha: float) -> None:
+    """Correction terms derived from swept candidates cover every state on the step."""
     surfaces, x, _, self_contact = _patch(name)
     rng = np.random.default_rng(4)
     dx = 0.4 * rng.standard_normal(x.shape)
-    swept = _surface_contact(surfaces, x, self_contact=self_contact)
+    swept = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     swept.update_candidates(x, dx)
-    fresh = _surface_contact(surfaces, x, self_contact=self_contact)
+    fresh = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     alpha = swept.compute_max_step(x, dx)
     for t in np.linspace(0.0, alpha, 9):
         y = x + t * dx
@@ -648,6 +817,28 @@ def test_surface_contact_validation() -> None:
         sc.compute_max_step(x, np.zeros((len(x), 2)))
 
 
+def test_point_fraction_validation() -> None:
+    surfaces, x, _, _ = _patch("rotated")
+    for a in (0.0, -0.5, 1.0 + 1e-12, 2.0, np.nan, np.inf):
+        with pytest.raises(ValueError):
+            SurfaceContact(surfaces, self_contact=False, youngs_modulus=1.0, n_dofs=3 * len(x), point_fraction=a)
+
+
+@pytest.mark.parametrize("name", ["rotated", "near_edge", "self_contact"])
+def test_energy_is_affine_in_point_fraction(name: str) -> None:
+    """E(α) = α E_s + (1 − α) E_w: E(3/4) = (E(1) + E(1/2))/2, same for gradient and Hessian."""
+    surfaces, x, _, self_contact = _patch(name)
+    sc = {a: _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=a) for a in (1.0, 0.75, 0.5)}
+    E = {a: c.compute_energy(x) for a, c in sc.items()}
+    assert E[0.75] == pytest.approx(0.5 * (E[1.0] + E[0.5]), rel=1e-12)
+    g = {a: c.compute_gradient(x) for a, c in sc.items()}
+    np.testing.assert_allclose(g[0.75], 0.5 * (g[1.0] + g[0.5]), rtol=0, atol=1e-11 * np.abs(g[0.5]).max())
+    # Projected Hessian too: every term weight is affine in α with a fixed sign (merged PE weights are
+    # sums of two negative weights), and proj(λ M) = λ proj(M) for λ > 0.
+    H = {a: c.compute_hessian(x).toarray() for a, c in sc.items()}
+    np.testing.assert_allclose(H[0.75], 0.5 * (H[1.0] + H[0.5]), rtol=0, atol=1e-10 * np.abs(H[0.5]).max())
+
+
 def test_surface_contact_with_offsets_and_shell_dofs() -> None:
     """Rows/DOFs from explicit maps: 6-DOF shell numbering, extra rows in x not on any surface."""
     surfaces, x, _, _ = _patch("rotated")
@@ -669,34 +860,6 @@ def test_surface_contact_with_offsets_and_shell_dofs() -> None:
     np.testing.assert_array_equal(g6[:, 3:], 0.0)  # rotations untouched
     np.testing.assert_allclose(g6[pad:, :3], g3, rtol=1e-13, atol=0.0)
     assert sc6.compute_energy(y) == pytest.approx(sc3.compute_energy(x), rel=1e-14)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Formulation artefact (contract §1.3 sum over all primitive pairs, duplicates not merged): one "
-        "vertex of a small upper triangle at fixed gap 0.03 above a flat unit grid (d̂ = 0.111) gets "
-        "normal force 70948 above a lower mesh vertex, 813 above a face centroid (87x), 10760 above an "
-        "edge midpoint (13x), and at (3.2, 3.05) a tangential force 3741 larger than the normal force "
-        "3104 on a frictionless flat surface (point–edge pairs of neighbouring triangles push sideways). "
-        "Exact flat contact: same normal force everywhere, no tangential force."
-    ),
-)
-def test_flat_contact_force_is_independent_of_lateral_position() -> None:
-    XL, FL = grid_sheet(6, 6, 1.0, diagonal="same")
-    rho, gap = 0.1, 0.03
-    forces = []
-    for p in ([3.0, 3.0], [3.33, 2.67], [3.5, 3.0], [3.2, 3.05]):  # vertex, face centroid, edge, near edge
-        XU = np.array([[p[0], p[1], gap], [p[0] + 0.5, p[1], gap + 0.5], [p[0], p[1] + 0.5, gap + 0.5]])
-        sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=np.arange(len(XL)))
-        su = ContactSurface.from_arrays(XU, [[0, 2, 1]], vertex_nodes=len(XL) + np.arange(3))
-        x = np.vstack([XL, XU])
-        sc = _surface_contact([sl, su], x, self_contact=False, rho=rho)
-        forces.append(-sc.compute_gradient(x).reshape(-1, 3)[len(XL)])
-    forces = np.array(forces)
-    fn = forces[:, 2]
-    assert fn.max() / fn.min() < 1.05
-    assert np.abs(forces[:, :2]).max() < 1e-3 * fn.max()
 
 
 # ---------------------------------------------------------------------------
