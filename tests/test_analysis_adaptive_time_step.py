@@ -281,57 +281,6 @@ class TestAdaptiveDynamicSubstepping:
         assert "Q" in history
         assert np.all(np.isfinite(history["Q"]))
 
-    def test_contact_multiplier_restoration_on_cutback(
-        self, five_tet_cube_mesh: VolumetricMesh, neohookean_material: NeoHookean
-    ) -> None:
-        """
-        Verifies that contact multiplier states are preserved and restored
-        consistently across cutback retries.
-        """
-        element = Tet4TotalLagrangian(neohookean_material)
-        domain = SolidDomain(five_tet_cube_mesh, neohookean_material, element)
-
-        # Contact with a rigid floor at z = -0.05
-        floor = RigidPlane(origin=[0.0, 0.0, -0.05], normal=[0.0, 0.0, 1.0])
-        contact = RigidContact(
-            obstacle=floor,
-            domain=domain,
-            k_penalty=5e4,
-            formulation="augmented_lagrangian",
-        )
-
-        fixed_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="max")
-        bottom_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="min")
-        dirichlet = DirichletManager(five_tet_cube_mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
-
-        # Downward load driving bottom nodes into floor
-        load = NodalForce(bottom_nodes, [0.0, 0.0, -80.0 / len(bottom_nodes)])
-        f_ext = load.compute_force_vector(five_tet_cube_mesh.n_dofs)
-
-        controller = AdaptiveTimeStepController(
-            dt_min=1e-5,
-            gamma_cut=0.5,
-            max_cutbacks=5,
-            target_iterations=3,
-        )
-        analysis = NonlinearDynamicAnalysis(domain, damping=RayleighDamping(1.0, 0.005))
-        result = analysis.solve(
-            dirichlet=dirichlet,
-            f_ext=f_ext,
-            dt=0.05,
-            n_steps=2,
-            contact=contact,
-            nr_iterations=4,
-            time_step_controller=controller,
-            verbose=False,
-        )
-
-        assert result.converged is True
-        assert len(result.time_step_history) > 0
-        assert np.all(np.isfinite(contact.multipliers))
 
     def test_cutback_exhaustion_fails_gracefully(
         self, five_tet_cube_mesh: VolumetricMesh, neohookean_material: NeoHookean

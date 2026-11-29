@@ -94,6 +94,8 @@ def _run_recorded(name: str, monkeypatch, keep: bool = False):  # noqa: ANN001, 
 # plane_force starts 0.08 above the plane with d̂ ≈ 0.057: no contact, K_ff singular in z.
 # The solver takes a 3.5e14 direction, CCD caps α ≈ 2e-17, and Armijo on Π accepts the
 # step although ‖g_f‖ grows 33.3 → 37.7 (×1.13). Measured, not decided (policy question).
+# Accepted by the user 2026-11-29 as a documented exception (contract Phase 3 status);
+# kept as strict xfail to monitor the behaviour until it is revisited (PLAN.md §2.6).
 _GROWTH_XFAIL = {
     "plane_force": "energy (Armijo) line search accepted a step with ‖g_f‖ growth ×1.13 "
     "(33.33 → 37.68, α = 2.0e-17 on a 3.5e14 direction from a singular K_ff before contact)",
@@ -310,3 +312,47 @@ def test_prescribed_rigid_translation_without_load_converges(with_contact: bool)
                                               save_history=False)
     assert res.converged, f"{res.failure_reason}; residuals {res.newton_history[0].residual_history[:5]}"
     np.testing.assert_allclose(dom.displacement[:, 2], 0.05, atol=1e-12)
+
+
+def test_roundoff_floor_does_not_declare_false_convergence() -> None:
+    """Adversarial case for the D1 roundoff floor 1e3·eps·max_i Σ_j|K_ij|·‖u‖_∞.
+
+    A soft NeoHookean block (E = 1e3, bottom fixed, top load 100) and a
+    separate, fully prescribed stiff body (E = 2e11, steel-like tool) that has
+    been translated rigidly by 1000 (MultiBodySystem, no contact). The tool is
+    irrelevant to the soft body's equilibrium, yet its rows set max_i Σ_j|K_ij|
+    and its translation sets ‖u‖_∞, so the floor is ~1e3 × the soft body's
+    resolvable roundoff. Expected: the same soft-body solution as with an
+    unmoved soft tool (reference converges in 5 iterations to 3e-12).
+    Measured: converged after 2 iterations with 9.1 % displacement error
+    (shift 100: 3 iterations, 1.6e-3); newton.py ``floor`` uses global
+    max row sum (prescribed rows included) and global ‖u‖_∞ (rigid motion included).
+    """
+    from psierra.multibody.system import MultiBodySystem
+
+    def run(E_tool: float, shift: float) -> tuple[bool, np.ndarray]:
+        soft = neohookean_block((2, 2, 2), E=1.0e3)
+        tool = neohookean_block((1, 1, 1), size=(0.2, 0.2, 0.2), origin=(0.0, 0.0, 3.0), E=E_tool)
+        system = MultiBodySystem([soft, tool])
+        X = soft.mesh.nodes
+        top, bot = top_bottom(X)
+        mgr = DirichletManager(system.n_dofs)
+        mgr.prescribe_dofs(np.concatenate([3 * bot, 3 * bot + 1, 3 * bot + 2]), 0.0)
+        td = soft.n_dofs + np.arange(tool.n_dofs)
+        mgr.prescribe_dofs(td[0::3], 0.0)
+        mgr.prescribe_dofs(td[1::3], 0.0)
+        mgr.prescribe_dofs(td[2::3], shift)
+        u0 = np.zeros(system.n_dofs)
+        u0[td[2::3]] = shift  # the tool already sits at its prescribed position
+        system.update_state(u=u0)
+        f = np.zeros(system.n_dofs)
+        f[3 * top + 2] = -100.0 / len(top)
+        res = NonlinearStaticAnalysis(system).solve(mgr, f_ext=f, n_steps=1, nr_iterations=30, nr_tol=1e-10,
+                                                     verbose=False, save_history=False)
+        return res.converged, system.u[: soft.n_dofs].copy()
+
+    ok_ref, u_ref = run(1.0e3, 0.0)
+    ok, u = run(2.0e11, 1000.0)
+    assert ok_ref and ok
+    err = np.linalg.norm(u - u_ref) / np.linalg.norm(u_ref)
+    assert err < 1e-6, f"declared converged with relative displacement error {err:.2e}"

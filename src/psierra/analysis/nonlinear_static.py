@@ -252,6 +252,9 @@ class NonlinearStaticAnalysis(Analysis):
                     f"[bold cyan]--- Step {step:2d}/{n_steps} (Load Factor lambda = {load_factor:.2f}) ---[/bold cyan]"
                 )
 
+            for c in contact_list:
+                if hasattr(c, "set_time_step"):
+                    c.set_time_step(None)  # static friction smoothing ε_u = ρ_f h̄
             potential = IncrementalPotential(self.domain, contact_list, linear_term=load_factor * f_ext)
             result = newton.solve_lagged(
                 potential,

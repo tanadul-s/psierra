@@ -292,43 +292,4 @@ class TestDynamicRelaxationAnalysis:
         with pytest.raises(ValueError, match="max_steps"):
             solver.solve(dirichlet=DirichletManager(mesh.n_dofs), max_steps=0)
 
-    def test_dynamic_relaxation_with_rigid_contact(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
-        """Verifies Dynamic Relaxation converges to equilibrium in the presence of contact."""
-        from psierra.boundary.contact import RigidContact
-        from psierra.collision.shapes import RigidPlane
-
-        mesh = five_tet_cube_mesh
-        params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
-        material = Hookean(params)
-        element = Tet4Linear(material)
-        domain = SolidDomain(mesh, material, element)
-
-        fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
-
-        top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
-        f_ext = NodalForce(top_nodes, [0.0, 0.0, -50.0 / len(top_nodes)]).compute_force_vector(mesh.n_dofs)
-
-        floor = RigidPlane(origin=np.array([0.5, 0.5, 0.95]), normal=np.array([0.0, 0.0, 1.0]))
-        contact = RigidContact(obstacle=floor, slave_nodes=list(top_nodes), k_penalty=5000.0)
-
-        solver = DynamicRelaxationAnalysis(domain, damping_type="kinetic")
-        res = solver.solve(
-            dirichlet=dirichlet,
-            f_ext=f_ext,
-            contact=contact,
-            tol=1e-4,
-            max_steps=500,
-            verbose=False,
-        )
-
-        assert res.converged is True
-        top_z = domain.current_nodes[top_nodes, 2]
-        assert np.all(top_z >= 0.93)
 

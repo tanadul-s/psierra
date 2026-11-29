@@ -28,12 +28,20 @@ Per iteration:
    Π(u + α d) ≤ Π(u) + c₁ α gᵀd holds (c₁ = 10⁻⁴). When the energy change is
    below floating-point resolution, a trial is accepted only if ‖g_f‖ did not
    grow. Domains without a strain energy use residual backtracking,
-   ‖g_f(u + α d)‖ ≤ (1 − c₁ α) ‖g_f(u)‖. Residual growth is never accepted.
+   ‖g_f(u + α d)‖ ≤ (1 − c₁ α) ‖g_f(u)‖, which never accepts residual growth.
+
+   Documented exception to project rule 5 (user decision 2026-11-29, to be
+   revisited in a later development loop): with an energy the acceptance test
+   is the Armijo decrease of Π alone, as in IPC, so an accepted step may raise
+   ‖g_f‖ while Π decreases (measured by the tests: up to 1.13× for a block
+   starting outside the contact zone, 1.89× in a drop test). Π is the merit
+   function being minimized and its decrease is guaranteed; the residual is
+   not monotone in Newton's method for nonconvex Π.
 5. Convergence: d_p = 0, ‖g_f‖ ≤ tol_r · max(‖f_ext‖, ‖f_int‖, ‖f_c‖, ‖A u − A ũ‖)
    (norms over all DOFs, so reactions set the scale in displacement control;
    the first-iteration residual is included so an unloaded problem converges
-   by relative reduction; a roundoff floor 10³ eps · max_i Σ_j |K_ij| · ‖u‖_∞
-   applies when every force is at roundoff level), and ‖d‖_∞ ≤ tol_u · h (h: smallest contact mean edge
+   by relative reduction; a roundoff floor 10³ eps · ‖(|K| |u|)_free‖ applies
+   when every force is at roundoff level), and ‖d‖_∞ ≤ tol_u · h (h: smallest contact mean edge
    length, or ``length_scale``).
 
 If K_ff d is not a descent direction (gᵀd ≥ 0, possible when K_int is
@@ -292,8 +300,10 @@ class IncrementalPotentialSolver:
             # size ~ max_i Σ_j |K_ij| · ‖u‖_∞, so a residual below 10³ eps times that
             # is not resolvable (e.g. a stress-free prescribed rigid translation,
             # where every force and the residual are roundoff).
-            row_sum = float(np.max(np.abs(K).sum(axis=1))) if K.shape[0] else 0.0
-            floor = 1e3 * np.finfo(float).eps * row_sum * float(np.max(np.abs(u)) if u.size else 0.0)
+            # Per free row the roundoff of the force is ~ eps (|K| |u|)_i; only free rows
+            # count (a far-moved, stiff prescribed body must not raise the floor).
+            row_bound = np.abs(K[free]) @ np.abs(u) if free.size else np.zeros(0)
+            floor = 1e3 * np.finfo(float).eps * float(np.linalg.norm(row_bound))
             residual_ok = r_norm <= max(s.residual_tolerance * scale, floor) if (scale > 0.0 or floor > 0.0) else r_norm == 0.0
             if not predictor and residual_ok and not np.isfinite(h):
                 # No displacement criterion (no contact length scale): converged

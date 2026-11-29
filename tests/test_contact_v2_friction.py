@@ -251,6 +251,8 @@ def test_surface_friction_linear_momentum_and_couple_bound(alpha: float, regime:
     assert ang <= sc.activation_distance * total * (1.0 + 1e-10)
 
 
+# Accepted by the user 2026-11-29 (contract Phase 3 status): the couple is bounded by
+# d̂·F_f (tested separately); kept as strict xfail to document the inexact balance.
 @pytest.mark.xfail(strict=True, reason=(
     "Friction term forces are equal and opposite but act at closest points separated by r_k "
     "(|r_k| < d̂): Σ x × f = Σ r_k × f_k ≠ 0. Measured (gap 0.5 d̂, full slip): |Σ x×f| / Σ|x||f| = 2.2e-2 (α = 1), "
@@ -337,3 +339,139 @@ def test_update_lagged_state_is_the_only_mutation() -> None:
     for (lam, anc), t in zip(terms_before, sc.friction.terms):
         np.testing.assert_array_equal(lam, t.normal_force)
         np.testing.assert_array_equal(anc, t.anchor)
+
+
+# ---------------------------------------------------------------------------
+# Velocity smoothing for dynamics: ε_u = ε_v Δt (IPC; user decision 2026-11-29)
+# ---------------------------------------------------------------------------
+
+
+def _plane_sheet_contact(**kw):  # noqa: ANN003, ANN202
+    X, F = grid_sheet(3, 3, 0.3)
+    X = X - X.mean(axis=0)
+    s0 = ContactSurface.from_arrays(X, F)
+    plane = PlaneObstacle([0, 0, 0], [0, 0, 1])
+    probe = ObstacleContact(s0, [plane], youngs_modulus=E_REF, n_dofs=3 * len(X))
+    X[:, 2] = 0.5 * probe.activation_distance
+    s = ContactSurface.from_arrays(X, F)
+    return ObstacleContact(s, [plane], youngs_modulus=E_REF, n_dofs=3 * len(X), **kw), X
+
+
+def _sheet_pair_contact(**kw):  # noqa: ANN003, ANN202
+    sc, _, x, _ = _sheets()
+    return SurfaceContact(list(sc.surfaces), self_contact=False, youngs_modulus=E_REF, n_dofs=sc.n_dofs, **kw), x
+
+
+@pytest.mark.parametrize("builder", [_plane_sheet_contact, _sheet_pair_contact], ids=["obstacle", "surface"])
+@pytest.mark.parametrize("bad", [0.0, -1e-3, np.nan, np.inf])
+def test_friction_smoothing_velocity_validation(builder, bad: float) -> None:  # noqa: ANN001
+    with pytest.raises(ValueError):
+        builder(friction=MU, friction_smoothing_velocity=bad)
+
+
+@pytest.mark.parametrize("builder", [_plane_sheet_contact, _sheet_pair_contact], ids=["obstacle", "surface"])
+@pytest.mark.parametrize("dt", [1e-4, 2e-3, 0.5])
+def test_set_time_step_sets_eps_u_to_eps_v_dt(builder, dt: float) -> None:  # noqa: ANN001
+    c, _ = builder(friction=MU, friction_smoothing_velocity=3e-3)
+    assert c.friction.smoothing.smoothing_distance == pytest.approx(1e-3 * c.mean_edge_length, rel=1e-14)
+    c.set_time_step(dt)
+    assert c.friction.smoothing.smoothing_distance == pytest.approx(3e-3 * dt, rel=1e-14)
+    c.set_time_step(2.0 * dt)  # repeated calls follow the current Δt (adaptive stepping)
+    assert c.friction.smoothing.smoothing_distance == pytest.approx(6e-3 * dt, rel=1e-14)
+    for bad in (0.0, -dt, np.nan):
+        with pytest.raises(ValueError):
+            c.set_time_step(bad)
+
+
+@pytest.mark.parametrize("builder", [_plane_sheet_contact, _sheet_pair_contact], ids=["obstacle", "surface"])
+def test_set_time_step_without_friction_is_a_no_op(builder) -> None:  # noqa: ANN001
+    for kw in ({}, {"friction_smoothing_velocity": 1e-3}):
+        c, x = builder(**kw)
+        c.update_candidates(x)
+        e0, g0 = c.compute_energy(x), c.compute_gradient(x)
+        c.set_time_step(1e-3)
+        c.set_time_step(-1.0)  # not even validated: nothing to set
+        assert c.friction is None
+        assert c.compute_energy(x) == e0
+        np.testing.assert_array_equal(c.compute_gradient(x), g0)
+
+
+@pytest.mark.parametrize("builder", [_plane_sheet_contact, _sheet_pair_contact], ids=["obstacle", "surface"])
+def test_set_time_step_requires_smoothing_velocity_with_friction(builder) -> None:  # noqa: ANN001
+    c, _ = builder(friction=MU)
+    with pytest.raises(ValueError):
+        c.set_time_step(1e-3)
+
+
+def test_frictional_dynamics_without_smoothing_velocity_raises_and_keeps_state() -> None:
+    from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
+
+    dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, 0.03))
+    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs, friction=0.5)
+    v0 = np.tile([0.1, 0.0, -0.2], dom.mesh.n_nodes)
+    dom.update_state(v=v0)
+    u0 = dom.u.copy()
+    eps_before = oc.friction.smoothing.smoothing_distance
+    with pytest.raises(ValueError, match="friction_smoothing_velocity"):
+        NonlinearDynamicAnalysis(dom).solve(DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=1e-3, n_steps=2,
+                                            contact=[oc], verbose=False)
+    np.testing.assert_array_equal(dom.u, u0)
+    np.testing.assert_array_equal(dom.v, v0)
+    assert oc.friction.smoothing.smoothing_distance == eps_before
+
+
+def test_dynamics_sets_eps_u_every_step() -> None:
+    from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
+
+    dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, 0.03))
+    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs, friction=0.5, friction_smoothing_velocity=2e-3)
+    res = NonlinearDynamicAnalysis(dom).solve(DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=5e-3, n_steps=2,
+                                              contact=[oc], verbose=False)
+    assert res.converged
+    assert oc.friction.smoothing.smoothing_distance == pytest.approx(2e-3 * 5e-3, rel=1e-14)
+
+
+def test_statics_after_dynamics_use_the_static_smoothing() -> None:
+    """Contract: statics use ε_u = ρ_f h̄. A contact object reused after a dynamic run keeps ε_v Δt."""
+    from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
+    from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
+
+    dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, 0.03))
+    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs, friction=0.5, friction_smoothing_velocity=2e-3)
+    static_eps = 1e-3 * oc.mean_edge_length
+    NonlinearDynamicAnalysis(dom).solve(DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=5e-3, n_steps=1,
+                                        contact=[oc], verbose=False)
+    X = dom.mesh.nodes
+    top, _ = top_bottom(X)
+    mgr = DirichletManager(dom.n_dofs)
+    mgr.prescribe_dofs(np.concatenate([3 * top, 3 * top + 1]), 0.0)
+    f = np.zeros(dom.n_dofs)
+    f[3 * top + 2] = -10.0 / len(top)
+    NonlinearStaticAnalysis(dom).solve(mgr, f_ext=f, contact=[oc], n_steps=1, verbose=False, save_history=False)
+    assert oc.friction.smoothing.smoothing_distance == pytest.approx(static_eps, rel=1e-14)
+
+
+@pytest.mark.parametrize("regime", ["smooth", "slip"])
+def test_friction_fd_with_velocity_smoothing(regime: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """FD of E_f gradient and Hessian with ε_u = ε_v Δt (much smaller than ρ_f h̄)."""
+    c, X = _plane_sheet_contact(friction=MU, friction_smoothing_velocity=1e-3)
+    c.set_time_step(2e-3)
+    eps = c.friction.smoothing.smoothing_distance
+    assert eps == pytest.approx(2e-6, rel=1e-14)
+    y = {"smooth": 0.4, "slip": 3.0}[regime] * eps
+    _lag_with_slip(c, X, np.arange(len(X)), np.array([y, -0.5 * y, 0.0]))
+    x = X + 0.05 * eps * np.random.default_rng(3).standard_normal(X.shape)
+    fr, n = c.friction, c.n_dofs
+    ys = np.concatenate([yy for _, _, yy, _ in fr._evaluate(x)])
+    assert np.all(ys < eps) if regime == "smooth" else np.all(ys > eps)
+    h = 1e-3 * eps
+    g = fr.compute_gradient(x, n)
+    g_fd = _fd_grad(lambda v: fr.compute_energy(v.reshape(-1, 3)), x, h)
+    assert np.linalg.norm(g_fd - g) / np.linalg.norm(g) < 1e-5
+    _no_clamp(monkeypatch)
+    H = fr.compute_hessian(x, n).toarray()
+    H_fd = _fd_hess(lambda v: fr.compute_gradient(v.reshape(-1, 3), n), x, h)
+    assert np.linalg.norm(H_fd - H) / np.linalg.norm(H) < 1e-5

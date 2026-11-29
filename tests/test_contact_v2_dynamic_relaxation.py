@@ -54,6 +54,17 @@ def test_dr_without_contact_matches_newton() -> None:
     assert np.linalg.norm(dom.u - u_ref) / np.linalg.norm(u_ref) < 1e-5
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Known limitation accepted 2026-11-29 (contract Phase 3 status): after the crash fix (repeated "
+        "halving on inadmissible states, mass recomputed every pseudo-step) DR no longer raises but does not "
+        "converge. Tester re-measurement (6000 pseudo-steps): relative residual 3.7 (z0 = 0.03, contact force "
+        "352 vs load 300, 2868 CCD-limited steps) and 35 (z0 = 0.08: the block ends 0.092 above the plane, "
+        "outside d̂, with zero contact force under a downward load; 2880 CCD-limited); at 20000 steps 71 and 2.0 "
+        "(no convergence trend). Newton (NonlinearStaticAnalysis) is the supported solver for static contact."
+    ),
+)
 @pytest.mark.parametrize("z0", [0.03, 0.08], ids=["start_inside_dhat", "start_outside_dhat"])
 def test_dr_block_pressed_on_plane_matches_newton(z0: float) -> None:
     """Block loaded by 300 onto a rigid plane (barrier, d̂ ≈ 0.057).
@@ -69,7 +80,7 @@ def test_dr_block_pressed_on_plane_matches_newton(z0: float) -> None:
     """
     u_ref = _static(z0, 300.0)
     dom, contacts, mgr, f = _problem(z0, 300.0)
-    res = DynamicRelaxationAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, tol=1e-6, max_steps=20000,
+    res = DynamicRelaxationAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, tol=1e-6, max_steps=6000,
                                                verbose=False)
     assert res.converged
     x = dom.current_nodes

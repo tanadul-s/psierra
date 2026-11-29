@@ -321,6 +321,11 @@ The contact overhaul will use a **staged internal replacement**, not a ground-up
 - Discrete-gradient / energy–momentum treatment of the barrier (Gonzalez 1996; Simo & Tarnow 1992), and whether it can be written as a minimization compatible with CCD.
 - Gate for the revised scheme: drop test total energy drift < 1 % through impact and rebound, plus the existing momentum and non-penetration checks.
 
+## 2.6 Future development loop: contact Newton acceptance and dynamic relaxation (noted 2026-11-29)
+
+- **Energy-only line-search acceptance** (documented exception to CLAUDE.md rule 5, `analysis/newton.py`): accepted steps may raise the residual (1.13×, 1.89× measured). Revisit: combined energy + residual criteria, trust-region Newton, or projected Newton with per-element PSD projection (IPC), and measure the effect on robustness.
+- **Dynamic relaxation with barrier contact does not converge** (contract Phase 3 status). Candidates: adaptive fictitious mass with damping retuned to the stiffened spectrum, or replacing DR by Newton for contact.
+
 ## 3. Engineering Invariants & Quality Standards
 
 Every agent and contributor to Project `pSierra` must adhere to these policies:

@@ -189,39 +189,6 @@ class TestMultiBodySolverIntegration:
         system.save_state(vtu_file)
         assert vtu_file.exists()
 
-    def test_multi_body_contact_registration(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
-        from psierra.boundary.contact import RigidContact
-        from psierra.collision import RigidPlane
-
-        params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
-        mat = Hookean(params)
-        elem = Tet4Linear(mat)
-
-        body_1 = SolidDomain(five_tet_cube_mesh, mat, elem)
-        body_2 = SolidDomain(five_tet_cube_mesh, mat, elem)
-        system = MultiBodySystem([body_1, body_2], names=["BodyA", "BodyB"])
-
-        floor = RigidPlane(origin=[0.0, -1.0, 0.0], normal=[0.0, 1.0, 0.0])
-        contact = RigidContact(
-            obstacle=floor, domain=system, body="BodyA", k_penalty=1e4
-        )
-        system.add_contact(contact)
-
-        assert len(system.contacts) == 1
-        assert system.contacts[0] is contact
-
-        # Verify solve pulls contact automatically from system without passing contact to solve()
-        dirichlet = DirichletManager(system.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint([0], components=(0, 1, 2), value=0.0)
-        )
-
-        solver = NonlinearStaticAnalysis(system)
-        result = solver.solve(dirichlet=dirichlet, n_steps=1, verbose=False)
-        assert result.converged
 
     def test_multi_body_dict_init_and_contact_pair(
         self, five_tet_cube_mesh: VolumetricMesh

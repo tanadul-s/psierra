@@ -298,6 +298,9 @@ class QuasiStaticAnalysis(Analysis):
                         f"[bold cyan]--- Step {steps_completed + 1} (t = {t_target:.4f} s, dt = {dt_step:.4e} s) ---[/bold cyan]"
                     )
 
+                for c in contact_list:
+                    if hasattr(c, "set_time_step"):
+                        c.set_time_step(None)  # static friction smoothing ε_u = ρ_f h̄
                 potential = IncrementalPotential(self.domain, contact_list, linear_term=f_step)
                 result = newton.solve_lagged(
                     potential,

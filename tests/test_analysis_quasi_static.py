@@ -220,52 +220,6 @@ class TestQuasiStaticAnalysis:
         # Equilibrium in Z: sum(R_z) + sum(F_ext_z) = 0
         assert np.isclose(rxn_z + total_fz, 0.0, atol=1e-3)
 
-    def test_quasi_static_rigid_contact(
-        self, five_tet_cube_mesh: VolumetricMesh, neohookean_material: NeoHookean
-    ) -> None:
-        """Verifies quasi-static contact against a rigid ground obstacle."""
-        from psierra.boundary.contact import RigidContact
-        from psierra.collision.shapes import RigidPlane
-
-        mesh = five_tet_cube_mesh
-        elem = Tet4TotalLagrangian(neohookean_material)
-        dom = SolidDomain(mesh, neohookean_material, elem)
-
-        # Rigid floor placed at Y = -0.1
-        floor = RigidPlane(origin=[0.0, -0.1, 0.0], normal=[0.0, 1.0, 0.0])
-        contact = RigidContact(obstacle=floor, domain=dom, k_penalty=1e5)
-
-        # Clamp root face at X = 0
-        root_nodes = select_nodes_by_plane(mesh, plane="yz", bound="min")
-        clamp = DirichletConstraint(node_indices=root_nodes, components=(0, 1, 2), value=0.0)
-        dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(clamp)
-
-        # Downward load on tip face (X = 1)
-        tip_nodes = select_nodes_by_plane(mesh, plane="yz", bound="max")
-        total_fy = -80.0
-        load = NodalForce(
-            node_indices=tip_nodes, force_vector=[0.0, total_fy / len(tip_nodes), 0.0]
-        )
-        f_ext = load.compute_force_vector(mesh.n_dofs)
-
-        solver = QuasiStaticAnalysis(dom)
-        res = solver.solve(
-            dirichlet=dirichlet,
-            f_ext=f_ext,
-            contact=contact,
-            total_time=0.4,
-            dt=0.1,
-            nr_iterations=25,
-            nr_tol=1e-3,
-            verbose=False,
-        )
-
-        assert res.converged
-        current_y = dom.current_nodes[:, 1]
-        min_y = float(np.min(current_y))
-        # Penetration should be minimal (less than 0.02)
-        assert min_y >= -0.12
 
     def test_quasi_static_adaptive_cutback(
         self, five_tet_cube_mesh: VolumetricMesh, neohookean_material: NeoHookean

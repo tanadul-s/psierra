@@ -109,9 +109,10 @@ class LaggedFriction:
     measured from the anchor at the start of each step, so a contact that should
     stick under a tangential load ratio r = |f_t| / (μ λ) < 1 still slips y with
     f1(y) = r in every step, i.e. creeps by f1⁻¹(r) · ε_u per step
-    (f1⁻¹(r) = 1 − sqrt(1 − r); e.g. 0.48 ε_u at r = 0.73). Reduce ε_u
-    (``friction_smoothing_ratio``) for tighter stick, at the cost of a stiffer
-    Newton problem.
+    (f1⁻¹(r) = 1 − sqrt(1 − r); e.g. 0.48 ε_u at r = 0.73). Reduce ε_u for
+    tighter stick, at the cost of a stiffer Newton problem. In dynamics
+    ε_u = ε_v Δt (slip-rate threshold ε_v, set through the contacts'
+    ``set_time_step``), so the creep velocity is f1⁻¹(r) ε_v.
 
     Args:
         coefficient: μ >= 0.

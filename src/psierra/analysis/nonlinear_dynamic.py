@@ -474,6 +474,9 @@ class NonlinearDynamicAnalysis(Analysis):
                 trial_aborted = False
 
                 if contact_list:
+                    for c in contact_list:
+                        if hasattr(c, "set_time_step"):
+                            c.set_time_step(current_dt)  # friction ε_u = ε_v Δt
                     # Backward Euler incremental potential (contract §3.3):
                     #   Π_n(u) = 1/(2 dt²) (u − ũ)ᵀ M (u − ũ) + 1/(2 dt) (u − u_n)ᵀ C (u − u_n)
                     #            + Π_int(u) − f_extᵀ u + Σ E_c(x(u)),   ũ = u_n + dt v_n,

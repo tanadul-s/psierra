@@ -157,6 +157,10 @@ class DynamicRelaxationAnalysis(Analysis):
             capped step), fictitious mass from K_int + ∇²E_c recomputed every
             pseudo-step. The start state (with prescribed values) must
             be intersection-free.
+            Known limitation (2026-11-29): with barrier contact DR does not
+            converge in the tested case (block pressed onto a plane: relative
+            residual 3.7 and 35 for two start gaps after 6000 pseudo-steps, 71 and 2.0 after 20000, no convergence trend). Use ``NonlinearStaticAnalysis``
+            for static contact problems.
         include_stresses : bool, default=False
             Whether to evaluate element stresses during state output.
         smooth_to_nodes : bool, default=False

@@ -47,7 +47,7 @@ import scipy.sparse as spsp
 from psierra.contact.barrier import BarrierPotential, ScalarChainRule
 from psierra.contact.broadphase import SpatialHashBroadPhase
 from psierra.contact.ccd import ObstacleCCD, SurfaceCCD
-from psierra.contact.friction import LaggedFriction, LaggedFrictionTerms
+from psierra.contact.friction import LaggedFriction, LaggedFrictionTerms, SmoothedCoulomb
 from psierra.contact.distance import (
     EdgeEdgeDistance,
     PointEdgeDistance,
@@ -132,6 +132,29 @@ def _check_positions(x: np.ndarray, rows: np.ndarray) -> np.ndarray:
     if not np.all(np.isfinite(x[rows])):
         raise ValueError("x must be finite on contact vertices")
     return x
+
+
+def _check_smoothing_velocity(value: float | None) -> float | None:
+    if value is not None and (not np.isfinite(value) or value <= 0.0):
+        raise ValueError("friction_smoothing_velocity must be finite and positive")
+    return None if value is None else float(value)
+
+
+def _set_friction_time_step(contact: object, dt: float | None) -> None:
+    """ε_u = ε_v Δt for a frictional contact (dynamics); dt = None restores the static ε_u = ρ_f h̄."""
+    if contact.friction is None:
+        return
+    if dt is None:
+        contact.friction.smoothing = SmoothedCoulomb(contact.static_smoothing_distance)
+        return
+    if contact.friction_smoothing_velocity is None:
+        raise ValueError(
+            "Frictional contact dynamics need friction_smoothing_velocity ε_v [L/T] (slip rate below which "
+            "friction is smoothed; IPC uses about 1e-3 of the expected sliding speed)"
+        )
+    if not np.isfinite(dt) or dt <= 0.0:
+        raise ValueError("dt must be finite and positive")
+    contact.friction.smoothing = SmoothedCoulomb(contact.friction_smoothing_velocity * dt)
 
 
 def _check_parameters(
@@ -219,7 +242,11 @@ class SurfaceContact:
             blend of Li et al. (2023, §4.3.1).
         friction: Coulomb coefficient μ >= 0 (lagged smoothed Coulomb friction, contract §1.6;
             requires ``update_lagged_state`` before the friction terms act).
-        friction_smoothing_ratio: ρ_f, slip smoothing ε_u = ρ_f h̄.
+        friction_smoothing_ratio: ρ_f, slip smoothing ε_u = ρ_f h̄ (statics, quasi-statics).
+        friction_smoothing_velocity: ε_v [L/T] for dynamics (IPC): the analysis
+            calls ``set_time_step(Δt)`` and ε_u = ε_v Δt, so the full-slip
+            threshold is the slip rate ε_v independently of Δt. Required for
+            frictional dynamics (no absolute default, project rule 4).
         eta: CCD fraction η of the current distance a step may consume.
 
     Pair exclusion is topological: a point–triangle pair is excluded when the
@@ -244,6 +271,7 @@ class SurfaceContact:
         point_fraction: float = 1.0,
         friction: float = 0.0,
         friction_smoothing_ratio: float = 1e-3,
+        friction_smoothing_velocity: float | None = None,
         eta: float = 0.9,
     ) -> None:
         if len(surfaces) == 0:
@@ -285,6 +313,8 @@ class SurfaceContact:
         )
         self._friction_anchor: np.ndarray | None = None
         self._lagged_normal_force: np.ndarray | None = None
+        self.friction_smoothing_velocity = _check_smoothing_velocity(friction_smoothing_velocity)
+        self.static_smoothing_distance = friction_smoothing_ratio * self.mean_edge_length
 
         empty = np.zeros((0, 2), dtype=np.int64)
         self._pt, self._ee, self._pe, self._pp = empty, empty, empty, empty
@@ -601,6 +631,10 @@ class SurfaceContact:
             s.append(EdgeEdgeDistance.compute_squared_distance(ee_x[:, :2], ee_x[:, 2:]).min())
         return float(np.sqrt(min(s)))
 
+    def set_time_step(self, dt: float | None) -> None:
+        """Dynamics: friction smoothing ε_u = ε_v Δt; None restores ε_u = ρ_f h̄ (no-op without friction)."""
+        _set_friction_time_step(self, dt)
+
     def update_lagged_state(self, x: np.ndarray, x_start: np.ndarray | None = None) -> float:
         """Freeze friction data at x (contract §1.6); returns the relative change of the lagged state.
 
@@ -693,7 +727,11 @@ class ObstacleContact:
         stiffness_ratio: κ̂: κ = κ̂ E_ref / d̂ (barrier), k_n = κ̂ E_ref / h̄ (penalty).
         friction: Coulomb coefficient μ >= 0 (lagged smoothed Coulomb friction, contract §1.6;
             requires ``update_lagged_state`` before the friction terms act).
-        friction_smoothing_ratio: ρ_f, slip smoothing ε_u = ρ_f h̄.
+        friction_smoothing_ratio: ρ_f, slip smoothing ε_u = ρ_f h̄ (statics, quasi-statics).
+        friction_smoothing_velocity: ε_v [L/T] for dynamics (IPC): the analysis
+            calls ``set_time_step(Δt)`` and ε_u = ε_v Δt, so the full-slip
+            threshold is the slip rate ε_v independently of Δt. Required for
+            frictional dynamics (no absolute default, project rule 4).
         eta: CCD fraction η (barrier only; penalty obstacles do not limit the step).
 
     Obstacles may be moved with ``Obstacle.set_pose`` between solves; call
@@ -712,6 +750,7 @@ class ObstacleContact:
         stiffness_ratio: float = 1.0,
         friction: float = 0.0,
         friction_smoothing_ratio: float = 1e-3,
+        friction_smoothing_velocity: float | None = None,
         eta: float = 0.9,
     ) -> None:
         if potential not in ("barrier", "penalty"):
@@ -740,6 +779,8 @@ class ObstacleContact:
         )
         self._friction_anchor: np.ndarray | None = None
         self._lagged_normal_force: np.ndarray | None = None
+        self.friction_smoothing_velocity = _check_smoothing_velocity(friction_smoothing_velocity)
+        self.static_smoothing_distance = friction_smoothing_ratio * self.mean_edge_length
 
     def update_candidates(self, x: np.ndarray, dx: np.ndarray | None = None) -> None:
         """Vertices that can be active at x or along x → x + dx.
@@ -874,6 +915,10 @@ class ObstacleContact:
                     phi = np.abs(phi)
                 values.append(float(phi.min()))
         return float(min(values))
+
+    def set_time_step(self, dt: float | None) -> None:
+        """Dynamics: friction smoothing ε_u = ε_v Δt; None restores ε_u = ρ_f h̄ (no-op without friction)."""
+        _set_friction_time_step(self, dt)
 
     def update_lagged_state(self, x: np.ndarray, x_start: np.ndarray | None = None) -> float:
         """Freeze friction data at x; see ``SurfaceContact.update_lagged_state``.
