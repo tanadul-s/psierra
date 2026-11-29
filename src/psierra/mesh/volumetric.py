@@ -308,7 +308,18 @@ class VolumetricMesh:
         """Access the boundary SurfaceMesh object."""
         if self._surface is None:
             surf_polydata = self._ugrid.extract_surface(algorithm=None)
-            node_idx = np.array(self._ugrid.surface_indices(), dtype=np.int64)
+            # Map surface points back to volume nodes by exact coordinate match.
+            # For quadratic cells (Tet10) neither ``surface_indices()`` nor the
+            # ``vtkOriginalPointIds`` of the extracted surface follow its point
+            # order, but the extracted points are copies of volume nodes.
+            from scipy.spatial import cKDTree
+
+            dist, node_idx = cKDTree(self.nodes).query(np.asarray(surf_polydata.points))
+            node_idx = np.asarray(node_idx, dtype=np.int64)
+            if np.any(dist != 0.0) or len(np.unique(node_idx)) != len(node_idx):
+                raise ValueError(
+                    "Surface points do not map one-to-one onto volume nodes (coincident or missing nodes)"
+                )
             self._surface = SurfaceMesh(surf_polydata, node_idx)
         return self._surface
 

@@ -12,7 +12,8 @@ b, b', b'' all vanish at s = ŝ (C^2 activation) and b → +inf as s → 0+, so
 along a *continuous* path the energy stays finite only while s > 0. The barrier
 alone does not prevent a *discrete* step from jumping over s = 0 (tunnelling);
 that requires the continuous-collision step bound of contract §1.5
-(``contact/ccd.py``, Phase 2), which is not implemented or tested yet.
+(``contact/ccd.py``: every step is limited to α from ``compute_max_step``,
+tested in ``tests/test_contact_v2_ccd.py``).
 
 The pair energy is assembled by the chain rule from the squared-distance
 derivatives of ``psierra.contact.distance``:

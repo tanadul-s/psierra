@@ -207,6 +207,34 @@ class _AffineBranchKernel:
         return s, gradient, hessian
 
 
+    @staticmethod
+    def compute_residual(x: np.ndarray, w0: np.ndarray, W: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Weights w(z*) (N, 4) and residual r = sum_i w_i x_i (N, 3), same z as ``compute``."""
+        n, nz = x.shape[0], W.shape[1]
+        r = np.einsum("i,nia->na", w0, x)
+        if not nz:
+            return np.broadcast_to(w0, (n, 4)).copy(), r
+        r0 = r
+        D = np.einsum("ij,nia->nja", W, x)
+        if nz == 2:
+            nvec = np.cross(D[:, 0], D[:, 1])
+            det = np.einsum("na,na->n", nvec, nvec)
+            D_dual = np.stack([np.cross(D[:, 1], nvec), np.cross(nvec, D[:, 0])], axis=1) / det[:, None, None]
+            z = -np.einsum("nja,na->nj", D_dual, r0)
+            r = r0 + np.einsum("nj,nja->na", z, D)
+            z = z - np.einsum("nja,na->nj", D_dual, r)
+        else:
+            D_dual = D / np.einsum("nja,nka->njk", D, D)
+            z = -np.einsum("nja,na->nj", D_dual, r0)
+        return w0[None, :] + z @ W.T, r0 + np.einsum("nj,nja->na", z, D)
+
+    @staticmethod
+    def compute_value(x: np.ndarray, w0: np.ndarray, W: np.ndarray) -> np.ndarray:
+        """Squared distance s only (same z as ``compute``; no derivatives)."""
+        _, r = _AffineBranchKernel.compute_residual(x, w0, W)
+        return np.einsum("na,na->n", r, r)
+
+
 def _as_pairs(points: np.ndarray, name: str, shape: tuple[int, ...]) -> np.ndarray:
     array = np.asarray(points, dtype=np.float64)
     if array.ndim == len(shape) - 1:
@@ -336,6 +364,28 @@ class PointTriangleDistance:
         return mapping[region]
 
     @classmethod
+    def compute_squared_distance(cls, points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+        """Squared distance s [L^2] only, for N point–triangle pairs (same branch and z as ``compute``)."""
+        p = _as_pairs(points, "points", (0, 3))
+        tri = _as_pairs(triangles, "triangles", (0, 3, 3))
+        branch = cls.compute_branch(p, tri)
+        x = np.concatenate([p[:, None, :], tri], axis=1)
+        return _evaluate_branch_values(x, branch, _PT_BRANCHES)
+
+    @classmethod
+    def compute_residual(cls, points: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Closest-feature weights w (N, 4) and residual r = sum_i w_i x_i (N, 3), |r|^2 = s.
+
+        x = [point, t0, t1, t2]; the weights on the triangle vertices sum to the
+        negative of the point weight (r is a difference of closest points).
+        """
+        p = _as_pairs(points, "points", (0, 3))
+        tri = _as_pairs(triangles, "triangles", (0, 3, 3))
+        branch = cls.compute_branch(p, tri)
+        x = np.concatenate([p[:, None, :], tri], axis=1)
+        return _evaluate_branch_residuals(x, branch, _PT_BRANCHES)
+
+    @classmethod
     def compute(cls, points: np.ndarray, triangles: np.ndarray) -> SquaredDistance:
         """Squared distance, gradient and Hessian for N point–triangle pairs.
 
@@ -418,6 +468,27 @@ class EdgeEdgeDistance:
         return branch
 
     @classmethod
+    def compute_squared_distance(cls, edges_a: np.ndarray, edges_b: np.ndarray) -> np.ndarray:
+        """Squared distance s [L^2] only, for N edge–edge pairs (same branch and z as ``compute``)."""
+        ea = _as_pairs(edges_a, "edges_a", (0, 2, 3))
+        eb = _as_pairs(edges_b, "edges_b", (0, 2, 3))
+        branch = cls.compute_branch(ea, eb)
+        x = np.concatenate([ea, eb], axis=1)
+        return _evaluate_branch_values(x, branch, _EE_BRANCHES)
+
+    @classmethod
+    def compute_residual(cls, edges_a: np.ndarray, edges_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Closest-feature weights w (N, 4) and residual r = sum_i w_i x_i (N, 3), |r|^2 = s.
+
+        x = [a0, a1, b0, b1]; the weights on edge a sum to ±1 and on edge b to ∓1.
+        """
+        ea = _as_pairs(edges_a, "edges_a", (0, 2, 3))
+        eb = _as_pairs(edges_b, "edges_b", (0, 2, 3))
+        branch = cls.compute_branch(ea, eb)
+        x = np.concatenate([ea, eb], axis=1)
+        return _evaluate_branch_residuals(x, branch, _EE_BRANCHES)
+
+    @classmethod
     def compute(cls, edges_a: np.ndarray, edges_b: np.ndarray) -> SquaredDistance:
         """Squared distance, gradient and Hessian for N edge–edge pairs.
 
@@ -449,6 +520,29 @@ def _evaluate_branches(
         s, g, h = _AffineBranchKernel.compute(x[sel], w0, W)
         value[sel], gradient[sel], hessian[sel] = s, g, h
     return SquaredDistance(value, gradient, hessian, branch.copy())
+
+
+def _evaluate_branch_values(
+    x: np.ndarray, branch: np.ndarray, table: dict[int, tuple[np.ndarray, np.ndarray]]
+) -> np.ndarray:
+    value = np.zeros(len(x))
+    for code, (w0, W) in table.items():
+        sel = np.flatnonzero(branch == code)
+        if sel.size:
+            value[sel] = _AffineBranchKernel.compute_value(x[sel], w0, W)
+    return value
+
+
+def _evaluate_branch_residuals(
+    x: np.ndarray, branch: np.ndarray, table: dict[int, tuple[np.ndarray, np.ndarray]]
+) -> tuple[np.ndarray, np.ndarray]:
+    w = np.zeros((len(x), 4))
+    r = np.zeros((len(x), 3))
+    for code, (w0, W) in table.items():
+        sel = np.flatnonzero(branch == code)
+        if sel.size:
+            w[sel], r[sel] = _AffineBranchKernel.compute_residual(x[sel], w0, W)
+    return w, r
 
 
 @dataclass(frozen=True)

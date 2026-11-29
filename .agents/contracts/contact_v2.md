@@ -1,6 +1,6 @@
 # Contract: Contact Mechanics v2 (clean rewrite)
 
-Status: **DRAFT — awaiting user approval**
+Status: **APPROVED** (Phase 1 signed off 2026-11-29; Phase 2 in progress)
 Branch: `contact-rewrite` (no commits unless the user asks)
 Backward compatibility: **none**. Old classes, flags, tests, and docs are deleted, not aliased.
 
@@ -65,6 +65,27 @@ Contact potential: E_c(x) = κ Σ_k A_k m_k(x) b(s_k(x)) / d̂²
 - **Default d̂:** d̂ = ρ_d · h̄, with h̄ the mean reference surface edge length and ρ_d = 0.1 (dimensionless, user-settable).
 
 Hessian: per-pair 12×12 Hessians are projected to positive semi-definite (eigenvalue clamping) before assembly, so the Newton system stays SPD when the bulk tangent is SPD.
+
+### 1.3a Proposed amendment (2026-11-29, pending user approval): improved max approximator
+**Problem.** The §1.3 sum over all candidate pairs counts the same feature several times: a point at fixed gap above a flat mesh gets 2× the force above an edge, 6× above a vertex (point–triangle terms alone; 87× measured with the edge–edge terms), and a spurious tangential force near edges on a frictionless plane (strict xfail `test_flat_contact_force_is_independent_of_lateral_position`). Li et al. (2023, *Convergent IPC*, §9.2.1) identify the same defect of direct summation in IPC (2020) and show it does not vanish under refinement at fixed d̂/h.
+
+**Proposal** (Li et al. 2023, §4.1–4.3; ipctk `use_area_weighting` + `IMPROVED_MAX_APPROX`). Replace the pair sum by
+
+E_c = κ/d̂² · [ α Σ_x (A_x/2) Ψ_s(x) + (1 − α) Σ_e (A_e/2) Ψ_w(e) ],  α = 1/2,
+
+Ψ_s(x) = Σ_{t ∌ x} b(s(x,t)) − Σ_{e ∈ E_int, e ∌ x} b(s(x,e)) + Σ_{y ∈ V_int, y ≠ x} b(s(x,y)),
+
+Ψ_w(e) = Σ_{e′ ∩ e = ∅} m(e,e′) b(s(e,e′)) − Σ_{y ∉ e} (ρ(y) − 1) b(s(y,e)),
+
+with E_int the edges shared by two faces, V_int the vertices not on a boundary, ρ(y) the number of edges incident to y, b, κ, d̂, A_x, A_e as in §1.3. Ψ_s approximates max_t b(s(x,t)) by inclusion–exclusion over the triangles, edges and vertices near x. On a flat surface it equals the barrier of the plane distance exactly.
+
+**Evidence** (prototype, point term only, flat 8×8 grid, gap 0.03, d̂ = 0.111): normal force relative to a face centre 1.000 at an edge midpoint, grid vertex, near an edge and near a vertex (direct sum: 2.0, 6.0, 1.7, 2.9); tangential force 0 (direct sum: up to 1.29); energy constant along a line through edge and vertex regions. Near a boundary edge or vertex of an open surface the same restriction to E_int / V_int gives exactly one barrier as well.
+
+**Implementation impact.** New point–edge and point–point pair kernels (value, gradient, Hessian; FD-tested); vertex–edge and vertex–vertex candidates derived from the PT and EE candidates (a feature within d̂ of x belongs to a candidate triangle or edge); negative-weight terms (PE in Ψ_s, (ρ−1)-weighted PE in Ψ_w). Linear and angular momentum still hold (every term depends only on relative positions).
+
+**Caveats (from the paper).** (i) Ψ_s ≥ 0 and the approximation is tight only for an "acceptable" d̂: each connected component of the boundary inside the d̂-ball around x contains at most one vertex (§4.4, Def. 1); with ρ_d = 0.1 this holds on reasonable meshes but must hold at every step. (ii) In concave regions the approximation error is the sum of differences between triangle and adjacent-edge barriers (§4.5). (iii) The paper does not claim C¹ smoothness of Ψ_s across edges and vertices; we must test it (FD across branch boundaries). (iv) With negative-weight terms, per-term PSD projection is no longer the projection of the per-vertex sum; the Newton matrix stays PSD but is a coarser approximation of the true Hessian. (v) Li et al. §8.2 report contact-pressure oscillations with Newmark (β = 1/4, γ = 1/2) at small d̂ (relevant to D2).
+
+**Alternative not yet evaluated.** Huang et al., *Geometric Contact Potential* (arXiv 2402.00719), designed to converge under refinement without refining d̂. Not read in detail.
 
 ### 1.4 Obstacle potential (`contact/obstacle.py`)
 Rigid obstacles provide a signed distance φ(x) with exact ∇φ and ∇²φ:
@@ -163,7 +184,7 @@ class ObstacleContact:       # deformable vs rigid obstacles
 class BroadPhase(Protocol):
     def find_candidates(self, x: np.ndarray, dx: np.ndarray | None, inflation: float) -> CandidatePairs: ...
 ```
-- First implementation: vectorized uniform spatial hash (NumPy), cell size = max(d̂, h̄); handles both static (inflated by d̂) and swept (x → x+dx) boxes.
+- First implementation: vectorized uniform spatial hash (NumPy), cell size = max(δ, mean box extent) per query (δ = d̂); handles both static (inflated by d̂) and swept (x → x+dx) boxes. Hash entries grow as (box extent / cell)³.
 - Must return a **superset** of all pairs with distance < d̂ (static) or that can come within d̂ along the sweep. Tested against brute force.
 - A BVH implementation can replace it later behind the same protocol if profiling shows a need.
 
@@ -260,6 +281,15 @@ Gate (tests written by `tester`):
 - Obstacles: φ, ∇φ, ∇²φ by FD; sign correctness inside/outside, including near mesh edges and vertices.
 
 ### Phase 2 — Surfaces, broad phase, CCD, contact models
+Status (2026-11-29): implemented, awaiting `tester` gate review. Interface amendments made during implementation:
+- `ContactSurface` also stores `vertex_nodes` (rows of the global stacked `x`) and `reference_positions`; `from_domain` takes `node_offset` besides `dof_offset`; `from_arrays(...)` builds a surface from raw arrays. Quadratic (6-node) surface triangles are split into 4 linear triangles.
+- `SurfaceContact` / `ObstacleContact` take `n_dofs` (total global DOFs; shells have 6 DOFs per node, so it cannot be derived from `x`) and `eta` (CCD fraction, default 0.9).
+- EE weights: each unordered edge pair appears once with weight (A_a + A_b)/2, which equals the "first edge, halved, counted from both sides" rule of §1.3.
+- CCD (§1.5) is conservative advancement with the additive-CCD Lipschitz bound l_p of Li et al. (2021), stepping by 0.99 (d − g)/l_p so that d ≥ (1 − η) d(0) holds on the whole interval (not only at the end); planes use the closed form, other obstacles the same advancement on φ.
+- Friction (`friction > 0`) raises `NotImplementedError` until Phase 3.
+- Review fixes (2026-11-29): `VolumetricMesh.surface` maps surface points to volume nodes by exact coordinate match (Tet10 was wrong); `SurfaceContact.update_candidates` raises `ValueError` on edge–triangle crossings; an open `MeshObstacle` is two-sided for the barrier (requires |φ| > 0, CCD on |φ|); `ContactSurface` warns for a_rel < 1e-6; CCD adds a separating-axis bound (surface pairs) and a tangent-plane bound (convex obstacles), so pure sliding gets α = 1.
+- **Open:** flat-contact non-uniformity of the §1.3 pair sum (87× force above a vertex vs a face centroid, tangential force on a frictionless plane); formulation under research.
+- D7 check: skull from `data/mrbraintumor1/mesh/skull.vtk` must be extracted from the TETRA cells only (the file also stores the boundary triangles, so `extract_surface` doubles every face). That surface is closed and single-component; 330 of 6144 brain surface vertices start inside the bone (median 0.6 mm, max 2.0 mm, 8 patches), decimated skull similar. **D7 decided (2026-11-29): the skull uses `potential="penalty"`; the probe keeps the barrier.**
 Build: `surface.py`, `broadphase.py`, `ccd.py`, `model.py` (`SurfaceContact`, `ObstacleContact`), `ContactDiagnostics`.
 Gate:
 - Broad phase ⊇ brute force on randomized meshes (static and swept).
@@ -302,7 +332,7 @@ Gate: every equation in the docs links to the method that implements it and matc
 | D4 | Default d̂ = 0.1 · mean surface edge length? Gives a visible gap up to d̂ (≈0.36 mm on the 1102 brain mesh). | **Yes** (agreed 2026-11-28); smaller for benchmarks needing precision. |
 | D5 | Remove contact velocity damping (`c_damping`) entirely? | **Yes** (agreed 2026-11-28); Rayleigh damping covers physical dissipation. |
 | D6 | Move Hertz analytical solutions out of the library into the test/verification code? | **Yes** (agreed 2026-11-28); they are reference data, not simulation features. |
-| D7 | Brain–skull: if the brain and the decimated skull already intersect at the start, use `potential="penalty"` for the skull, or fix the mesh so the barrier can be used? | Check in Phase 2; decide then. |
+| D7 | Brain–skull: if the brain and the decimated skull already intersect at the start, use `potential="penalty"` for the skull, or fix the mesh so the barrier can be used? | **Penalty** (agreed 2026-11-29): 330/6144 brain surface vertices start inside the bone (≤ 2.0 mm). |
 
 ---
 
