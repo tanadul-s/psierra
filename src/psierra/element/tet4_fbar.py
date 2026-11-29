@@ -457,3 +457,13 @@ class Tet4Fbar(Tet4TotalLagrangian):
         ).tocsr()
 
         return K_dev + K_vol
+
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """
+        Not available: the F-bar internal force freezes the patch-averaged J_bar
+        and omits its dependence on neighbouring elements, so it is not the
+        gradient of sum_e Psi(F_bar_e) V_e.
+        """
+        raise NotImplementedError("Tet4Fbar internal force is not the gradient of an energy.")

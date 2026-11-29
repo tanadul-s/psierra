@@ -233,3 +233,18 @@ class Tet4Corotational(Tet4Base):
 
         return sigma, strain, R
 
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """
+        Pi_e = (1/2) u_l^T K_0 u_l [F*L], u_l = x R - X.
+
+        f_int = R_blk K_0 u_l is its exact gradient for an isotropic C: with the
+        polar R, R^T F = U is symmetric, the local stress is coaxial with U, and
+        the variation of R (delta R = W R, W skew) contributes sigma:(W U) = 0.
+        """
+        _, H = self.compute_volume_and_gradients(node_coords)
+        x = node_coords + u_nodes
+        R, _ = self.compute_polar_decomposition(x.T @ H)
+        u_l = (x @ R - node_coords).reshape(-1)
+        return 0.5 * float(u_l @ self.compute_linear_stiffness_matrix(node_coords) @ u_l)

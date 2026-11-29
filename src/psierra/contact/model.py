@@ -36,6 +36,7 @@ Li, Kaufman, Jiang (2021), *Codimensional IPC*, §5 (CCD).
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -46,6 +47,7 @@ import scipy.sparse as spsp
 from psierra.contact.barrier import BarrierPotential, ScalarChainRule
 from psierra.contact.broadphase import SpatialHashBroadPhase
 from psierra.contact.ccd import ObstacleCCD, SurfaceCCD
+from psierra.contact.friction import LaggedFriction, LaggedFrictionTerms
 from psierra.contact.distance import (
     EdgeEdgeDistance,
     PointEdgeDistance,
@@ -90,7 +92,7 @@ class ContactPotential(Protocol):
     def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix: ...
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float: ...
     def compute_min_distance(self, x: np.ndarray) -> float: ...
-    def update_lagged_state(self, x: np.ndarray) -> None: ...
+    def update_lagged_state(self, x: np.ndarray, x_start: np.ndarray | None = None) -> float: ...
     def compute_diagnostics(self, x: np.ndarray) -> ContactDiagnostics: ...
 
 
@@ -132,7 +134,12 @@ def _check_positions(x: np.ndarray, rows: np.ndarray) -> np.ndarray:
     return x
 
 
-def _check_parameters(youngs_modulus: float, n_dofs: int, dhat_ratio: float, stiffness_ratio: float, friction: float) -> None:
+def _check_parameters(
+    youngs_modulus: float, n_dofs: int, dhat_ratio: float, stiffness_ratio: float, friction: float,
+    friction_smoothing_ratio: float = 1e-3,
+) -> None:
+    if not np.isfinite(friction_smoothing_ratio) or friction_smoothing_ratio <= 0.0:
+        raise ValueError("friction_smoothing_ratio must be finite and positive")
     if not np.isfinite(youngs_modulus) or youngs_modulus <= 0.0:
         raise ValueError("youngs_modulus must be finite and positive")
     if n_dofs <= 0:
@@ -141,8 +148,8 @@ def _check_parameters(youngs_modulus: float, n_dofs: int, dhat_ratio: float, sti
         raise ValueError("dhat_ratio must be finite and positive")
     if not np.isfinite(stiffness_ratio) or stiffness_ratio <= 0.0:
         raise ValueError("stiffness_ratio must be finite and positive")
-    if friction != 0.0:
-        raise NotImplementedError("Friction is implemented in contact v2 Phase 3; use friction=0.0")
+    if not np.isfinite(friction) or friction < 0.0:
+        raise ValueError("friction must be finite and nonnegative")
 
 
 @dataclass(frozen=True)
@@ -210,8 +217,9 @@ class SurfaceContact:
         stiffness_ratio: κ̂, κ = κ̂ E_ref / d̂.
         point_fraction: α ∈ (0, 1]; 1 = point term only (default), 1/2 = the
             blend of Li et al. (2023, §4.3.1).
-        friction: Coulomb coefficient μ (Phase 3; must be 0 for now).
-        friction_smoothing_ratio: ρ_f, ε_u = ρ_f h̄ (Phase 3).
+        friction: Coulomb coefficient μ >= 0 (lagged smoothed Coulomb friction, contract §1.6;
+            requires ``update_lagged_state`` before the friction terms act).
+        friction_smoothing_ratio: ρ_f, slip smoothing ε_u = ρ_f h̄.
         eta: CCD fraction η of the current distance a step may consume.
 
     Pair exclusion is topological: a point–triangle pair is excluded when the
@@ -242,7 +250,7 @@ class SurfaceContact:
             raise ValueError("At least one contact surface is required")
         if not self_contact and len(surfaces) < 2:
             raise ValueError("Without self_contact at least two surfaces are required")
-        _check_parameters(youngs_modulus, n_dofs, dhat_ratio, stiffness_ratio, friction)
+        _check_parameters(youngs_modulus, n_dofs, dhat_ratio, stiffness_ratio, friction, friction_smoothing_ratio)
         if not np.isfinite(point_fraction) or not 0.0 < point_fraction <= 1.0:
             raise ValueError("point_fraction must lie in (0, 1]")
         self.surfaces = tuple(surfaces)
@@ -272,10 +280,16 @@ class SurfaceContact:
         self.barrier = BarrierPotential(self.activation_distance)
         self.broad_phase = SpatialHashBroadPhase(self.faces, self.edges)
         self.ccd = SurfaceCCD(eta=eta)
+        self.friction = (
+            LaggedFriction(friction, friction_smoothing_ratio * self.mean_edge_length) if friction > 0.0 else None
+        )
+        self._friction_anchor: np.ndarray | None = None
+        self._lagged_normal_force: np.ndarray | None = None
 
         empty = np.zeros((0, 2), dtype=np.int64)
         self._pt, self._ee, self._pe, self._pp = empty, empty, empty, empty
         self._pt_weight, self._ee_weight, self._pe_weight, self._pp_weight = (np.zeros(0) for _ in range(4))
+        self._warned_dhat = False
 
     # ------------------------------------------------------------------ topology
 
@@ -329,7 +343,40 @@ class SurfaceContact:
             keep &= self._edge_surface[ee[:, 0]] != self._edge_surface[ee[:, 1]]
         self._ee = ee[keep]
         self._check_intersections(xs)
+        self._check_acceptable_dhat(xs)
         self._build_terms()
+
+    def _check_acceptable_dhat(self, xs: np.ndarray) -> None:
+        """Warn (once per instance) if d̂ is not "acceptable" near the candidates.
+
+        Li et al. (2023, Def. 1) need every connected component of the surface
+        inside the d̂-ball around a point to contain at most one vertex. A
+        candidate face whose smallest altitude 2|f| / (longest edge) is below d̂
+        at xs violates that near its vertices (the altitude is never longer
+        than the shortest edge, so short edges are included). There the
+        approximator over-counts, and with self-contact an undeformed surface
+        already has energy and in-plane forces. The check is a sufficient
+        indicator, not a full test of Def. 1, and costs O(candidate faces).
+        """
+        if self._warned_dhat or len(self._pt) == 0:
+            return
+        faces = self.faces[np.unique(self._pt[:, 1])]
+        tri = xs[faces]
+        twice_area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+        longest = np.sqrt(np.max(np.stack([np.sum((tri[:, (k + 1) % 3] - tri[:, k]) ** 2, axis=1) for k in range(3)]), axis=0))
+        altitude = twice_area / longest
+        short = altitude < self.activation_distance
+        if np.any(short):
+            self._warned_dhat = True
+            warnings.warn(
+                f"Activation distance d̂ = {self.activation_distance:.3g} is not acceptable (Li et al. 2023, Def. 1) "
+                f"near {int(short.sum())} candidate face(s) with altitude below d̂ (min altitude / d̂ = "
+                f"{altitude.min() / self.activation_distance:.2f}): the contact energy over-counts there"
+                + (", and an undeformed surface has spurious self-contact energy" if self.self_contact else "")
+                + ". Reduce dhat_ratio below the smallest face altitude / mean edge length. Shown once per contact.",
+                UserWarning,
+                stacklevel=3,
+            )
 
     def _build_terms(self) -> None:
         """Topological weights of every term (contract §1.3a), without the factor κ/d̂²."""
@@ -496,21 +543,32 @@ class SurfaceContact:
     # ------------------------------------------------------------------ potential
 
     def compute_energy(self, x: np.ndarray) -> float:
-        """E_c(x) [F·L] over the cached candidate set."""
-        return float(sum(g.value.sum() for g in self._pair_terms(x, with_hessian=False)))
+        """E_c(x) + E_f(x) [F·L] over the cached candidate set and lagged friction state."""
+        value = float(sum(g.value.sum() for g in self._pair_terms(x, with_hessian=False)))
+        if self.friction is not None:
+            value += self.friction.compute_energy(np.asarray(x, dtype=np.float64))
+        return value
 
     def compute_gradient(self, x: np.ndarray) -> np.ndarray:
-        """∇E_c (n_dofs,) [F]; the contact force is f_c = −∇E_c."""
+        """∇(E_c + E_f) (n_dofs,) [F]; the contact force is f_c = −∇E."""
+        grad = self._compute_normal_gradient(x)
+        if self.friction is not None:
+            grad += self.friction.compute_gradient(np.asarray(x, dtype=np.float64), self.n_dofs)
+        return grad
+
+    def _compute_normal_gradient(self, x: np.ndarray) -> np.ndarray:
         grad = np.zeros(self.n_dofs)
         for g in self._pair_terms(x, with_hessian=False):
             grad += _Assembly.gradient(self.n_dofs, g.dofs, g.gradient)
         return grad
 
     def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
-        """Sum of per-term PSD-projected Hessians (n_dofs, n_dofs) [F/L]."""
+        """Sum of per-term PSD-projected Hessians (n_dofs, n_dofs) [F/L], friction included."""
         H = spsp.csr_matrix((self.n_dofs, self.n_dofs))
         for g in self._pair_terms(x, with_hessian=True):
             H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.project_psd(g.hessian))
+        if self.friction is not None:
+            H = H + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs)
         return H.tocsr()
 
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:
@@ -543,8 +601,66 @@ class SurfaceContact:
             s.append(EdgeEdgeDistance.compute_squared_distance(ee_x[:, :2], ee_x[:, 2:]).min())
         return float(np.sqrt(min(s)))
 
-    def update_lagged_state(self, x: np.ndarray) -> None:
-        """Friction lagging (Phase 3). No state without friction."""
+    def update_lagged_state(self, x: np.ndarray, x_start: np.ndarray | None = None) -> float:
+        """Freeze friction data at x (contract §1.6); returns the relative change of the lagged state.
+
+        λ_k (signed normal force of every active term), the tangent projector
+        P_k = I − n_k n_kᵀ (n_k = r_k/|r_k|) and the closest-point weights w_k
+        are taken at x. ``x_start`` (the state at the start of the step) sets the
+        slip anchor r_k^n = Σ w_ki x_i^n; without it the previous anchor is kept
+        (the first call uses x). The returned value is
+        ‖f_n(x) − f_n,previous‖ / ‖f_n(x)‖ for the normal contact force vector
+        f_n = −∇E_c (inf on the first call, 0 if both are zero). Without
+        friction nothing is stored and 0 is returned.
+        """
+        if self.friction is None:
+            return 0.0
+        x = _check_positions(x, self.vertex_nodes)
+        if x_start is not None:
+            self._friction_anchor = _check_positions(x_start, self.vertex_nodes).copy()
+        elif self._friction_anchor is None:
+            self._friction_anchor = x.copy()
+        anchor = self._friction_anchor
+        xs, xa = x[self.vertex_nodes], anchor[self.vertex_nodes]
+        s_hat = self.barrier.activation_squared
+        scale = self.stiffness / s_hat
+        terms = []
+        for verts, weight, kind in self._term_vertices():
+            if len(verts) == 0:
+                continue
+            args = self._split(kind, xs[verts])
+            s = kind.compute_squared_distance(*args)
+            self._check_distance(s)
+            act = np.flatnonzero(s < s_hat)
+            if act.size == 0:
+                continue
+            w, r = kind.compute_residual(*(a[act] for a in args))
+            d = np.linalg.norm(r, axis=1)
+            b = self.barrier.compute(d**2)
+            n = r / d[:, None]
+            k = verts.shape[1]
+            terms.append(
+                LaggedFrictionTerms(
+                    rows=self.vertex_nodes[verts[act]],
+                    dofs=self.vertex_dofs[verts[act]].reshape(-1, 3 * k),
+                    weights=w,
+                    projector=np.eye(3)[None] - np.einsum("na,nb->nab", n, n),
+                    normal_force=-scale * weight[act] * b.first * 2.0 * d,
+                    anchor=np.einsum("nk,nka->na", w, xa[verts[act]]),
+                )
+            )
+        self.friction.terms = terms
+        return self._lag_change(self._compute_normal_gradient(x))
+
+    def _lag_change(self, normal_gradient: np.ndarray) -> float:
+        previous, self._lagged_normal_force = self._lagged_normal_force, normal_gradient
+        if previous is None:
+            return np.inf
+        norm = float(np.linalg.norm(normal_gradient))
+        diff = float(np.linalg.norm(normal_gradient - previous))
+        if norm == 0.0:
+            return 0.0 if diff == 0.0 else np.inf
+        return diff / norm
 
     def compute_diagnostics(self, x: np.ndarray) -> ContactDiagnostics:
         groups = self._pair_terms(x, with_hessian=False)
@@ -555,7 +671,9 @@ class SurfaceContact:
             max_penetration=0.0,
             energy=float(sum(g.value.sum() for g in groups)),
             total_normal_force=float(sum(g.normal_force.sum() for g in groups)),
-            total_friction_force=0.0,
+            total_friction_force=(
+                0.0 if self.friction is None else self.friction.compute_force_magnitude(np.asarray(x, dtype=np.float64))
+            ),
         )
 
 
@@ -573,8 +691,9 @@ class ObstacleContact:
             only towards its +normal side).
         dhat_ratio: ρ_d, d̂ = ρ_d h̄ (barrier).
         stiffness_ratio: κ̂: κ = κ̂ E_ref / d̂ (barrier), k_n = κ̂ E_ref / h̄ (penalty).
-        friction: Coulomb coefficient μ (Phase 3; must be 0 for now).
-        friction_smoothing_ratio: ρ_f (Phase 3).
+        friction: Coulomb coefficient μ >= 0 (lagged smoothed Coulomb friction, contract §1.6;
+            requires ``update_lagged_state`` before the friction terms act).
+        friction_smoothing_ratio: ρ_f, slip smoothing ε_u = ρ_f h̄.
         eta: CCD fraction η (barrier only; penalty obstacles do not limit the step).
 
     Obstacles may be moved with ``Obstacle.set_pose`` between solves; call
@@ -599,7 +718,7 @@ class ObstacleContact:
             raise ValueError("potential must be 'barrier' or 'penalty'")
         if len(obstacles) == 0:
             raise ValueError("At least one obstacle is required")
-        _check_parameters(youngs_modulus, n_dofs, dhat_ratio, stiffness_ratio, friction)
+        _check_parameters(youngs_modulus, n_dofs, dhat_ratio, stiffness_ratio, friction, friction_smoothing_ratio)
         self.surface = surface
         self.obstacles = tuple(obstacles)
         self.potential = potential
@@ -616,6 +735,11 @@ class ObstacleContact:
             self.barrier = None
         self.ccd = ObstacleCCD(eta=eta)
         self._candidates: list[np.ndarray] = [np.zeros(0, dtype=np.int64) for _ in self.obstacles]
+        self.friction = (
+            LaggedFriction(friction, friction_smoothing_ratio * self.mean_edge_length) if friction > 0.0 else None
+        )
+        self._friction_anchor: np.ndarray | None = None
+        self._lagged_normal_force: np.ndarray | None = None
 
     def update_candidates(self, x: np.ndarray, dx: np.ndarray | None = None) -> None:
         """Vertices that can be active at x or along x → x + dx.
@@ -698,15 +822,30 @@ class ObstacleContact:
         )
 
     def compute_energy(self, x: np.ndarray) -> float:
-        return float(self._vertex_terms(x, with_hessian=False)[0].sum())
+        """E_c(x) + E_f(x) [F·L]."""
+        value = float(self._vertex_terms(x, with_hessian=False)[0].sum())
+        if self.friction is not None:
+            value += self.friction.compute_energy(np.asarray(x, dtype=np.float64))
+        return value
 
     def compute_gradient(self, x: np.ndarray) -> np.ndarray:
+        """∇(E_c + E_f) (n_dofs,) [F]."""
+        grad = self._compute_normal_gradient(x)
+        if self.friction is not None:
+            grad += self.friction.compute_gradient(np.asarray(x, dtype=np.float64), self.n_dofs)
+        return grad
+
+    def _compute_normal_gradient(self, x: np.ndarray) -> np.ndarray:
         _, g, _, dofs, _, _ = self._vertex_terms(x, with_hessian=False)
         return _Assembly.gradient(self.n_dofs, dofs, g)
 
     def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
+        """PSD-projected Hessian (n_dofs, n_dofs) [F/L], friction included."""
         _, _, H, dofs, _, _ = self._vertex_terms(x, with_hessian=True)
-        return _Assembly.hessian(self.n_dofs, dofs, _Assembly.project_psd(H))
+        K = _Assembly.hessian(self.n_dofs, dofs, _Assembly.project_psd(H))
+        if self.friction is not None:
+            K = K + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs)
+        return K
 
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:
         """Barrier: largest α keeping φ >= (1 − η) φ(0) for candidates. Penalty: 1."""
@@ -736,8 +875,61 @@ class ObstacleContact:
                 values.append(float(phi.min()))
         return float(min(values))
 
-    def update_lagged_state(self, x: np.ndarray) -> None:
-        """Friction lagging (Phase 3). No state without friction."""
+    def update_lagged_state(self, x: np.ndarray, x_start: np.ndarray | None = None) -> float:
+        """Freeze friction data at x; see ``SurfaceContact.update_lagged_state``.
+
+        Per active vertex: λ = normal force, P = I − n nᵀ with n = ∇φ(x), weight 1,
+        anchor x^n of the vertex. Limitation: the slip is measured relative to
+        the fixed world frame, so an obstacle moved with ``set_pose`` between
+        steps does not drag the surface in stick (its motion counts as slip).
+        """
+        if self.friction is None:
+            return 0.0
+        x = _check_positions(x, self.surface.vertex_nodes)
+        if x_start is not None:
+            self._friction_anchor = _check_positions(x_start, self.surface.vertex_nodes).copy()
+        elif self._friction_anchor is None:
+            self._friction_anchor = x.copy()
+        xs = x[self.surface.vertex_nodes]
+        xa = self._friction_anchor[self.surface.vertex_nodes]
+        terms = []
+        for ob, cand in zip(self.obstacles, self._candidates):
+            if cand.size == 0:
+                continue
+            res = ob.compute_signed_distance(xs[cand])
+            phi, n = res.value, res.gradient
+            A = self.surface.vertex_areas[cand]
+            if self.barrier is not None:
+                if ObstacleCCD.is_two_sided(ob):
+                    n = np.sign(phi)[:, None] * n
+                    phi = np.abs(phi)
+                s = phi**2
+                act = s < self.barrier.activation_squared
+                b = self.barrier.compute(s[act])
+                lam = -(self.stiffness * A[act] / self.barrier.activation_squared) * b.first * 2.0 * phi[act]
+            else:
+                act = phi < 0.0
+                lam = self.stiffness * A[act] * (-phi[act])
+            v = cand[act]
+            terms.append(
+                LaggedFrictionTerms(
+                    rows=self.surface.vertex_nodes[v][:, None],
+                    dofs=self.surface.vertex_dofs[v],
+                    weights=np.ones((len(v), 1)),
+                    projector=np.eye(3)[None] - np.einsum("na,nb->nab", n[act], n[act]),
+                    normal_force=lam,
+                    anchor=xa[v],
+                )
+            )
+        self.friction.terms = terms
+        previous, self._lagged_normal_force = self._lagged_normal_force, self._compute_normal_gradient(x)
+        if previous is None:
+            return np.inf
+        norm = float(np.linalg.norm(self._lagged_normal_force))
+        diff = float(np.linalg.norm(self._lagged_normal_force - previous))
+        if norm == 0.0:
+            return 0.0 if diff == 0.0 else np.inf
+        return diff / norm
 
     def compute_diagnostics(self, x: np.ndarray) -> ContactDiagnostics:
         e, _, _, _, phi, f = self._vertex_terms(x, with_hessian=False)
@@ -749,7 +941,9 @@ class ObstacleContact:
             max_penetration=max(0.0, -min_d) if self.potential == "penalty" else 0.0,
             energy=float(e.sum()),
             total_normal_force=float(f.sum()),
-            total_friction_force=0.0,
+            total_friction_force=(
+                0.0 if self.friction is None else self.friction.compute_force_magnitude(np.asarray(x, dtype=np.float64))
+            ),
         )
 
 

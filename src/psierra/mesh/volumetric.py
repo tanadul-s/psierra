@@ -308,18 +308,25 @@ class VolumetricMesh:
         """Access the boundary SurfaceMesh object."""
         if self._surface is None:
             surf_polydata = self._ugrid.extract_surface(algorithm=None)
-            # Map surface points back to volume nodes by exact coordinate match.
+            # Map surface points back to volume nodes by coordinate match.
             # For quadratic cells (Tet10) neither ``surface_indices()`` nor the
             # ``vtkOriginalPointIds`` of the extracted surface follow its point
-            # order, but the extracted points are copies of volume nodes.
+            # order, but the extracted points are copies of volume nodes,
+            # possibly rounded to float32 by VTK. Match within float32 rounding
+            # of the coordinate magnitude (relative 1e-6, about 16 float32 ulp),
+            # require a one-to-one map, and restore the exact float64 node
+            # coordinates on the surface.
             from scipy.spatial import cKDTree
 
-            dist, node_idx = cKDTree(self.nodes).query(np.asarray(surf_polydata.points))
+            scale = max(float(np.max(np.abs(self.nodes))), np.finfo(float).tiny)
+            tolerance = 1e-6 * scale
+            dist, node_idx = cKDTree(self.nodes).query(np.asarray(surf_polydata.points, dtype=np.float64))
             node_idx = np.asarray(node_idx, dtype=np.int64)
-            if np.any(dist != 0.0) or len(np.unique(node_idx)) != len(node_idx):
+            if np.any(dist > tolerance) or len(np.unique(node_idx)) != len(node_idx):
                 raise ValueError(
                     "Surface points do not map one-to-one onto volume nodes (coincident or missing nodes)"
                 )
+            surf_polydata.points = self.nodes[node_idx]
             self._surface = SurfaceMesh(surf_polydata, node_idx)
         return self._surface
 

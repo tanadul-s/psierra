@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import time
 import numpy as np
-import scipy.sparse as spsp
 from rich import print
 
 from psierra.domain.base import Domain
@@ -17,11 +16,9 @@ from psierra.boundary import (
     SelfContact,
     MortarContact,
 )
-from psierra.boundary.contact import ContactMultiplierState
 from psierra.solver.sparse_linear_solver import SparseLinearSolver, DirectSolver
 from psierra.analysis.base import Analysis
-from psierra.analysis.augmentation import ContactAugmentation
-from psierra.analysis.line_search import ContactAwareLineSearch, LineSearchResult
+from psierra.analysis.newton import IncrementalPotential, IncrementalPotentialSolver, NewtonSettings
 from psierra.exchange.writer import SimulationWriter
 
 
@@ -38,7 +35,7 @@ class QuasiStaticResult:
     iteration_history: list[int] = field(default_factory=list)  # Iterations per step
     time_series_files: list[Path] = field(default_factory=list)  # Exported files
     saved_file: Path | None = None  # Saved master visualization file (e.g. result.xdmf)
-    al_iterations_history: list[int] = field(default_factory=list)
+    failure_reason: str = ""  # Why the last failed step stopped ('' when converged)
     wall_time: float = 0.0
 
 
@@ -86,11 +83,7 @@ class QuasiStaticAnalysis(Analysis):
         dt: float = 0.05,
         time_steps: np.ndarray | Sequence[float] | None = None,
         load_schedule: Callable[[float], float] | None = None,
-        contact: (
-            ContactMultiplierState
-            | Sequence[ContactMultiplierState]
-            | None
-        ) = None,
+        contact: object | Sequence[object] | None = None,
         nr_iterations: int = 25,
         nr_tol: float = 1e-4,
         adaptive_stepping: bool = False,
@@ -109,11 +102,9 @@ class QuasiStaticAnalysis(Analysis):
         writer: SimulationWriter | None = None,
         initial_time: float = 0.0,
         *,
-        al_max_iterations: int = 50,
-        al_gap_tol: float = 1e-6,
-        al_tol: float = 1e-6,
-        rebound_relaxation: bool = False,
-        line_search: ContactAwareLineSearch | None = None,
+        nr_displacement_tol: float = 1e-6,
+        friction_lag_tol: float = 1e-3,
+        friction_lag_iterations: int = 5,
         callback: Callable[[int, float, np.ndarray], None] | None = None,
     ) -> QuasiStaticResult:
         """
@@ -133,11 +124,14 @@ class QuasiStaticAnalysis(Analysis):
             Explicit list of time steps dt to execute sequentially.
         load_schedule : callable (t) -> float, optional
             Scalar load multiplier function applied to static f_ext.
-        contact : Contact conditions, optional
+        contact : ContactPotential or Sequence, optional
+            ``SurfaceContact`` / ``ObstacleContact`` objects; each step minimizes
+            Π = Π_int − f_extᵀu + Σ E_c with ``IncrementalPotentialSolver`` (contract §3.2;
+            residual backtracking for materials without a strain energy, e.g. viscoelastic).
         nr_iterations : int, default=25
             Maximum Newton-Raphson iterations per step.
         nr_tol : float, default=1e-4
-            Convergence tolerance for relative residual ||R_free|| / max(||f_ref||, 1.0).
+            tol_r: ||R_free|| <= tol_r * max(||f_ext||, ||f_int||, ||f_c||).
         adaptive_stepping : bool, default=False
             Enable automatic time step cutback on divergence.
         dt_min : float, default=1e-5
@@ -152,11 +146,10 @@ class QuasiStaticAnalysis(Analysis):
         verbose : bool, default=True
         writer : SimulationWriter, optional
         initial_time : float, default=0.0
-        al_max_iterations : int, default=50
-        al_gap_tol : float, default=1e-6
-        al_tol : float, default=1e-6
-        rebound_relaxation : bool, default=False
-        line_search : ContactAwareLineSearch, optional
+        nr_displacement_tol : float, default=1e-6
+            With contact also ||du||_inf <= tol * h̄.
+        friction_lag_tol, friction_lag_iterations :
+            Friction lagging loop per step (contract §1.6).
         callback : callable (step, t, u) -> None, optional
 
         Returns:
@@ -165,23 +158,22 @@ class QuasiStaticAnalysis(Analysis):
         """
         t0_wall = time.perf_counter()
 
-        # 1. Contact augmentation setup
-        contact_list: list[ContactMultiplierState] = []
-        if contact is not None:
-            if isinstance(contact, (list, tuple)):
-                contact_list = list(contact)
-            else:
-                contact_list = [contact]
-        augmentation = ContactAugmentation(
-            contacts=contact_list,
-            max_iterations=al_max_iterations,
-            gap_tol=al_gap_tol,
-            tolerance=al_tol,
-            rebound_relaxation=rebound_relaxation,
+        # 1. Contact potentials and Newton solver
+        if contact is None:
+            contact_list: list[object] = []
+        elif isinstance(contact, Sequence):
+            contact_list = list(contact)
+        else:
+            contact_list = [contact]
+        newton = IncrementalPotentialSolver(
+            self.linear_solver,
+            NewtonSettings(
+                max_iterations=nr_iterations,
+                residual_tolerance=nr_tol,
+                displacement_tolerance=nr_displacement_tol,
+            ),
         )
-        line_search_solver = (
-            line_search if line_search is not None else ContactAwareLineSearch()
-        )
+        failure_reason = ""
 
         # 2. Dirichlet setup
         p_dofs = np.array([], dtype=np.int64)
@@ -248,7 +240,6 @@ class QuasiStaticAnalysis(Analysis):
         current_time = float(initial_time)
         steps_completed = 0
         iteration_history: list[int] = []
-        al_iterations_history: list[int] = []
         time_history: list[float] = [current_time]
         displacement_history: list[np.ndarray] = [u_current.copy()]
 
@@ -276,9 +267,6 @@ class QuasiStaticAnalysis(Analysis):
                 accepted_u = self.domain.u.copy()
                 accepted_v = self.domain.v.copy()
                 accepted_a = self.domain.a.copy()
-                if augmentation.rebound_relaxation:
-                    augmentation.relax_rebound()
-                multiplier_snapshot = augmentation.snapshot(self.domain.current_nodes)
 
                 # Update Dirichlet constraints
                 if callable(dirichlet):
@@ -291,12 +279,11 @@ class QuasiStaticAnalysis(Analysis):
                     free_dofs = step_manager.free_dofs
                     p_dofs = step_manager.prescribed_dofs
                     u_p = step_manager.prescribed_values
-                    u_current[p_dofs] = u_p
-                elif len(p_dofs) > 0:
-                    if load_schedule is not None:
-                        u_current[p_dofs] = float(load_schedule(t_target)) * u_p
-                    else:
-                        u_current[p_dofs] = u_p
+                    target_p = np.asarray(u_p, dtype=np.float64)
+                elif load_schedule is not None:
+                    target_p = float(load_schedule(t_target)) * np.asarray(u_p, dtype=np.float64)
+                else:
+                    target_p = np.asarray(u_p, dtype=np.float64)
 
                 # Compute external load for this step
                 if callable(f_ext):
@@ -306,148 +293,34 @@ class QuasiStaticAnalysis(Analysis):
                 else:
                     f_step = f_ext_base.copy()
 
-                f_step_free = f_step[free_dofs]
-                f_ext_free_norm = float(np.linalg.norm(f_step_free))
-                f_ref_step = f_ext_free_norm if f_ext_free_norm >= 1e-12 else None
-
                 if verbose:
                     print(
                         f"[bold cyan]--- Step {steps_completed + 1} (t = {t_target:.4f} s, dt = {dt_step:.4e} s) ---[/bold cyan]"
                     )
 
-                inner_converged = False
-                total_nr_iters = 0
-
-                for al_iteration in range(1, augmentation.max_iterations + 1):
-                    for iteration in range(1, nr_iterations + 1):
-                        self.domain.update_state(u=u_current)
-
-                        try:
-                            f_int = self.domain.assemble_internal_forces()
-                            K_tan = self.domain.assemble_tangent_stiffness_matrix()
-
-                            f_contact = np.zeros(self.domain.n_dofs, dtype=np.float64)
-                            K_contact = spsp.csr_matrix(
-                                (self.domain.n_dofs, self.domain.n_dofs), dtype=np.float64
-                            )
-                            for c in contact_list:
-                                f_contact += c.evaluate_forces(
-                                    current_nodes=self.domain.current_nodes,
-                                    n_dofs=self.domain.n_dofs,
-                                )
-                                K_contact = K_contact + c.evaluate_stiffness(
-                                    current_nodes=self.domain.current_nodes,
-                                    n_dofs=self.domain.n_dofs,
-                                )
-
-                        except (ValueError, FloatingPointError):
-                            self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                            augmentation.restore(multiplier_snapshot)
-                            if hasattr(self.domain, "revert_state"):
-                                self.domain.revert_state()
-                            inner_converged = False
-                            break
-
-                        r_full = f_step + f_contact - f_int
-                        r_free = r_full[free_dofs]
-                        residual_norm = float(np.linalg.norm(r_free))
-
-                        inner_tolerance = (
-                            nr_tol * f_ext_free_norm if f_ref_step is not None else nr_tol
-                        )
-                        rel_residual = (
-                            residual_norm / f_ext_free_norm if f_ref_step is not None else residual_norm
-                        )
-
-                        if verbose:
-                            print(
-                                f"  Iter {iteration:2d} | ||R|| = {residual_norm:.4e} | Rel = {rel_residual:.4e}"
-                            )
-
-                        if residual_norm < inner_tolerance:
-                            inner_converged = True
-                            if verbose:
-                                print(
-                                    f"  Newton equilibrium converged in {iteration} iteration(s)."
-                                )
-                            break
-
-                        K_total = K_tan + K_contact
-                        K_tan_free = K_total[free_dofs, :][:, free_dofs].tocsc()
-
-                        try:
-                            du_free = self.linear_solver.solve(K_tan_free, r_free)
-                        except (RuntimeError, np.linalg.LinAlgError):
-                            inner_converged = False
-                            break
-                        if not np.all(np.isfinite(du_free)):
-                            inner_converged = False
-                            break
-
-                        # Line search evaluation
-                        def eval_trial(alpha_cand: float) -> float:
-                            u_cand = u_current.copy()
-                            u_cand[free_dofs] += alpha_cand * du_free
-                            if not np.all(np.isfinite(u_cand)):
-                                return np.inf
-                            self.domain.update_state(u=u_cand)
-                            f_int_cand = self.domain.assemble_internal_forces()
-                            f_c_cand = sum(
-                                (
-                                    c.evaluate_forces(
-                                        current_nodes=self.domain.current_nodes,
-                                        n_dofs=self.domain.n_dofs,
-                                    )
-                                    for c in contact_list
-                                ),
-                                np.zeros(self.domain.n_dofs, dtype=np.float64),
-                            )
-                            r_cand = (
-                                f_step_free + f_c_cand[free_dofs] - f_int_cand[free_dofs]
-                            )
-                            return float(np.linalg.norm(r_cand))
-
-                        ls_result = line_search_solver.search(
-                            eval_trial,
-                            residual_norm,
-                            inner_tolerance,
-                            contact_active=bool(contact_list),
-                            reference_norm=f_ref_step,
-                        )
-                        if ls_result.success:
-                            u_current[free_dofs] += ls_result.alpha * du_free
-                        else:
-                            inner_converged = False
-                            break
-
-                    total_nr_iters += iteration
-                    if not inner_converged:
-                        break
-
-                    try:
-                        status = augmentation.assess(self.domain.current_nodes)
-                    except Exception:
-                        inner_converged = False
-                        break
-
-                    if status.converged:
-                        iteration_history.append(total_nr_iters)
-                        al_iterations_history.append(
-                            al_iteration if augmentation.contacts else 0
-                        )
-                        for c in contact_list:
-                            if hasattr(c, "commit_state"):
-                                c.commit_state()
-                        if hasattr(self.domain, "commit_state"):
-                            self.domain.commit_state()
-                        step_converged = True
-                        if verbose:
-                            print(f"  [bold green]✓ Step accepted (t = {t_target:.4f} s).[/bold green]\n")
-                        break
-
-                    inner_converged = False
-                    if al_iteration < augmentation.max_iterations:
-                        augmentation.commit(status)
+                potential = IncrementalPotential(self.domain, contact_list, linear_term=f_step)
+                result = newton.solve_lagged(
+                    potential,
+                    u_current,
+                    free_dofs,
+                    p_dofs,
+                    target_p,
+                    u_start=accepted_u,
+                    lag_tolerance=friction_lag_tol,
+                    max_lag_iterations=friction_lag_iterations,
+                    verbose=verbose,
+                )
+                total_nr_iters = result.iterations
+                if result.converged:
+                    u_current = result.u.copy()
+                    iteration_history.append(total_nr_iters)
+                    if hasattr(self.domain, "commit_state"):
+                        self.domain.commit_state()
+                    step_converged = True
+                    if verbose:
+                        print(f"  [bold green]✓ Step accepted (t = {t_target:.4f} s).[/bold green]\n")
+                else:
+                    failure_reason = result.reason
 
                 if step_converged:
                     current_time = t_target
@@ -477,7 +350,7 @@ class QuasiStaticAnalysis(Analysis):
                     if hasattr(self.domain, "revert_state"):
                         self.domain.revert_state()
                     self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                    augmentation.restore(multiplier_snapshot)
+                    u_current = accepted_u.copy()
 
                     if adaptive_stepping and (dt_step * gamma_cut >= dt_min):
                         dt_step *= gamma_cut
@@ -488,7 +361,7 @@ class QuasiStaticAnalysis(Analysis):
                     else:
                         if verbose:
                             print(
-                                f"[bold red]✗ Step failed Newton/contact convergence at t = {current_time:.4f} s.[/bold red]"
+                                f"[bold red]✗ Step failed at t = {current_time:.4f} s: {failure_reason}.[/bold red]"
                             )
                         all_converged = False
                         break
@@ -499,13 +372,12 @@ class QuasiStaticAnalysis(Analysis):
         # Calculate final reactions
         self.domain.update_state(u=u_current)
         f_int_final = self.domain.assemble_internal_forces()
-        f_contact_final = np.zeros(self.domain.n_dofs, dtype=np.float64)
+        x_final = np.asarray(self.domain.current_nodes, dtype=np.float64)
+        contact_gradient = np.zeros(self.domain.n_dofs, dtype=np.float64)
         for c in contact_list:
-            f_contact_final += c.evaluate_forces(
-                current_nodes=self.domain.current_nodes,
-                n_dofs=self.domain.n_dofs,
-            )
-        reactions = f_int_final - f_contact_final - f_step
+            c.update_candidates(x_final)
+            contact_gradient += c.compute_gradient(x_final)
+        reactions = f_int_final + contact_gradient - f_step
 
         saved_file = None
         exported_files: list[Path] = []
@@ -527,6 +399,6 @@ class QuasiStaticAnalysis(Analysis):
             iteration_history=iteration_history,
             time_series_files=exported_files,
             saved_file=saved_file,
-            al_iterations_history=al_iterations_history,
+            failure_reason=failure_reason,
             wall_time=t_wall_total,
         )

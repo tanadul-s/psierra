@@ -52,6 +52,20 @@ class NeoHookean(Material):
 
         return C
 
+    def compute_strain_energy(self, deformation_gradient: np.ndarray) -> float:
+        """
+        Strain energy density [F/L^2]:
+            Psi = (mu/2) (J^(-2/3) I1 - 3) + (K/2) (ln J)^2,   I1 = tr(F^T F).
+        """
+        F = np.asarray(deformation_gradient, dtype=np.float64)
+        J = float(np.linalg.det(F))
+        if J <= 0.0:
+            raise ValueError(f"Element inversion detected: det(F) = {J:.4e} <= 0.")
+        I1 = float(np.sum(F * F))
+        mu = self._parameters.shear_modulus
+        K_bulk = self._parameters.bulk_modulus
+        return 0.5 * mu * (J ** (-2.0 / 3.0) * I1 - 3.0) + 0.5 * K_bulk * np.log(J) ** 2
+
     def compute_stress_and_tangent(
         self, deformation_gradient: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:

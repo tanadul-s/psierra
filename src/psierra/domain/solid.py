@@ -334,9 +334,22 @@ class SolidDomain(Domain):
         return 0.5 * float(self.v @ (M @ self.v))
 
     def compute_strain_energy(self) -> float:
-        """Computes linear strain energy: E_s = 0.5 * u^T K u."""
-        K = self.assemble_stiffness_matrix()
-        return 0.5 * float(self.u @ (K @ self.u))
+        """
+        Strain energy Pi_int(u) = sum_e Pi_e(u_e) [F*L], with grad Pi_int = f_int.
+
+        Linear elements give (1/2) u^T K u; Total/Updated Lagrangian elements
+        integrate Psi(F) over the reference volume. Raises NotImplementedError
+        for elements or materials without an energy (e.g. Tet4Fbar, viscoelastic).
+        """
+        nodes = self.mesh.nodes
+        elements = self.mesh.elements
+        disp = self.displacement
+        return float(
+            sum(
+                self.element.compute_strain_energy(nodes[elements[e]], disp[elements[e]], elem_index=e)
+                for e in range(self.mesh.n_elements)
+            )
+        )
 
     # =========================================================================
     # Stress & Strain Post-Processing

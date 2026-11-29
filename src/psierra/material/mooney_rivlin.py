@@ -66,6 +66,26 @@ class MooneyRivlin(Material):
 
         return C
 
+    def compute_strain_energy(self, deformation_gradient: np.ndarray) -> float:
+        """
+        Strain energy density [F/L^2]:
+            Psi = c10 (I1_bar - 3) + c01 (I2_bar - 3) + (K/2) (ln J)^2,
+            I1_bar = J^(-2/3) I1,  I2_bar = J^(-4/3) I2.
+        """
+        F = np.asarray(deformation_gradient, dtype=np.float64)
+        J = float(np.linalg.det(F))
+        if J <= 0.0:
+            raise ValueError(f"Element inversion detected: det(F) = {J:.4e} <= 0.")
+        C = F.T @ F
+        I1 = float(np.trace(C))
+        I2 = 0.5 * (I1**2 - float(np.trace(C @ C)))
+        p = self._parameters
+        return (
+            p.c10 * (J ** (-2.0 / 3.0) * I1 - 3.0)
+            + p.c01 * (J ** (-4.0 / 3.0) * I2 - 3.0)
+            + 0.5 * p.bulk_modulus * np.log(J) ** 2
+        )
+
     def compute_stress_and_tangent(
         self, deformation_gradient: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:

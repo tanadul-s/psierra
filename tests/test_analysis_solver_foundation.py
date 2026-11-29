@@ -129,18 +129,34 @@ class NonfiniteDirectionSolver(DirectSolver):
 
 
 class CubicContact:
-    """Conservative cubic opposing force using the existing contact API."""
+    """Conservative cubic opposing force through the contact-v2 protocol.
 
-    def evaluate_forces(
-        self, current_nodes: np.ndarray, n_dofs: int,
-        velocities: np.ndarray | None = None,
-    ) -> np.ndarray:
-        return np.array([0.0, -current_nodes[1, 0]**3])
+    E_c(x) = x_1^4 / 4 on the mass coordinate, so f_c = -grad E_c = -x_1^3 and
+    the Hessian is diag(0, 3 x_1^2). It never limits the step (max step 1) and
+    has no mean_edge_length (no displacement criterion). Calls are counted so
+    the tests can check that the line search evaluated the contact term.
+    """
 
-    def evaluate_stiffness(
-        self, current_nodes: np.ndarray, n_dofs: int, a1: float = 0.0,
-    ) -> sp.csr_matrix:
-        return sp.diags([0.0, 3.0 * current_nodes[1, 0]**2], format="csr")
+    def __init__(self) -> None:
+        self.energy_calls = 0
+        self.gradient_calls = 0
+
+    def update_candidates(self, x: np.ndarray, dx: np.ndarray | None = None) -> None:
+        return None
+
+    def compute_energy(self, x: np.ndarray) -> float:
+        self.energy_calls += 1
+        return 0.25 * float(x[1, 0]) ** 4
+
+    def compute_gradient(self, x: np.ndarray) -> np.ndarray:
+        self.gradient_calls += 1
+        return np.array([0.0, float(x[1, 0]) ** 3])
+
+    def compute_hessian(self, x: np.ndarray) -> sp.csr_matrix:
+        return sp.diags([0.0, 3.0 * float(x[1, 0]) ** 2], format="csr")
+
+    def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:
+        return 1.0
 
 
 def constraints(support: float = 0.0) -> DirichletManager:
@@ -266,23 +282,60 @@ def test_cubic_spring_newton_overshoot_requires_residual_backtracking(dynamic: b
 
 @pytest.mark.parametrize("dynamic", [False, True])
 def test_backtracking_uses_contact_force_in_complete_residual(dynamic: bool) -> None:
+    """Spring k = 0.01 plus contact force -u^3 against a unit load, from u = 0.1.
+
+    The first Newton step (tangent 0.04, residual 0.998) overshoots to u ~ 25,
+    so the line search must reject it on the complete residual including the
+    contact force. SpringDomain has no strain energy, so this exercises the
+    residual-backtracking fallback (contract §3.1): every accepted iterate must
+    have a smaller free residual than the previous one.
+    """
     domain = SpringDomain(k=0.01, mass=0.001)
     domain.update_state(u=np.array([0.0, 0.1]))
+    contact = CubicContact()
     if dynamic:
         result = NonlinearDynamicAnalysis(domain, spectral_radius=1.0).solve(
-            constraints(), np.array([0.0, 1.0]), contact=[CubicContact()],
-            dt=1.0, n_steps=1, nr_iterations=10, nr_tol=1e-10, verbose=False,
+            constraints(), np.array([0.0, 1.0]), contact=[contact],
+            dt=1.0, n_steps=1, nr_iterations=30, nr_tol=1e-10, verbose=False,
         )
-        midpoint_u = 0.5 * (0.1 + domain.u[1])
-        midpoint_a = 0.5 * (998.0 + domain.a[1])
-        assert abs(1.0 - 0.001 * midpoint_a - 0.01 * midpoint_u - midpoint_u**3) < 1e-9
+        # Contact dynamics use backward Euler (decision D2 revised 2026-11-29):
+        #   v_{n+1} = (u_{n+1} - u_n)/dt,  a_{n+1} = (v_{n+1} - v_n)/dt,
+        #   M a_{n+1} + f_int(u_{n+1}) + u_{n+1}^3 = f_ext.
+        u1, v1, a1 = domain.u[1], domain.v[1], domain.a[1]
+        assert v1 == pytest.approx((u1 - 0.1) / 1.0, rel=1e-12, abs=1e-12)
+        assert a1 == pytest.approx((v1 - 0.0) / 1.0, rel=1e-12, abs=1e-12)
+        assert abs(1.0 - 0.001 * a1 - 0.01 * u1 - u1**3) < 1e-9
     else:
         result = NonlinearStaticAnalysis(domain).solve(
-            constraints(), np.array([0.0, 1.0]), contact=[CubicContact()],
-            n_steps=1, nr_iterations=10, nr_tol=1e-10, verbose=False,
+            constraints(), np.array([0.0, 1.0]), contact=[contact],
+            n_steps=1, nr_iterations=30, nr_tol=1e-10, verbose=False,
         )
         assert abs(1.0 - 0.01 * domain.u[1] - domain.u[1]**3) < 1e-9
+        newton = result.newton_history[0]
+        assert not newton.energy_line_search  # SpringDomain has no strain energy
+        assert min(newton.step_history) < 1.0  # the overshoot was cut back
+        history = np.array(newton.residual_history)
+        assert np.all(np.diff(history) < 0.0), history
     assert result.converged
+    assert contact.gradient_calls > 0
+    # Equilibrium without the contact term would be u = 1/0.01 = 100.
+    assert domain.u[1] < 2.0
+
+
+@pytest.mark.parametrize("spectral_radius", [0.0, 0.8])
+def test_contact_dynamics_ignore_spectral_radius(spectral_radius: float) -> None:
+    """With contact every step is backward Euler, so rho_inf has no effect (decision D2 revised)."""
+    endpoints = []
+    for rho in (1.0, spectral_radius):
+        domain = SpringDomain(k=0.5, mass=0.2)
+        domain.update_state(u=np.array([0.0, 0.1]), v=np.array([0.0, 0.4]))
+        result = NonlinearDynamicAnalysis(domain, spectral_radius=rho).solve(
+            constraints(), np.array([0.0, 1.0]), contact=[CubicContact()],
+            dt=0.05, n_steps=10, nr_iterations=30, nr_tol=1e-12, verbose=False,
+        )
+        assert result.converged
+        endpoints.append(np.concatenate([domain.u, domain.v, domain.a]))
+    np.testing.assert_allclose(endpoints[0], endpoints[1], rtol=1e-12, atol=1e-14)
 
 
 def test_dynamic_rejects_invalid_endpoint_even_with_valid_midpoint(tmp_path: Path) -> None:

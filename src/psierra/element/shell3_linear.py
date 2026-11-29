@@ -53,3 +53,9 @@ class Shell3Linear(Shell3Base):
         f_int = K @ u_vec
         return K, f_int
 
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """Linear strain energy Pi_e = (1/2) u^T K_0 u [F*L] (translations and rotations)."""
+        u = np.asarray(u_nodes, dtype=np.float64).ravel()
+        return 0.5 * float(u @ self.compute_linear_stiffness_matrix(node_coords) @ u)

@@ -107,3 +107,10 @@ class Tet4UpdatedLagrangian(Tet4Base):
         k_tan = k_mat + k_geo
         return k_tan, f_int
 
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """Pi_e = Psi(F) V_e [F*L]; the spatial force b_L^T sigma v equals its gradient."""
+        V, H = self.compute_volume_and_gradients(node_coords)
+        F = (node_coords + u_nodes).T @ H
+        return self._material.compute_strain_energy(F) * V

@@ -199,3 +199,14 @@ class Shell3Corotational(Shell3Base):
 
         return K_tan, f_int
 
+
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """
+        Not available: f_int = T_def^T K_loc d_l omits the variation of the
+        edge-based element frame and treats the rotation vectors additively, so it
+        is not the gradient of (1/2) d_l^T K_loc d_l (finite differences: 0.3 %,
+        1.6 %, 12 % relative mismatch at displacement amplitudes 1e-3, 1e-2, 1e-1).
+        """
+        raise NotImplementedError("Shell3Corotational internal force is not the gradient of an energy.")

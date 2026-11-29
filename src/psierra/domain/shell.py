@@ -184,6 +184,18 @@ class ShellDomain(Domain):
             total_dofs=self._n_dofs,
         )
 
+    def compute_strain_energy(self) -> float:
+        """Strain energy sum_e Pi_e(u_e) [F*L]; NotImplementedError for elements without one."""
+        nodes = self.mesh.nodes
+        elements = self.mesh.elements
+        u_reshaped = self.u.reshape(-1, self.element.dofs_per_node)
+        return float(
+            sum(
+                self.element.compute_strain_energy(nodes[elements[e]], u_reshaped[elements[e]])
+                for e in range(self.mesh.n_elements)
+            )
+        )
+
     def assemble_internal_forces(self) -> np.ndarray:
         """Alias for assemble_internal_force_vector."""
         return self.assemble_internal_force_vector()

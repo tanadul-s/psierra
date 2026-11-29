@@ -371,3 +371,17 @@ class Tet10Base(Element):
 
         return m_e
 
+    def _compute_quadrature_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, quadrature_order: int | None = None
+    ) -> float:
+        """sum_q w_q det(J_q) Psi(F_q) with F_q = (X + u)^T H_q [F*L]."""
+        order = self._default_quadrature_order if quadrature_order is None else quadrature_order
+        qp, qw = get_tetrahedral_quadrature(order)
+        x = node_coords + u_nodes
+        energy = 0.0
+        for q in range(len(qw)):
+            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            J = node_coords.T @ dN_dxi
+            H = dN_dxi @ np.linalg.inv(J)
+            energy += qw[q] * np.linalg.det(J) * self._material.compute_strain_energy(x.T @ H)
+        return float(energy)

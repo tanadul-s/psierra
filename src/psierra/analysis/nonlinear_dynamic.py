@@ -8,19 +8,12 @@ from rich import print
 
 from psierra.domain.base import Domain
 from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
-from psierra.boundary.contact import (
-    RigidContact,
-    DeformableContact,
-    SelfContact,
-    ContactMultiplierState,
-)
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.solver.base import SparseLinearSolver
 from psierra.solver.sparse_linear_solver import DirectSolver
 from psierra.analysis.base import Analysis
-from psierra.analysis.augmentation import ContactAugmentation
 from psierra.analysis.adaptive_time_step import AdaptiveTimeStepController
-from psierra.analysis.line_search import ContactAwareLineSearch, LineSearchResult
+from psierra.analysis.newton import IncrementalPotential, IncrementalPotentialSolver, NewtonSettings
 from psierra.exchange.writer import SimulationWriter
 
 
@@ -37,7 +30,7 @@ class NonlinearDynamicResult:
     )  # Exported .vtu file paths
     steady_state_converged: bool = False  # True if early equilibrium stopping occurred
     steady_state_step: int | None = None  # Step index where steady state was reached
-    al_iterations_history: list[int] = field(default_factory=list)
+    friction_lag_history: list[int] = field(default_factory=list)  # lagging solves per step (contact)
     cutbacks_history: list[int] = field(default_factory=list)  # Number of cutbacks per step
     time_step_history: list[float] = field(default_factory=list)  # Time step dt per step
 
@@ -52,16 +45,19 @@ class NonlinearDynamicAnalysis(Analysis):
     It is second-order accurate O(dt^2) for smooth dynamics and unconditionally
     stable for linear systems, controlled by rho_infinity in [0.0, 1.0].
 
-    Newton trials use phi = ||R_eff||^2/2 and Armijo backtracking with
-    coefficient 1e-4, at most 16 trials, and alpha halved on rejection.
-    Bulk/penalty forces, inertia, and damping use the generalized midpoint.
-    AL contact force instead uses (1-alpha_f)*Fc_np1+alpha_f*Fc_n, where Fc_n
-    is frozen from the accepted previous endpoint. Fixed-multiplier Newton
-    solves repeat until physical endpoint penetration and projected dual
-    residuals pass. A passing state retains its equilibrated multipliers.
-    Both the midpoint and physical
-    endpoint must admit constitutive evaluation. Failure restores the last
-    accepted multipliers and full (u, v, a); only accepted endpoints are exported.
+    Without contact: Newton trials use residual Armijo backtracking,
+    ||R(alpha)|| <= (1 - 1e-4 alpha) ||R(0)||, at most 16 trials, alpha halved on
+    rejection (residual growth is never accepted). Internal force, inertia and
+    damping use the generalized midpoint; both the midpoint and the physical
+    endpoint must admit constitutive evaluation.
+
+    With contact (``psierra.contact.model`` potentials): each step minimizes the
+    backward Euler incremental potential with ``IncrementalPotentialSolver``
+    (contract §3.2–§3.3: candidate update over the step, CCD step bound, Armijo
+    on the potential, friction lagging). Backward Euler never adds energy but is
+    dissipative; see ``solve(contact=...)``.
+
+    Failure restores the last accepted (u, v, a); only accepted endpoints are exported.
     Displacements have length units, velocities length/time, accelerations
     length/time^2, and residuals force units. Sparse effective tangents combine
     the material/contact tangent with constant reduced mass and damping.
@@ -119,58 +115,13 @@ class NonlinearDynamicAnalysis(Analysis):
         self.gamma = 0.5 - self.alpha_m + self.alpha_f
         self.beta = 0.25 * (1.0 - self.alpha_m + self.alpha_f) ** 2
 
-    def _evaluate_contacts(
-        self,
-        contacts: list[ContactMultiplierState],
-        old_al_force: np.ndarray,
-        midpoint: tuple[np.ndarray, np.ndarray, np.ndarray],
-        endpoint: tuple[np.ndarray, np.ndarray, np.ndarray],
-        a1: float,
-        include_stiffness: bool = True,
-    ) -> tuple[np.ndarray, spsp.csr_matrix]:
-        """Evaluate midpoint penalty and endpoint-weighted AL contact.
-
-        With w=1-alpha_f, AL force is w*Fc_np1+alpha_f*Fc_n. Fc_n is frozen
-        from the accepted old endpoint; the endpoint tangent gains the same w
-        through the surrounding effective tangent assembly. Penalty force and
-        bulk force retain midpoint geometry. Domain state is restored to the
-        midpoint even when contact evaluation fails. See Popp (2012), p. 106,
-        Eqs. 4.43-4.47, and docs/06_solvers_and_analysis_pipelines.md.
-        """
-        force = self.alpha_f * old_al_force
-        tangent = spsp.csr_matrix((self.domain.n_dofs, self.domain.n_dofs))
-        try:
-            for augmented in (False, True):
-                state = endpoint if augmented else midpoint
-                self.domain.update_state(u=state[0], v=state[1], a=state[2])
-                weight = 1.0 - self.alpha_f if augmented else 1.0
-                for contact in contacts:
-                    if (getattr(contact, "formulation", None) == "augmented_lagrangian") != augmented:
-                        continue
-                    force += weight * contact.evaluate_forces(
-                        current_nodes=self.domain.current_nodes,
-                        velocities=state[1], n_dofs=self.domain.n_dofs,
-                    )
-                    if include_stiffness:
-                        tangent += contact.evaluate_stiffness(
-                            current_nodes=self.domain.current_nodes,
-                            n_dofs=self.domain.n_dofs, a1=a1,
-                        )
-        finally:
-            self.domain.update_state(u=midpoint[0], v=midpoint[1], a=midpoint[2])
-        return force, tangent
-
     def solve(
         self,
         dirichlet: DirichletManager | list[DirichletConstraint],
         f_ext: np.ndarray,
         dt: float,
         n_steps: int,
-        contact: (
-            ContactMultiplierState
-            | Sequence[ContactMultiplierState]
-            | None
-        ) = None,
+        contact: object | Sequence[object] | None = None,
         nr_iterations: int = 15,
         nr_tol: float = 1e-4,
         include_stresses: bool = False,
@@ -188,14 +139,12 @@ class NonlinearDynamicAnalysis(Analysis):
         initial_step: int = 0,
         initial_time: float = 0.0,
         *,
-        al_max_iterations: int = 50,
-        al_gap_tol: float = 1e-6,
-        al_tol: float = 1e-6,
         adaptive: bool = False,
         time_step_controller: AdaptiveTimeStepController | None = None,
         total_time: float | None = None,
-        rebound_relaxation: bool = False,
-        line_search: ContactAwareLineSearch | None = None,
+        nr_displacement_tol: float = 1e-6,
+        friction_lag_tol: float = 1e-3,
+        friction_lag_iterations: int = 5,
     ) -> NonlinearDynamicResult:
         """
         Executes the nonlinear dynamic time-stepping integration.
@@ -210,8 +159,17 @@ class NonlinearDynamicAnalysis(Analysis):
             Time increment in seconds (or initial time step when adaptive=True).
         n_steps : int
             Number of time steps (determines nominal total duration n_steps * dt if total_time is None).
-        contact : RigidContact, DeformableContact, or Sequence, optional
-            Boundary contact condition(s) enforcing non-penetration against rigid obstacles or deformable bodies.
+        contact : ContactPotential or Sequence, optional
+            ``SurfaceContact`` / ``ObstacleContact`` objects (default: ``domain.contacts`` if present).
+            With contact each step minimizes the backward Euler incremental
+            potential (contract §3.3; as in IPC): unconditionally stable and never
+            adds energy, but numerically dissipative (impacts lose energy; the
+            loss shrinks with dt). ``spectral_radius`` is not used then.
+            Newmark β = 1/4 was rejected because it gains energy at stiff
+            impacts (trapezoidal-rule instability; 14-970 % drift measured in a
+            drop test). Energy-consistent schemes (Laursen-Love velocity update,
+            discrete-gradient barrier) are open research. Without contact the
+            generalized-α scheme is used.
         nr_iterations : int, default=15
             Maximum Newton-Raphson iterations per time step.
         nr_tol : float, default=1e-4
@@ -239,14 +197,6 @@ class NonlinearDynamicAnalysis(Analysis):
             Number of consecutive steps that steady-state criteria must hold before stopping.
         verbose : bool, default=True
             Print time step progress and Newton-Raphson residual history.
-        al_max_iterations : int, default=50, keyword-only
-            Maximum fixed-multiplier equilibrium solves per physical time step.
-        al_gap_tol : float, default=1e-6, keyword-only
-            Maximum accepted physical endpoint AL penetration [length].
-        al_tol : float, default=1e-6, keyword-only
-            Relative infinity-norm projected multiplier tolerance. Inner force
-            accuracy is tightened for both dual and gap-force targets. Small
-            time steps can require more outer solves as inertial stiffness grows.
         adaptive : bool, default=False, keyword-only
             Enable Pillar 1 temporal regularization: automatic time substepping and cutback
             upon line search stalls, contact non-convergence, or divergence.
@@ -254,13 +204,10 @@ class NonlinearDynamicAnalysis(Analysis):
             Custom adaptive time step controller instance. If provided, adaptive is set to True.
         total_time : float, optional, keyword-only
             Total simulation time horizon in seconds. If None, defaults to n_steps * dt.
-        rebound_relaxation : bool, default=False, keyword-only
-            Enable Pillar 3 dual rebound relaxation: zero retained contact multipliers
-            when local dynamic rebound opens a positive gap (g > al_gap_tol), eliminating
-            artificial sticky adhesion.
-        line_search : ContactAwareLineSearch, optional, keyword-only
-            Custom contact-aware line search controller instance. If None, uses default
-            ContactAwareLineSearch().
+        nr_displacement_tol : float, default=1e-6, keyword-only
+            Contact only: also ||du||_inf <= tol * h̄ (h̄: contact mean edge length).
+        friction_lag_tol, friction_lag_iterations : keyword-only
+            Friction lagging loop per step (contract §1.6).
 
         Returns:
         --------
@@ -275,9 +222,9 @@ class NonlinearDynamicAnalysis(Analysis):
             consecutive_hold_steps,
         )
         self._validate_count("nr_iterations", nr_iterations)
-        self._validate_count("al_max_iterations", al_max_iterations)
-        self._validate_scalar("al_gap_tol", al_gap_tol)
-        self._validate_scalar("al_tol", al_tol)
+        self._validate_scalar("nr_displacement_tol", nr_displacement_tol)
+        self._validate_scalar("friction_lag_tol", friction_lag_tol)
+        self._validate_count("friction_lag_iterations", friction_lag_iterations)
         self._validate_scalar("nr_tol", nr_tol)
         f_ext = np.asarray(f_ext, dtype=np.float64)
         if f_ext.shape != (self.domain.n_dofs,) or not np.all(np.isfinite(f_ext)):
@@ -324,32 +271,25 @@ class NonlinearDynamicAnalysis(Analysis):
         max_kinetic_energy = 0.0
 
         if contact is None:
-            if hasattr(self.domain, "contacts"):
-                contact_list = list(self.domain.contacts)
-            else:
-                contact_list = []
-        elif isinstance(contact, ContactMultiplierState):
-            contact_list = [contact]
-        else:
+            contact_list = list(getattr(self.domain, "contacts", []))
+        elif isinstance(contact, Sequence):
             contact_list = list(contact)
-
-        augmentation = ContactAugmentation(
-            contact_list,
-            al_max_iterations,
-            al_gap_tol,
-            al_tol,
-            rebound_relaxation=rebound_relaxation,
+        else:
+            contact_list = [contact]
+        newton = IncrementalPotentialSolver(
+            self.linear_solver,
+            NewtonSettings(
+                max_iterations=nr_iterations,
+                residual_tolerance=nr_tol,
+                displacement_tolerance=nr_displacement_tol,
+            ),
         )
-        line_search_solver = (
-            line_search if line_search is not None else ContactAwareLineSearch()
-        )
+        # With contact the steps are backward Euler (contract §3.3, decision D2 revised
+        # 2026-11-29); the generalized-alpha constants below are then only used for
+        # the initial acceleration, which backward Euler does not need.
+        gamma, beta, alpha_m, alpha_f = self.gamma, self.beta, self.alpha_m, self.alpha_f
 
-        # 1. Generalized-alpha Integration Constants
-        gamma = self.gamma
-        beta = self.beta
-        alpha_m = self.alpha_m
-        alpha_f = self.alpha_f
-
+        # 1. Integration constants (generalized-alpha, or Newmark with contact)
         a0 = 1.0 / (beta * dt**2)
         a1 = gamma / (beta * dt)
         a2 = 1.0 / (beta * dt)
@@ -387,17 +327,7 @@ class NonlinearDynamicAnalysis(Analysis):
 
         # Initial acceleration: M_ff * a0_f = F_ext_f + F_c0 - C_ff * v_f - F_int_0
         f_int0 = self.domain.assemble_internal_forces()
-        f_c0 = sum(
-            (
-                c.evaluate_forces(
-                    current_nodes=self.domain.current_nodes,
-                    velocities=self.domain.v,
-                    n_dofs=self.domain.n_dofs,
-                )
-                for c in contact_list
-            ),
-            np.zeros(self.domain.n_dofs, dtype=np.float64),
-        )
+        f_c0 = -self._contact_gradient(contact_list)
         # If resuming from checkpoint (initial_step > 0) with active acceleration,
         # preserve it; otherwise evaluate initial acceleration from dynamic equilibrium:
         if initial_step > 0 and np.any(self.domain.a[free_dofs] != 0.0):
@@ -431,7 +361,7 @@ class NonlinearDynamicAnalysis(Analysis):
                 converged=True,
                 steps_completed=0,
                 iteration_history=[],
-                al_iterations_history=[],
+                friction_lag_history=[],
                 time_series_files=exported_files,
                 cutbacks_history=[],
                 time_step_history=[],
@@ -467,7 +397,7 @@ class NonlinearDynamicAnalysis(Analysis):
         time_points: list[float] = [initial_time]
         exported_files: list[Path] = []
         iteration_history: list[int] = []
-        al_iterations_history: list[int] = []
+        friction_lag_history: list[int] = []
         cutbacks_history: list[int] = []
         time_step_history: list[float] = []
 
@@ -484,7 +414,9 @@ class NonlinearDynamicAnalysis(Analysis):
         if verbose:
             mode_desc = "Adaptive Substepping" if is_adaptive else "Fixed Increments"
             print(
-                f"[bold cyan]Nonlinear Dynamic Analysis (Implicit Generalized-alpha — {mode_desc})[/bold cyan]"
+                f"[bold cyan]Nonlinear Dynamic Analysis ("
+                f"{'backward Euler incremental potential with contact' if contact_list else 'Implicit Generalized-alpha'}"
+                f" — {mode_desc})[/bold cyan]"
             )
             print(
                 f"Total DOFs: {self.domain.n_dofs} | Free DOFs: {len(free_dofs)} | "
@@ -525,17 +457,7 @@ class NonlinearDynamicAnalysis(Analysis):
             accepted_u = self.domain.u.copy()
             accepted_v = self.domain.v.copy()
             accepted_a = self.domain.a.copy()
-            if augmentation.rebound_relaxation:
-                augmentation.relax_rebound()
-            multiplier_snapshot = augmentation.snapshot(self.domain.current_nodes)
-            old_al_force = sum(
-                (c.evaluate_forces(
-                    current_nodes=self.domain.current_nodes,
-                    velocities=accepted_v,
-                    n_dofs=self.domain.n_dofs,
-                ) for c in augmentation.contacts),
-                np.zeros(self.domain.n_dofs, dtype=np.float64),
-            )
+            lag_count = 0
 
             # Substep trial loop (handles cutbacks if step fails)
             step_converged = False
@@ -551,8 +473,52 @@ class NonlinearDynamicAnalysis(Analysis):
                 total_iterations = 0
                 trial_aborted = False
 
-                for al_iteration in range(1, augmentation.max_iterations + 1):
-                    # Newton-Raphson equilibrium iterations within the time step
+                if contact_list:
+                    # Backward Euler incremental potential (contract §3.3):
+                    #   Π_n(u) = 1/(2 dt²) (u − ũ)ᵀ M (u − ũ) + 1/(2 dt) (u − u_n)ᵀ C (u − u_n)
+                    #            + Π_int(u) − f_extᵀ u + Σ E_c(x(u)),   ũ = u_n + dt v_n,
+                    # whose stationarity is M a_{n+1} + C v_{n+1} + f_int = f_ext + f_c with
+                    # v_{n+1} = (u − u_n)/dt, a_{n+1} = (v_{n+1} − v_n)/dt.
+                    u_n = accepted_u
+                    u_tilde = u_n + current_dt * accepted_v
+                    A = (M / current_dt**2 + C / current_dt).tocsr()
+                    offset = (M @ u_tilde) / current_dt**2 + (C @ u_n) / current_dt
+                    potential = IncrementalPotential(
+                        self.domain,
+                        contact_list,
+                        linear_term=f_ext + offset,
+                        quadratic_term=A,
+                        reference_force=float(np.linalg.norm(f_ext)),
+                        inertia_offset=offset,
+                    )
+                    newton_result = newton.solve_lagged(
+                        potential,
+                        accepted_u,
+                        free_dofs,
+                        p_dofs,
+                        np.asarray(u_p, dtype=np.float64),
+                        u_start=accepted_u,
+                        lag_tolerance=friction_lag_tol,
+                        max_lag_iterations=friction_lag_iterations,
+                        verbose=verbose and not is_adaptive and n_steps <= 20,
+                    )
+                    total_iterations = newton_result.iterations
+                    lag_count = newton_result.friction_lag_iterations
+                    if newton_result.converged:
+                        u_f_i = newton_result.u[free_dofs].copy()
+                        step_converged = True
+                    else:
+                        if verbose:
+                            print(f"  [bold red]Step {step:4d}: {newton_result.reason}.[/bold red]")
+                        trial_aborted = True
+                        if newton_result.reason.startswith("evaluation failed") and not (
+                            is_adaptive and controller is not None and controller.can_cutback()
+                        ):
+                            self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
+                            if writer is not None:
+                                writer.close()
+                            raise ValueError(f"Step {step}: {newton_result.reason}")
+                else:
                     for iteration in range(1, nr_iterations + 1):
                         # Kinematic accelerations and velocities at t_{n+1} from Newmark relations
                         a_f_i = a0 * (u_f_i - u_f) - a2 * v_f - a3 * a_f
@@ -563,67 +529,32 @@ class NonlinearDynamicAnalysis(Analysis):
                         v_mid_f = (1.0 - alpha_f) * v_f_i + alpha_f * v_f
                         a_mid_f = (1.0 - alpha_m) * a_f_i + alpha_m * a_f
 
-                        # Full vectors for internal force evaluation at midpoint
                         u_full[free_dofs] = u_mid_f
                         v_full[free_dofs] = v_mid_f
                         a_full[free_dofs] = a_mid_f
                         self.domain.update_state(u=u_full, v=v_full, a=a_full)
 
                         try:
-                            # Assemble nonlinear internal forces F_int(u_mid)
                             f_int = self.domain.assemble_internal_forces()
-
-                            u_endpoint = u_full.copy()
-                            v_endpoint = v_full.copy()
-                            a_endpoint = a_full.copy()
-                            u_endpoint[free_dofs] = u_f_i
-                            v_endpoint[free_dofs] = v_f_i
-                            a_endpoint[free_dofs] = a_f_i
-                            f_contact, K_contact = self._evaluate_contacts(
-                                contact_list, old_al_force,
-                                (u_full, v_full, a_full),
-                                (u_endpoint, v_endpoint, a_endpoint), a1,
-                            )
-
                         except (ValueError, FloatingPointError):
                             if is_adaptive and controller is not None and controller.can_cutback():
                                 trial_aborted = True
                                 break
                             self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                            augmentation.restore(multiplier_snapshot)
                             if writer is not None:
                                 writer.close()
                             raise
 
-                        # Dynamic out-of-balance residual: R = F_ext + F_contact - M*a_mid - C*v_mid - F_int
-                        inertia_f = M_ff @ a_mid_f
-                        damping_f = C_ff @ v_mid_f
-                        r_eff = (
-                            f_ext_f
-                            + f_contact[free_dofs]
-                            - inertia_f
-                            - damping_f
-                            - f_int[free_dofs]
-                        )
-
+                        # Dynamic out-of-balance residual: R = F_ext - M*a_mid - C*v_mid - F_int
+                        r_eff = f_ext_f - M_ff @ a_mid_f - C_ff @ v_mid_f - f_int[free_dofs]
                         res_norm = float(np.linalg.norm(r_eff))
-                        residual_scale = max(
-                            f_ref_norm, np.linalg.norm(f_contact[free_dofs])
-                        )
-                        rel_res = res_norm / residual_scale
-                        inner_tolerance = augmentation.inner_force_tolerance(
-                            nr_tol * residual_scale, residual_scale
-                        )
-
                         if not np.isfinite(res_norm):
                             trial_aborted = True
                             break
-
-                        if res_norm < inner_tolerance:
+                        if res_norm < nr_tol * f_ref_norm:
                             step_converged = True
                             break
 
-                        # Assemble Tangent Stiffness K_tan(u_mid) and Effective Dynamic Tangent Matrix
                         try:
                             K_tan = self.domain.assemble_tangent_stiffness_matrix()
                         except (ValueError, FloatingPointError):
@@ -631,19 +562,15 @@ class NonlinearDynamicAnalysis(Analysis):
                                 trial_aborted = True
                                 break
                             self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                            augmentation.restore(multiplier_snapshot)
                             if writer is not None:
                                 writer.close()
                             raise
 
-                        K_tan_ff = (K_tan + K_contact)[free_dofs, :][:, free_dofs]
                         K_eff = (
-                            (1.0 - alpha_f) * K_tan_ff
+                            (1.0 - alpha_f) * K_tan[free_dofs, :][:, free_dofs]
                             + (1.0 - alpha_m) * a0 * M_ff
                             + (1.0 - alpha_f) * a1 * C_ff
                         ).tocsc()
-
-                        # Solve for displacement increment: K_eff * du = R_eff
                         try:
                             du_f = self.linear_solver.solve(K_eff, r_eff)
                         except (RuntimeError, np.linalg.LinAlgError):
@@ -653,114 +580,17 @@ class NonlinearDynamicAnalysis(Analysis):
                             trial_aborted = True
                             break
 
-                        # Contact-aware line search: reevaluate all midpoint terms,
-                        # including velocity-dependent contact; keep multipliers fixed.
-                        def eval_dynamic_trial(alpha_cand: float) -> float:
-                            u_cand = u_f_i + alpha_cand * du_f
-                            a_cand = a0 * (u_cand - u_f) - a2 * v_f - a3 * a_f
-                            v_cand = a1 * (u_cand - u_f) - a4 * v_f - a5 * a_f
-                            u_cand_mid = (1.0 - alpha_f) * u_cand + alpha_f * u_f
-                            u_full[free_dofs] = u_cand_mid
-                            v_full[free_dofs] = (1.0 - alpha_f) * v_cand + alpha_f * v_f
-                            a_full[free_dofs] = (1.0 - alpha_m) * a_cand + alpha_m * a_f
-                            if not all(
-                                np.all(np.isfinite(state))
-                                for state in (u_full, v_full, a_full)
-                            ):
-                                return np.inf
-
-                            u_endpoint = u_full.copy()
-                            v_endpoint = v_full.copy()
-                            a_endpoint = a_full.copy()
-                            u_endpoint[free_dofs] = u_cand
-                            v_endpoint[free_dofs] = v_cand
-                            a_endpoint[free_dofs] = a_cand
-                            self.domain.update_state(
-                                u=u_endpoint, v=v_endpoint, a=a_endpoint
-                            )
-                            f_int_endpoint = self.domain.assemble_internal_forces()
-                            if not np.all(np.isfinite(f_int_endpoint)):
-                                return np.inf
-
-                            self.domain.update_state(u=u_full, v=v_full, a=a_full)
-                            f_int_cand = self.domain.assemble_internal_forces()
-                            f_contact_cand, _ = self._evaluate_contacts(
-                                contact_list,
-                                old_al_force,
-                                (u_full, v_full, a_full),
-                                (u_endpoint, v_endpoint, a_endpoint),
-                                a1,
-                                include_stiffness=False,
-                            )
-                            r_cand = (
-                                f_ext_f
-                                + f_contact_cand[free_dofs]
-                                - M_ff @ a_full[free_dofs]
-                                - C_ff @ v_full[free_dofs]
-                                - f_int_cand[free_dofs]
-                            )
-                            return float(np.linalg.norm(r_cand))
-
-                        ls_result = line_search_solver.search(
-                            eval_dynamic_trial,
-                            res_norm,
-                            inner_tolerance,
-                            contact_active=bool(contact_list),
-                            reference_norm=residual_scale,
+                        alpha = self._residual_backtracking(
+                            u_f_i, du_f, res_norm, u_f, v_f, a_f, u_full, v_full, a_full,
+                            free_dofs, f_ext_f, M_ff, C_ff, (a0, a1, a2, a3, a4, a5), alpha_m, alpha_f,
                         )
-                        if ls_result.success:
-                            u_f_i = u_f_i + ls_result.alpha * du_f
-                        else:
+                        if alpha is None:
                             if verbose:
-                                print(
-                                    f"  [bold red]Step {step:4d}: Line search failed ({ls_result.rejection_reason}).[/bold red]"
-                                )
+                                print(f"  [bold red]Step {step:4d}: residual line search failed.[/bold red]")
                             trial_aborted = True
                             break
-
-                    total_iterations += iteration - 1
-                    if trial_aborted or not step_converged:
-                        break
-
-                    # Assess endpoint constraints
-                    a_endpoint_f = a0 * (u_f_i - u_f) - a2 * v_f - a3 * a_f
-                    v_endpoint_f = a1 * (u_f_i - u_f) - a4 * v_f - a5 * a_f
-                    u_endpoint = u_full.copy()
-                    v_endpoint = v_full.copy()
-                    a_endpoint = a_full.copy()
-                    u_endpoint[free_dofs] = u_f_i
-                    v_endpoint[free_dofs] = v_endpoint_f
-                    a_endpoint[free_dofs] = a_endpoint_f
-                    self.domain.update_state(u=u_endpoint, v=v_endpoint, a=a_endpoint)
-                    try:
-                        status = augmentation.assess(self.domain.current_nodes)
-                    except (ValueError, FloatingPointError):
-                        if is_adaptive and controller is not None and controller.can_cutback():
-                            step_converged = False
-                            trial_aborted = True
-                            break
-                        self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                        augmentation.restore(multiplier_snapshot)
-                        if writer is not None:
-                            writer.close()
-                        raise
-
-                    if verbose and augmentation.contacts:
-                        if (
-                            status.max_penetration > 0.0
-                            or status.relative_multiplier_residual > 0.0
-                            or al_iteration > 1
-                        ):
-                            print(
-                                f"  Step {step:5d} | Augmentation {al_iteration:2d}/{augmentation.max_iterations} | "
-                                f"Endpoint penetration = {status.max_penetration:.4e} | "
-                                f"Projected multiplier residual = {status.relative_multiplier_residual:.4e}"
-                            )
-                    if status.converged:
-                        break
-                    step_converged = False
-                    if al_iteration < augmentation.max_iterations:
-                        augmentation.commit(status)
+                        u_f_i = u_f_i + alpha * du_f
+                    total_iterations = iteration - 1
 
                 if step_converged:
                     break
@@ -770,7 +600,6 @@ class NonlinearDynamicAnalysis(Analysis):
                     self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
                     if hasattr(self.domain, "revert_state"):
                         self.domain.revert_state()
-                    augmentation.restore(multiplier_snapshot)
 
                     old_dt = current_dt
                     current_dt = controller.cutback()
@@ -788,22 +617,20 @@ class NonlinearDynamicAnalysis(Analysis):
                 self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
                 if hasattr(self.domain, "revert_state"):
                     self.domain.revert_state()
-                augmentation.restore(multiplier_snapshot)
                 if created_internal_writer and writer is not None:
                     writer.close()
                 elif writer is not None and hasattr(writer, "write"):
                     writer.write()
                 if verbose:
                     print(
-                        f"[bold red]✗ Step {step} (t={t_current + current_dt:.4f}s) failed Newton/contact "
-                        f"acceptance within {al_iteration} equilibrium solve(s).[/bold red]"
+                        f"[bold red]✗ Step {step} (t={t_current + current_dt:.4f}s) failed to converge.[/bold red]"
                     )
                 return NonlinearDynamicResult(
                     time=np.array(time_points),
                     converged=False,
                     steps_completed=len(time_points) - 1,
                     iteration_history=iteration_history,
-                    al_iterations_history=al_iterations_history,
+                    friction_lag_history=friction_lag_history,
                     time_series_files=getattr(writer, "exported_files", []) if writer is not None else [],
                     steady_state_converged=False,
                     steady_state_step=None,
@@ -812,8 +639,13 @@ class NonlinearDynamicAnalysis(Analysis):
                 )
 
             # Accept converged step: advance to physical endpoint state at t_{n+1}
-            a_f_next = a0 * (u_f_i - u_f) - a2 * v_f - a3 * a_f
-            v_f_next = a1 * (u_f_i - u_f) - a4 * v_f - a5 * a_f
+            if contact_list:
+                # backward Euler kinematics
+                v_f_next = (u_f_i - u_f) / current_dt
+                a_f_next = (v_f_next - v_f) / current_dt
+            else:
+                a_f_next = a0 * (u_f_i - u_f) - a2 * v_f - a3 * a_f
+                v_f_next = a1 * (u_f_i - u_f) - a4 * v_f - a5 * a_f
             a_f = a_f_next
             v_f = v_f_next
             u_f = u_f_i
@@ -826,14 +658,11 @@ class NonlinearDynamicAnalysis(Analysis):
             # Accept converged step: commit internal history for viscoelastic materials and contact friction
             if hasattr(self.domain, "commit_state"):
                 self.domain.commit_state()
-            for c in contact_list:
-                if hasattr(c, "commit_state"):
-                    c.commit_state()
 
             t_current += current_dt
             time_points.append(t_current)
             iteration_history.append(total_iterations)
-            al_iterations_history.append(al_iteration if augmentation.contacts else 0)
+            friction_lag_history.append(lag_count)
             cutbacks_history.append(controller.cutback_count if controller is not None else 0)
             time_step_history.append(current_dt)
 
@@ -876,16 +705,7 @@ class NonlinearDynamicAnalysis(Analysis):
             # Steady-state equilibrium check (dynamic relaxation / steady state)
             if steady_state_tol is not None:
                 f_int_static = self.domain.assemble_internal_forces()
-                f_contact_static = sum(
-                    (
-                        c.evaluate_forces(
-                            current_nodes=self.domain.current_nodes,
-                            n_dofs=self.domain.n_dofs,
-                        )
-                        for c in contact_list
-                    ),
-                    np.zeros(self.domain.n_dofs, dtype=np.float64),
-                )
+                f_contact_static = -self._contact_gradient(contact_list)
                 r_static = f_ext_f + f_contact_static[free_dofs] - f_int_static[free_dofs]
                 rel_res_static = float(np.linalg.norm(r_static) / f_ref_norm)
 
@@ -948,10 +768,75 @@ class NonlinearDynamicAnalysis(Analysis):
             converged=True,
             steps_completed=steps_done,
             iteration_history=iteration_history,
-            al_iterations_history=al_iterations_history,
+            friction_lag_history=friction_lag_history,
             time_series_files=exported_files,
             steady_state_converged=steady_state_converged,
             steady_state_step=steady_state_step,
             cutbacks_history=cutbacks_history,
             time_step_history=time_step_history,
         )
+
+    def _contact_gradient(self, contacts: list[object]) -> np.ndarray:
+        """Σ_c ∇E_c at the current domain state (candidates rebuilt statically)."""
+        g = np.zeros(self.domain.n_dofs, dtype=np.float64)
+        if not contacts:
+            return g
+        x = np.asarray(self.domain.current_nodes, dtype=np.float64)
+        for c in contacts:
+            c.update_candidates(x)
+            g += c.compute_gradient(x)
+        return g
+
+    def _residual_backtracking(
+        self,
+        u_f_i: np.ndarray,
+        du_f: np.ndarray,
+        res_norm: float,
+        u_f: np.ndarray,
+        v_f: np.ndarray,
+        a_f: np.ndarray,
+        u_full: np.ndarray,
+        v_full: np.ndarray,
+        a_full: np.ndarray,
+        free_dofs: np.ndarray,
+        f_ext_f: np.ndarray,
+        M_ff: spsp.spmatrix,
+        C_ff: spsp.spmatrix,
+        constants: tuple[float, float, float, float, float, float],
+        alpha_m: float,
+        alpha_f: float,
+        armijo: float = 1e-4,
+        max_trials: int = 16,
+    ) -> float | None:
+        """Residual backtracking for the generalized-α step (no contact).
+
+        Accepts the first α ∈ {1, ½, ¼, ...} with ‖R(α)‖ ≤ (1 − c₁ α) ‖R(0)‖
+        (c₁ = 10⁻⁴); trial states that cannot be evaluated (element inversion,
+        inadmissible material state) count as rejections. Residual growth is
+        never accepted. Both the endpoint and the midpoint state must be
+        admissible. The domain is left at the midpoint of the accepted trial.
+        """
+        a0, a1, a2, a3, a4, a5 = constants
+        alpha = 1.0
+        for _ in range(max_trials):
+            u_cand = u_f_i + alpha * du_f
+            a_cand = a0 * (u_cand - u_f) - a2 * v_f - a3 * a_f
+            v_cand = a1 * (u_cand - u_f) - a4 * v_f - a5 * a_f
+            try:
+                endpoint = u_full.copy()
+                endpoint[free_dofs] = u_cand
+                self.domain.update_state(u=endpoint)
+                self.domain.assemble_internal_forces()
+                u_full[free_dofs] = (1.0 - alpha_f) * u_cand + alpha_f * u_f
+                v_full[free_dofs] = (1.0 - alpha_f) * v_cand + alpha_f * v_f
+                a_full[free_dofs] = (1.0 - alpha_m) * a_cand + alpha_m * a_f
+                self.domain.update_state(u=u_full, v=v_full, a=a_full)
+                f_int = self.domain.assemble_internal_forces()
+                r = f_ext_f - M_ff @ a_full[free_dofs] - C_ff @ v_full[free_dofs] - f_int[free_dofs]
+                norm = float(np.linalg.norm(r))
+                if np.isfinite(norm) and norm <= (1.0 - armijo * alpha) * res_norm:
+                    return alpha
+            except (ValueError, FloatingPointError):
+                pass
+            alpha *= 0.5
+        return None

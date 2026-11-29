@@ -66,6 +66,19 @@ class Yeoh(Material):
 
         return C
 
+    def compute_strain_energy(self, deformation_gradient: np.ndarray) -> float:
+        """
+        Strain energy density [F/L^2]:
+            Psi = c10 (I1_bar - 3) + c20 (I1_bar - 3)^2 + c30 (I1_bar - 3)^3 + (K/2) (ln J)^2.
+        """
+        F = np.asarray(deformation_gradient, dtype=np.float64)
+        J = float(np.linalg.det(F))
+        if J <= 0.0:
+            raise ValueError(f"Element inversion detected: det(F) = {J:.4e} <= 0.")
+        d = J ** (-2.0 / 3.0) * float(np.sum(F * F)) - 3.0
+        p = self._parameters
+        return p.c10 * d + p.c20 * d**2 + p.c30 * d**3 + 0.5 * p.bulk_modulus * np.log(J) ** 2
+
     def compute_stress_and_tangent(
         self, deformation_gradient: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:

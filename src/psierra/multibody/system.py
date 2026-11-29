@@ -619,6 +619,10 @@ class MultiBodySystem(Domain):
                 f_int[sl] = body.assemble_stiffness_matrix() @ body.u
         return f_int
 
+    def compute_strain_energy(self) -> float:
+        """Sum of the bodies' strain energies [F*L] (NotImplementedError if any body has none)."""
+        return float(sum(body.compute_strain_energy() for body in self._bodies))
+
     def assemble_internal_force_vector(self) -> np.ndarray:
         """Alias for assemble_internal_forces."""
         return self.assemble_internal_forces()

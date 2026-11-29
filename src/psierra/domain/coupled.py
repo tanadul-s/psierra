@@ -289,6 +289,17 @@ class CoupledSolidShellDomain(Domain):
 
         return f_int
 
+    def compute_strain_energy(self) -> float:
+        """Strain energy of the solid plus the shell skin on the coupled DOFs [F*L]."""
+        energy = self.solid_domain.compute_strain_energy()
+        node_indices = self.shell_domain.mesh.node_indices
+        solid_nodes = self.solid_domain.mesh.nodes
+        for e, s_conn in enumerate(self.shell_domain.mesh.elements):
+            g_conn = node_indices[s_conn]
+            u_elem = self.u[self._shell_coupled_dofs[e]].reshape(len(s_conn), 6)
+            energy += self.shell_domain.element.compute_strain_energy(solid_nodes[g_conn], u_elem)
+        return float(energy)
+
     def assemble_internal_forces(self) -> np.ndarray:
         """Alias for assemble_internal_force_vector."""
         return self.assemble_internal_force_vector()

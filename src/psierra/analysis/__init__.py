@@ -18,10 +18,11 @@ from psierra.analysis.nonlinear_dynamic import (
     NonlinearDynamicResult,
 )
 from psierra.analysis.adaptive_time_step import AdaptiveTimeStepController
-from psierra.analysis.line_search import (
-    ContactAwareLineSearch,
-    LineSearchResult,
-    is_element_inversion_error,
+from psierra.analysis.newton import (
+    IncrementalPotential,
+    IncrementalPotentialSolver,
+    NewtonResult,
+    NewtonSettings,
 )
 from psierra.analysis.interactive_dynamic import (
     InteractiveDynamicSimulation,
@@ -35,7 +36,6 @@ from psierra.analysis.quasi_static import (
     QuasiStaticAnalysis,
     QuasiStaticResult,
 )
-from psierra.analysis.augmentation import ContactAugmentation, AugmentationStatus
 
 __all__ = [
     # Base
@@ -56,17 +56,15 @@ __all__ = [
     "NonlinearDynamicAnalysis",
     "NonlinearDynamicResult",
     "AdaptiveTimeStepController",
-    # Algorithmic Regularization
-    "ContactAwareLineSearch",
-    "LineSearchResult",
-    "is_element_inversion_error",
+    # Newton solver for incremental potentials (contact contract §3.2)
+    "IncrementalPotential",
+    "IncrementalPotentialSolver",
+    "NewtonResult",
+    "NewtonSettings",
     # Interactive / Online Dynamic
     "InteractiveDynamicSimulation",
     "SimulationStats",
     # Dynamic Relaxation
     "DynamicRelaxationAnalysis",
     "DynamicRelaxationResult",
-    # Augmentation
-    "ContactAugmentation",
-    "AugmentationStatus",
 ]

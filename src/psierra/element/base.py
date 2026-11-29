@@ -115,3 +115,16 @@ class Element:
         raise NotImplementedError(
             "Subclasses must implement compute_nonlinear_force_and_tangent_stiffness."
         )
+
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """
+        Element strain energy Pi_e(u) [F*L] whose gradient is the element internal
+        force: d Pi_e / d u = f_int (verified by finite differences in the tests).
+
+        Elements whose internal force is not the gradient of an energy raise
+        NotImplementedError; analyses then use residual-norm backtracking
+        (contact contract §3.1).
+        """
+        raise NotImplementedError(f"{type(self).__name__} has no strain energy.")

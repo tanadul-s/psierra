@@ -39,6 +39,15 @@ class Domain(ABC):
         """Updates kinematic state vectors (displacement, velocity, acceleration)."""
         ...
 
+    def compute_strain_energy(self) -> float:
+        """
+        Internal (strain) energy Pi_int(u) [F*L] with grad Pi_int = f_int.
+
+        Raises NotImplementedError when an element or material has no energy
+        (analyses then use residual-norm backtracking, contact contract §3.1).
+        """
+        raise NotImplementedError(f"{type(self).__name__} has no strain energy.")
+
     @abstractmethod
     def save_state(self, filepath: Path, **kwargs) -> None:
         """Exports the current deformed state to disk as a VTK/VTU unstructured mesh."""

@@ -27,6 +27,17 @@ class Material:
             "Subclasses must implement compute_constitutive_matrix."
         )
 
+    def compute_strain_energy(self, deformation_gradient: np.ndarray) -> float:
+        """
+        Strain energy density Psi(F) per unit reference volume [F/L^2].
+
+        Hyperelastic materials implement it so that S = 2 dPsi/dC. Materials
+        without a stored-energy function (e.g. viscoelastic) raise
+        NotImplementedError; analyses then use residual-norm backtracking
+        (contact contract §3.1).
+        """
+        raise NotImplementedError(f"{type(self).__name__} has no strain energy function.")
+
     def compute_stress_and_tangent(
         self, deformation_gradient: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:

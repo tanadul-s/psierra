@@ -7,7 +7,6 @@ from rich import print
 
 from psierra.domain.base import Domain
 from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
-from psierra.boundary.contact import RigidContact, DeformableContact, SelfContact
 from psierra.analysis.base import Analysis
 from psierra.exchange.writer import SimulationWriter
 
@@ -27,6 +26,7 @@ class DynamicRelaxationResult:
     residual_history: list[float] = field(default_factory=list)  # Residual norm history
     time_series_files: list[Path] = field(default_factory=list)  # Exported XDMF / PVD files
     saved_file: Path | None = None  # Saved primary visualization file (e.g. result.xdmf)
+    ccd_limited_steps: int = 0  # Pseudo-steps shortened by the contact step bound
 
 
 class DynamicRelaxationAnalysis(Analysis):
@@ -99,22 +99,13 @@ class DynamicRelaxationAnalysis(Analysis):
         K0 = self.domain.assemble_stiffness_matrix()
         row_sums = np.asarray(np.abs(K0).sum(axis=1)).flatten()
 
-        # Account for contact penalty stiffness to prevent CFL instability upon impact
+        # Contact stiffness at the current state (contract §3.4): Gerschgorin bound
+        # on K_int + ∇²E_c, so impacts do not violate the explicit stability limit.
         if contact_list:
+            x = np.asarray(self.domain.current_nodes, dtype=np.float64)
             for c in contact_list:
-                if hasattr(c, "k_penalty"):
-                    kp = float(c.k_penalty)
-                    for node in getattr(c, "slave_nodes", []):
-                        row_sums[3 * node : 3 * node + 3] += kp
-                elif hasattr(c, "evaluate_stiffness"):
-                    try:
-                        Kc = c.evaluate_stiffness(
-                            current_nodes=self.domain.current_nodes,
-                            n_dofs=self.domain.n_dofs,
-                        )
-                        row_sums += np.asarray(np.abs(Kc).sum(axis=1)).flatten()
-                    except Exception:
-                        pass
+                Kc = c.compute_hessian(x)
+                row_sums += np.asarray(np.abs(Kc).sum(axis=1)).flatten()
 
         max_row = float(row_sums.max()) if row_sums.size > 0 and row_sums.max() > 0 else 1.0
         min_diag = 1e-6 * max_row
@@ -160,8 +151,12 @@ class DynamicRelaxationAnalysis(Analysis):
             Maximum pseudo-time iterations before stopping.
         min_steps : int, default=10
             Minimum pseudo-time iterations before declaring convergence.
-        contact : Contact or list of Contact, optional
-            Rigid, deformable, or self-contact pairs.
+        contact : ContactPotential or list, optional
+            ``SurfaceContact`` / ``ObstacleContact`` (contract §3.4): force −∇E_c,
+            each pseudo-step capped by ``compute_max_step`` (velocity reset on a
+            capped step), fictitious mass from K_int + ∇²E_c recomputed every
+            pseudo-step. The start state (with prescribed values) must
+            be intersection-free.
         include_stresses : bool, default=False
             Whether to evaluate element stresses during state output.
         smooth_to_nodes : bool, default=False
@@ -234,21 +229,27 @@ class DynamicRelaxationAnalysis(Analysis):
                 contact_list = list(self.domain.contacts)
             else:
                 contact_list = []
-        elif isinstance(contact, (RigidContact, DeformableContact, SelfContact)):
-            contact_list = [contact]
-        else:
+        elif isinstance(contact, (list, tuple)):
             contact_list = list(contact)
+        else:
+            contact_list = [contact]
 
         # 4. Initialize Coordinates and State
         dt = self.dt
-        m_diag, inv_m = self._compute_fictitious_diagonal_mass(
-            dt, free_dofs, p_dofs, contact_list=contact_list
-        )
 
         u = self.domain.u.copy()
         u[p_dofs] = u_p
         v = np.zeros(self.domain.n_dofs, dtype=np.float64)
         self.domain.update_state(u=u, v=v)
+        # The prescribed values are applied directly; the start state must be
+        # intersection-free (update_candidates / the barrier raise otherwise).
+        x0 = np.asarray(self.domain.current_nodes, dtype=np.float64)
+        for c in contact_list:
+            c.update_candidates(x0)
+        m_diag, inv_m = self._compute_fictitious_diagonal_mass(
+            dt, free_dofs, p_dofs, contact_list=contact_list
+        )
+        ccd_limited_steps = 0
 
         # 5. Simulation Writer Initialization (Trajectory Mode)
         save_dir = Path(save_directory) if save_directory is not None else None
@@ -310,19 +311,54 @@ class DynamicRelaxationAnalysis(Analysis):
             u_prev = u.copy()
             a_prev = a.copy()
 
-            # Advance displacement: u^{n+1} = u^n + dt * v^{n+1/2}
-            u = u + dt * v_half
+            # Advance displacement: u^{n+1} = u^n + alpha dt v^{n+1/2}, alpha from CCD (contract §3.4)
+            step_u = dt * v_half
+            step_u[p_dofs] = 0.0
+            alpha = 1.0
+            if contact_list:
+                self.domain.update_state(u=u + step_u)
+                x_new = np.asarray(self.domain.current_nodes, dtype=np.float64).copy()
+                self.domain.update_state(u=u)
+                x_old = np.asarray(self.domain.current_nodes, dtype=np.float64)
+                for c in contact_list:
+                    c.update_candidates(x_old, x_new - x_old)
+                alpha = min([1.0] + [float(c.compute_max_step(x_old, x_new - x_old)) for c in contact_list])
+                # The barrier stiffness grows without bound as gaps close, so the
+                # Gerschgorin mass is recomputed every pseudo-step with contact
+                # (a candidate-count trigger alone is not enough).
+                m_diag, inv_m = self._compute_fictitious_diagonal_mass(
+                    dt, free_dofs, p_dofs, contact_list=contact_list
+                )
+            u = u + alpha * step_u
             u[p_dofs] = u_p
+            if alpha < 1.0:
+                # Motion limited by CCD: restart from rest (as at a kinetic energy peak).
+                ccd_limited_steps += 1
+                v_half = np.zeros_like(v_half)
             self.domain.update_state(u=u, v=v_half)
 
             # Evaluate static residual at new coordinates
             try:
                 f_int = self.domain.assemble_internal_forces()
             except (ValueError, FloatingPointError):
-                # Backtrack on element inversion
-                u = 0.5 * (u + u_prev)
-                self.domain.update_state(u=u, v=np.zeros_like(v))
-                f_int = self.domain.assemble_internal_forces()
+                # Inadmissible state (element inversion): halve the step towards the
+                # previous admissible state until it can be evaluated (at most 40
+                # halvings; the previous state itself was admissible), then restart
+                # from rest. The shortened path stays inside the CCD-checked one.
+                f_int = None
+                for _ in range(40):
+                    u = 0.5 * (u + u_prev)
+                    self.domain.update_state(u=u, v=np.zeros_like(v))
+                    try:
+                        f_int = self.domain.assemble_internal_forces()
+                        break
+                    except (ValueError, FloatingPointError):
+                        continue
+                if f_int is None:
+                    u = u_prev.copy()
+                    self.domain.update_state(u=u, v=np.zeros_like(v))
+                    f_int = self.domain.assemble_internal_forces()
+                v_half = np.zeros_like(v_half)
 
             f_contact = self._evaluate_contact_forces(contact_list, v_half)
             residual = f_ext_vec + f_contact - f_int
@@ -345,6 +381,10 @@ class DynamicRelaxationAnalysis(Analysis):
                     kinetic_peaks += 1
                     # Underwood peak displacement interpolation
                     u_peak = u - 1.5 * dt * v_half + 0.5 * (dt**2) * a_prev
+                    if contact_list:
+                        # The interpolated peak is not on a CCD-checked path: restart
+                        # from the current (checked) state instead.
+                        u_peak = u.copy()
                     u_peak[p_dofs] = u_p
 
                     # Safeguard peak update
@@ -404,7 +444,7 @@ class DynamicRelaxationAnalysis(Analysis):
         # 8. Finalize Equilibrium State
         v_final = np.zeros(self.domain.n_dofs, dtype=np.float64)
         self.domain.update_state(u=u, v=v_final, a=np.zeros_like(v_final))
-        reactions = f_int - f_ext_vec
+        reactions = f_int - f_ext_vec - self._evaluate_contact_forces(contact_list, v_final)
 
         if record_trajectory:
             if writer is not None:
@@ -465,22 +505,15 @@ class DynamicRelaxationAnalysis(Analysis):
             residual_history=residual_history,
             time_series_files=exported_files,
             saved_file=saved_file,
+            ccd_limited_steps=ccd_limited_steps,
         )
 
     def _evaluate_contact_forces(
         self, contact_list: list[Any], velocities: np.ndarray
     ) -> np.ndarray:
-        """Evaluates contact interface reaction forces across active contact objects."""
-        if not contact_list:
-            return np.zeros(self.domain.n_dofs, dtype=np.float64)
-        return sum(
-            (
-                c.evaluate_forces(
-                    current_nodes=self.domain.current_nodes,
-                    velocities=velocities,
-                    n_dofs=self.domain.n_dofs,
-                )
-                for c in contact_list
-            ),
-            np.zeros(self.domain.n_dofs, dtype=np.float64),
-        )
+        """Contact force f_c = −Σ ∇E_c at the current state (velocities are not used)."""
+        f = np.zeros(self.domain.n_dofs, dtype=np.float64)
+        x = np.asarray(self.domain.current_nodes, dtype=np.float64)
+        for c in contact_list:
+            f -= c.compute_gradient(x)
+        return f

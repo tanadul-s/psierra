@@ -565,6 +565,14 @@ class PointEdgeDistance:
         return _evaluate_branch_values(np.concatenate([p[:, None, :], e], axis=1), branch, _PE_BRANCHES)
 
     @classmethod
+    def compute_residual(cls, points: np.ndarray, edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Closest-point weights w (N, 3) over [p, e0, e1] and r = Σ w_i x_i (N, 3), |r|² = s."""
+        p = _as_pairs(points, "points", (0, 3))
+        e = _as_pairs(edges, "edges", (0, 2, 3))
+        branch = cls.compute_branch(p, e)
+        return _evaluate_branch_residuals(np.concatenate([p[:, None, :], e], axis=1), branch, _PE_BRANCHES)
+
+    @classmethod
     def compute(cls, points: np.ndarray, edges: np.ndarray) -> SquaredDistance:
         """Squared distance, gradient (N, 9) and Hessian (N, 9, 9) for N point–edge pairs.
 
@@ -589,6 +597,15 @@ class PointPointDistance:
         if len(p) != len(q):
             raise ValueError("points_a and points_b must have the same length")
         return np.einsum("na,na->n", p - q, p - q)
+
+    @classmethod
+    def compute_residual(cls, points_a: np.ndarray, points_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Weights w = [1, −1] (N, 2) and r = p − q (N, 3)."""
+        p = _as_pairs(points_a, "points_a", (0, 3))
+        q = _as_pairs(points_b, "points_b", (0, 3))
+        if len(p) != len(q):
+            raise ValueError("points_a and points_b must have the same length")
+        return np.tile([1.0, -1.0], (len(p), 1)), p - q
 
     @classmethod
     def compute(cls, points_a: np.ndarray, points_b: np.ndarray) -> SquaredDistance:

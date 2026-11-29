@@ -59,6 +59,19 @@ class Hookean(Material):
 
         return C
 
+    def compute_strain_energy(self, deformation_gradient: np.ndarray) -> float:
+        """
+        Saint Venant-Kirchhoff strain energy density [F/L^2], consistent with
+        ``compute_stress_and_tangent``:
+
+            Psi(E) = (lambda/2) (tr E)^2 + mu E:E,   E = (F^T F - I)/2,   S = dPsi/dE.
+        """
+        F = np.asarray(deformation_gradient, dtype=np.float64)
+        E = 0.5 * (F.T @ F - np.identity(3))
+        lam = self._parameters.lame_parameter_1
+        mu = self._parameters.shear_modulus
+        return float(0.5 * lam * np.trace(E) ** 2 + mu * np.sum(E * E))
+
     def compute_stress_and_tangent(
         self, deformation_gradient: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:

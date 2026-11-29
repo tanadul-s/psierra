@@ -135,3 +135,8 @@ class Tet10TotalLagrangian(Tet10Base):
 
         return k_tan, f_int
 
+    def compute_strain_energy(
+        self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
+    ) -> float:
+        """Pi_e = sum_q w_q det(J_q) Psi(F_q) [F*L], same quadrature as the internal force."""
+        return self._compute_quadrature_strain_energy(node_coords, u_nodes)

@@ -808,8 +808,17 @@ def test_surface_contact_validation() -> None:
     for kw in (dict(dhat_ratio=0.0), dict(stiffness_ratio=-1.0)):
         with pytest.raises(ValueError):
             SurfaceContact(surfaces, self_contact=False, youngs_modulus=1.0, n_dofs=n, **kw)
-    with pytest.raises(NotImplementedError):
-        SurfaceContact(surfaces, self_contact=False, youngs_modulus=1.0, n_dofs=n, friction=0.3)
+    # Phase 3: friction is supported; invalid μ or ρ_f must be rejected (contract §1.6).
+    for kw in (
+        dict(friction=-0.1), dict(friction=np.nan), dict(friction=np.inf),
+        dict(friction=0.3, friction_smoothing_ratio=0.0), dict(friction=0.3, friction_smoothing_ratio=-1e-3),
+        dict(friction=0.3, friction_smoothing_ratio=np.nan),
+    ):
+        with pytest.raises(ValueError):
+            SurfaceContact(surfaces, self_contact=False, youngs_modulus=1.0, n_dofs=n, **kw)
+    sc_f = SurfaceContact(surfaces, self_contact=False, youngs_modulus=1.0, n_dofs=n, friction=0.3)
+    assert sc_f.friction is not None and sc_f.friction.coefficient == 0.3
+    assert sc_f.friction.smoothing.smoothing_distance == pytest.approx(1e-3 * sc_f.mean_edge_length, rel=1e-14)
     sc = _surface_contact(surfaces, x, self_contact=False)
     with pytest.raises(ValueError):
         sc.compute_energy(x[:-1])
@@ -1140,8 +1149,16 @@ def test_obstacle_contact_validation() -> None:
         ObstacleContact(s, [ob], youngs_modulus=E_REF, n_dofs=n - 3)
     with pytest.raises(ValueError):
         ObstacleContact(s, [ob], youngs_modulus=0.0, n_dofs=n)
-    with pytest.raises(NotImplementedError):
-        ObstacleContact(s, [ob], youngs_modulus=E_REF, n_dofs=n, friction=0.2)
+    # Phase 3: friction is supported; invalid μ or ρ_f must be rejected (contract §1.6).
+    for kw in (
+        dict(friction=-0.2), dict(friction=np.nan),
+        dict(friction=0.2, friction_smoothing_ratio=0.0), dict(friction=0.2, friction_smoothing_ratio=-1.0),
+    ):
+        with pytest.raises(ValueError):
+            ObstacleContact(s, [ob], youngs_modulus=E_REF, n_dofs=n, **kw)
+    oc_f = ObstacleContact(s, [ob], youngs_modulus=E_REF, n_dofs=n, friction=0.2, friction_smoothing_ratio=2e-3)
+    assert oc_f.friction is not None and oc_f.friction.coefficient == 0.2
+    assert oc_f.friction.smoothing.smoothing_distance == pytest.approx(2e-3 * s.mean_edge_length, rel=1e-14)
 
 
 @pytest.mark.parametrize("name", OBSTACLES)

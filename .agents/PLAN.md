@@ -311,6 +311,16 @@ The contact overhaul will use a **staged internal replacement**, not a ground-up
 
 ---
 
+## 2.5 Future development loop: energy-consistent contact dynamics (noted 2026-11-29)
+
+**Problem.** Contact v2 dynamics use backward Euler (user decision, contract §3.3 / D2), which is stable and never adds energy but is numerically dissipative: an elastic block dropped on a plane loses most of its rebound energy. Newmark β = 1/4 was tried first and rejected: it gains energy at stiff barrier impacts (max drift 970 %, 230 %, 120 %, 14 % at dt = 2e-3, 1e-3, 5e-4, 2.5e-4; no-contact free fall conserves to 3e-13), the known trapezoidal-rule instability with stiff contact.
+
+**To research in a later loop** (revise the capability, keep the incremental-potential structure if possible):
+- Laursen & Love (2002), *Improved implicit integrators for transient impact problems — geometric admissibility within the conserving framework* (velocity update).
+- Laursen & Chawla (1997), *Design of energy conserving algorithms for frictionless dynamic contact problems*.
+- Discrete-gradient / energy–momentum treatment of the barrier (Gonzalez 1996; Simo & Tarnow 1992), and whether it can be written as a minimization compatible with CCD.
+- Gate for the revised scheme: drop test total energy drift < 1 % through impact and rebound, plus the existing momentum and non-penetration checks.
+
 ## 3. Engineering Invariants & Quality Standards
 
 Every agent and contributor to Project `pSierra` must adhere to these policies:
