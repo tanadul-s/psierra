@@ -560,7 +560,8 @@ def run_probe_gate(
 
     Both models: no gravity, no skull, probe pushed along −n by depth/3, 2depth/3,
     depth, same penalty ``ObstacleContact``. Full-order results are cached
-    (about 15 min per position on this mesh). The probe is displacement driven,
+    after every position (about 15 min each on mrbraintumor1, est. 45–90 min on
+    ctbrain1), so a stopped run resumes. The probe is displacement driven,
     so u does not depend on the stress unit and F scales with E: the cache
     stores u and F / E_brain, keyed by the positions, depths, E_shell / E_brain
     and both Poisson ratios, so examples in different unit systems (0906: Pa,
@@ -582,13 +583,20 @@ def run_probe_gate(
     key = np.concatenate([gate_vertices.astype(float), depths,
                           [shell_p.youngs_modulus / E_brain, solid_p.poissons_ratio, shell_p.poissons_ratio]])
     cached = dict(np.load(cache_path)) if cache_path.exists() else {}
-    if cached and np.array_equal(cached.get("key"), key):
+    if not np.array_equal(cached.get("key"), key):
+        cached = {"key": key}  # different positions, depths or material ratios: start over
+    missing = [i for i in range(len(gate_vertices)) if f"u{i}" not in cached]
+    if not missing:
         console.print(f"  • Full-order gate results loaded from [cyan]{cache_path}[/cyan]")
     else:
-        cached = {"key": key}
+        if len(missing) < len(gate_vertices):
+            console.print(f"  • Resuming full-order gate: {len(gate_vertices) - len(missing)} of {len(gate_vertices)} "
+                          f"positions loaded from [cyan]{cache_path}[/cyan]")
         analysis = NonlinearStaticAnalysis(coupled_domain)
-        for i, v in enumerate(gate_vertices):
-            coupled_domain.reset_state()
+        zero = np.zeros(coupled_domain.n_dofs)
+        for i in missing:
+            v = gate_vertices[i]
+            coupled_domain.update_state(u=zero, v=zero, a=zero)
             t0 = time.perf_counter()
             for d in depths:
                 probe.set_pose(center(v, d))
@@ -600,9 +608,11 @@ def run_probe_gate(
             contact.update_candidates(xc)
             cached[f"u{i}"] = coupled_domain.u[:n_solid].copy()
             cached[f"f{i}"] = -contact.compute_gradient(xc)[:n_solid] / E_brain  # F / E
-            console.print(f"  • Full-order probe {i + 1}/{len(gate_vertices)} solved in {time.perf_counter() - t0:.0f} s")
-        coupled_domain.reset_state()
-        np.savez(cache_path, **cached)
+            # Saved after every position, so a stopped run resumes with the remaining ones.
+            np.savez(cache_path, **cached)
+            console.print(f"  • Full-order probe {i + 1}/{len(gate_vertices)} solved in {time.perf_counter() - t0:.0f} s "
+                          f"(saved to {cache_path})")
+        coupled_domain.update_state(u=zero, v=zero, a=zero)
 
     reduced = ReducedObstacleContact(hyper_model, contact)
     solver = HyperReducedStaticSolver(hyper_model, max_iter=40, tol=1e-6, contact=reduced)
@@ -1392,13 +1402,13 @@ def main() -> None:
             f"[bold green]{eff_hz:,.1f} Hz[/bold green] (Zero Matrix Inversions)",
         )
         summary_table.add_row(
-            "Tangent Stiffness Symmetry",
-            f"[bold green]{max(symmetry_errors):.2e}[/bold green] (Exact SPD preserved)",
+            "Tangent Stiffness Symmetry Error",
+            f"{max(symmetry_errors):.2e} (‖K_r − K_rᵀ‖_F, symmetry only)",
         )
         summary_table.add_row("Max Gravitational Sag", f"{max_sag:.2f} mm")
         summary_table.add_row("Lesion Target Drift", f"{l_mag:.2f} mm")
         summary_table.add_row(
-            "Max Contact Normal Force", f"{max(contact_force_history):.4g} µN (skull + probe)"
+            "Max Contact Normal Force", f"{max(contact_force_history):.4g} N (skull + probe)"
         )
         summary_table.add_row(
             "Exported Time-Series", ", ".join(f.name for f in writer.exported_files)
