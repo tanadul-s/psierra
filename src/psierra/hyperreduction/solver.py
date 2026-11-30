@@ -64,7 +64,7 @@ class HyperReducedStaticSolver:
             Maximum Newton-Raphson iterations per load step.
         tol : float, default=1e-6
             Relative residual convergence tolerance ||r_r|| / max(||f_r_ext||, 1).
-        contact : HyperReducedRigidContact or Sequence, optional
+        contact : ReducedObstacleContact or Sequence, optional
             Active contact operators enforcing non-penetration constraints.
         """
         self.model = model
@@ -157,10 +157,6 @@ class HyperReducedStaticSolver:
                 if verbose:
                     print(f"  ⚠️ Warning: Increment {inc} reached max iterations ({self.max_iter}).")
 
-            # Update Uzawa multipliers if augmented lagrangian contacts are present
-            for c in self.contacts:
-                c.update_multipliers(self.u_r)
-
         return self.u_r
 
     def reconstruct_displacement(self) -> np.ndarray:
@@ -212,7 +208,7 @@ class HyperReducedDynamicSolver:
             Maximum Newton-Raphson iterations per time step.
         nr_tol : float, default=1e-4
             Relative dynamic residual tolerance ||R_dyn|| / max(||f_ext||, 1).
-        contact : HyperReducedRigidContact or Sequence, optional
+        contact : ReducedObstacleContact or Sequence, optional
             Active contact operators enforcing non-penetration constraints.
         """
         if dt <= 0.0:
@@ -282,8 +278,6 @@ class HyperReducedDynamicSolver:
         self.u_r.fill(0.0)
         self.v_r.fill(0.0)
         self._f_perturbation_r.fill(0.0)
-        for c in self.contacts:
-            c.reset_state()
         self._init_equilibrium_acceleration()
         self.sim_time = 0.0
         self.wall_time = 0.0
@@ -385,10 +379,6 @@ class HyperReducedDynamicSolver:
         self.u_r[:] = u_next
         self.v_r[:] = v_next
         self.a_r[:] = a_next
-
-        # 4. Commit contact multiplier updates
-        for c in self.contacts:
-            c.update_multipliers(self.u_r)
 
         t_elapsed = time.perf_counter() - t_start
         self._total_step_time += t_elapsed
@@ -513,7 +503,7 @@ class HyperReducedDynamicRelaxationSolver:
             Maximum relaxation steps per solve.
         min_steps : int, default=5
             Minimum relaxation steps before checking convergence.
-        contact : HyperReducedRigidContact or Sequence, optional
+        contact : ReducedObstacleContact or Sequence, optional
             Active contact operators enforcing obstacle constraints.
         """
         self.model = model
@@ -565,16 +555,8 @@ class HyperReducedDynamicRelaxationSolver:
         _, K0_r = self.model.evaluate_forces_and_stiffness(np.zeros(self.r))
         K_tot = np.abs(K0_r)
         for c in self.contacts:
-            if hasattr(c, "surface_basis") and hasattr(c, "k_penalty"):
-                Phi_s = c.surface_basis.basis
-                K_c_bound = c.k_penalty * (Phi_s.T @ Phi_s)
-                K_tot += np.abs(K_c_bound)
-            elif hasattr(c, "evaluate_reduced_forces_and_stiffness"):
-                try:
-                    _, Kc_0 = c.evaluate_reduced_forces_and_stiffness(np.zeros(self.r))
-                    K_tot += np.abs(Kc_0)
-                except Exception:
-                    pass
+            # Penalty contact is inactive at u_r = 0; bound its stiffness with every vertex in contact.
+            K_tot += np.abs(c.compute_stiffness_bound())
 
         row_sums = np.sum(K_tot, axis=1)
         max_row = float(row_sums.max()) if row_sums.size > 0 and row_sums.max() > 0 else 1.0
@@ -599,8 +581,6 @@ class HyperReducedDynamicRelaxationSolver:
         self.steps_completed = 0
         self.wall_time = 0.0
         self._total_step_time = 0.0
-        for c in self.contacts:
-            c.reset_state()
 
     def step(self, f_ext_r: np.ndarray | None = None) -> np.ndarray:
         """
@@ -703,10 +683,6 @@ class HyperReducedDynamicRelaxationSolver:
             self.v_half_r[:] = self.c1 * self.v_half_r + self.c2 * a_next
             self.a_r[:] = a_next
 
-        # 5. Commit contact multipliers
-        for c in self.contacts:
-            c.update_multipliers(self.u_r)
-
         self.converged = rel_res <= self.tol
         t_elapsed = time.perf_counter() - t_start
         self._total_step_time += t_elapsed
@@ -807,7 +783,7 @@ class HyperReducedQuasiStaticSolver:
     - Microsecond Execution: Dense r x r Newton-Raphson iterations solve in < 0.05 ms (> 20,000 Hz).
     - Transactional History: Correctly calls model.set_time_step(dt), model.commit_state(),
       and model.revert_state() for history variables Q_m.
-    - Contact Mechanics: Full compatibility with HyperReducedRigidContact and reduced contact operators.
+    - Contact Mechanics: Reduced penalty obstacle contact (ReducedObstacleContact).
     - Flexible Loading: Supports constant loads, time-dependent callable schedules f_r_ext(t),
       and load scaling ramps.
     - Telemetry Tracking: Collects step-by-step solver stats (wall time, average step ms, NR iterations).
@@ -855,9 +831,6 @@ class HyperReducedQuasiStaticSolver:
         self.last_res_norm = 0.0
         self.last_rel_res = 1.0
         self.model.reset_state()
-        for c in self.contacts:
-            if hasattr(c, "reset_state"):
-                c.reset_state()
 
     def step(
         self,
@@ -949,13 +922,6 @@ class HyperReducedQuasiStaticSolver:
 
         # Commit history state
         self.model.commit_state()
-
-        # Update contact multipliers
-        for c in self.contacts:
-            if hasattr(c, "update_multipliers"):
-                c.update_multipliers(self.u_r)
-            if hasattr(c, "commit_state"):
-                c.commit_state()
 
         t_elapsed = time.perf_counter() - t_start
         self._total_step_time += t_elapsed

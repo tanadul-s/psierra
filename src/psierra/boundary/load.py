@@ -504,3 +504,87 @@ class BuoyancyLoad(NeumannBoundaryCondition):
         buoyant_mag = float(np.dot(res_3d, self.u_up))
         return res_3d, buoyant_mag
 
+
+
+class HertzPatchLoad(NeumannBoundaryCondition):
+    """
+    Hertz-shaped pressure patch on a body surface: the traction of a rigid
+    spherical probe pressed along a direction d, used to generate physical
+    contact training snapshots for reduced models (contact v2 contract §3.5).
+
+        p(r) = p₀ √(1 − r²/a²)  for r < a,   p₀ = 3F / (2π a²)       (Johnson 1985, §4.2)
+        t(x) = −p(r) n(x)                                             (pushes into the body)
+
+    r is the distance of a surface point from the probe axis through the patch
+    centre c along d, n the outward face normal. Only faces facing the probe
+    (n · d < 0) within the axial band |(x − c) · d| ≤ a are loaded, so surfaces
+    behind the patch are not. Nodal forces use the consistent linear-triangle
+    rule F_i = −n A (2 p_i + p_j + p_k) / 12. The force vector is then scaled
+    so that its resultant along d equals F exactly (the discrete patch area
+    differs slightly from π a²).
+
+    Args:
+        surface: ``psierra.contact.ContactSurface`` of the loaded body (reference
+            positions, outward faces, vertex DOFs).
+        center: patch centre c on the surface [L].
+        direction: probe push direction d (into the body); normalized.
+        radius: contact radius a [L].
+        total_force: resultant F along d [F], > 0.
+
+    Raises:
+        ValueError: on non-positive radius or force, zero direction, or if no
+            surface face lies in the patch.
+    """
+
+    def __init__(
+        self,
+        surface: Any,
+        center: Sequence[float] | np.ndarray,
+        direction: Sequence[float] | np.ndarray,
+        radius: float,
+        total_force: float,
+    ) -> None:
+        d = np.asarray(direction, dtype=np.float64)
+        if d.shape != (3,) or not np.linalg.norm(d) > 0.0:
+            raise ValueError("direction must be a nonzero 3-vector")
+        if not radius > 0.0 or not total_force > 0.0:
+            raise ValueError("radius and total_force must be positive")
+        self.surface = surface
+        self.center = np.asarray(center, dtype=np.float64)
+        self.direction = d / np.linalg.norm(d)
+        self.radius = float(radius)
+        self.total_force = float(total_force)
+
+    def compute_nodal_pressures(self) -> np.ndarray:
+        """Pressure p at every surface vertex (n_v,) [F/L²] (zero outside the patch)."""
+        X = np.asarray(self.surface.reference_positions, dtype=np.float64)
+        rel = X - self.center
+        axial = rel @ self.direction
+        radial = np.linalg.norm(rel - axial[:, None] * self.direction, axis=1)
+        p0 = 3.0 * self.total_force / (2.0 * np.pi * self.radius**2)
+        inside = (radial < self.radius) & (np.abs(axial) <= self.radius)
+        p = np.zeros(len(X))
+        p[inside] = p0 * np.sqrt(1.0 - (radial[inside] / self.radius) ** 2)
+        return p
+
+    def compute_force_vector(self, total_dofs: int) -> np.ndarray:
+        """Global nodal force vector (total_dofs,) [F] with resultant F along d."""
+        X = np.asarray(self.surface.reference_positions, dtype=np.float64)
+        faces = np.asarray(self.surface.faces, dtype=np.int64)
+        p = self.compute_nodal_pressures()
+        area_normal = 0.5 * np.cross(X[faces[:, 1]] - X[faces[:, 0]], X[faces[:, 2]] - X[faces[:, 0]])  # A n
+        facing = (area_normal @ self.direction) < 0.0
+        loaded = facing & np.any(p[faces] > 0.0, axis=1)
+        if not np.any(loaded):
+            raise ValueError("No surface face facing the probe lies inside the patch")
+        fl, an = faces[loaded], area_normal[loaded]
+        f_v = np.zeros((len(X), 3))
+        pf = p[fl]
+        for k in range(3):
+            weight = (pf.sum(axis=1) + pf[:, k]) / 12.0  # (2 p_k + p_j + p_l) / 12
+            np.add.at(f_v, fl[:, k], -weight[:, None] * an)
+        resultant = float(f_v.sum(axis=0) @ self.direction)
+        f_v *= self.total_force / resultant
+        f = np.zeros(int(total_dofs))
+        np.add.at(f, np.asarray(self.surface.vertex_dofs, dtype=np.int64).ravel(), f_v.ravel())
+        return f

@@ -1,531 +1,306 @@
 """
-Example 0905: Contact-Aware ECSW & Enriched POD Basis Contact Beam.
-===================================================================
-Demonstrates Method 2 Hyper-Reduced Contact Mechanics on a finite-strain hyperelastic continuum:
-1. Contact-Enriched Modal Subspace (EnrichedPODBasis):
-   Phi = [Phi_bulk, Phi_contact] in R^(n_dofs x (r_bulk + r_contact))
-   incorporating global low-frequency vibration modes and localized contact compliance modes,
-   strictly orthogonalized (Phi^T @ Phi = I_r to machine precision).
-2. Joint Cubature Training Matrix (ContactAwareECSWTrainingMatrix):
-   A_joint = [ A_vol ; alpha_c * A_contact ] in R^{(M_vol + M_contact) x N_e}
-   guaranteeing exact virtual work conservation across both the volume continuum and contact boundary:
-   sum_{e=1}^{N_e} A_contact[:, e] == Phi^T @ f_c.
-3. Contact Boundary Clustering (ContactAwareECSWOptimizer):
-   Greedy active-set NNLS with contact priority scoring (beta_c >= 1.0) and minimum contact elements,
-   clustering cubature sample elements directly beneath the contact interface with weights w_e > 0.
-4. ContactAwareHyperReducedModel & Real-Time Dynamic Solver:
-   Executes online dynamic contact simulation at > 1,000 Hz (< 1 ms per step) while strictly
-   preserving exact tangent stiffness symmetry: K_r = K_r^T.
-5. High-Fidelity XDMF/H5 Visualization:
-   Exports surface deformation, contact reactions, and hyper-reduced state to results/09_mor/0905_beam_hyperreduced_contact.
+Example 0905: Hyper-Reduced Probe Contact on a Soft Cantilever (contact v2).
+
+A rigid spherical probe indents the top of a soft NeoHookean cantilever
+(E = 21 kPa). The reduced model is trained only on physical contact states,
+full-order penalty contact solves at a grid of probe positions, and is then
+checked against full-order solves at probe positions it has not seen.
+
+Pipeline:
+1. Offline training (full order): for every training probe position the probe
+   is pushed in by δ in a few increments with ``NonlinearStaticAnalysis`` and
+   the penalty ``ObstacleContact`` (contract §1.4). Every converged increment
+   gives a displacement snapshot u_k and its contact force f_c,k = −∇E.
+   No single-node point loads are used (contract §3.5).
+2. Basis: ``EnrichedPODBasis`` from the displacement snapshots plus contact
+   compliance modes K₀⁻¹ f_c of the physical contact forces.
+3. Cubature: contact-aware ECSW (``ContactAwareECSWTrainingMatrix``,
+   ``ContactAwareECSWOptimizer``) on the same snapshots and forces.
+4. Online: ``HyperReducedStaticSolver`` with ``ReducedObstacleContact``:
+   x_s = X_s + Φ_s u_r, f_r,c = −Φ_sᵀ∇E(x_s), K_r,c = Φ_sᵀ∇²E Φ_s, with the
+   same penalty potential as the full-order model.
+
+Gate (contract Phase 5), printed at the end:
+- Basis: no mode has a surface amplitude peak / 99th percentile > 5 caused
+  by a single node (peak > 2× its largest surface neighbour). A mode
+  localized to a contact patch of several nodes is physical and passes.
+- At 3 untrained probe positions: peak displacement and total contact force
+  within 10 % of the full-order solution.
+
+Contact parameters: library defaults (penalty k_n = κ̂ E / h̄, κ̂ = 1).
+
+Where to read further:
+- S. Volkwein, *Proper Orthogonal Decomposition: Theory and Reduced-Order Modelling*, Ch. 1–2.
+- C. Farhat, T. Chapman, P. Avery, IJNME 102 (2015) (ECSW for nonlinear structural dynamics).
+- P. Wriggers, *Computational Contact Mechanics*, 2nd ed., §6.2 (penalty method).
 """
 
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
-import scipy.sparse as spsp
-import scipy.sparse.linalg as spspla
+import pyvista as pv
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
-from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
+from psierra.analysis import NonlinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager
+from psierra.contact import ContactSurface, ObstacleContact, SphereObstacle
 from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.damping import RayleighDamping
-from psierra.reduction import SnapshotManager
-from psierra.reduction.basis import EnrichedPODBasis
-from psierra.exchange import SimulationWriter
+from psierra.element import Tet4TotalLagrangian
+from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.contact_ecsw import (
-    ContactAwareReducedIntegrationDomain,
-    ContactAwareECSWTrainingMatrix,
     ContactAwareECSWOptimizer,
+    ContactAwareECSWTrainingMatrix,
     ContactAwareHyperReducedModel,
 )
-from psierra.hyperreduction.contact import HyperReducedRigidContact
-from psierra.hyperreduction.solver import HyperReducedDynamicSolver
-from psierra.collision.shapes import RigidPlane
+from psierra.hyperreduction.solver import HyperReducedStaticSolver
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction.basis import EnrichedPODBasis
 
-install(show_locals=False)
-console = Console()
-
-
-def _resolve_mesh_path(rel_path: str) -> Path:
-    p = Path(rel_path)
-    if p.exists():
-        return p
-    alt = Path("psierra") / rel_path
-    if alt.exists():
-        return alt
-    return p
+# Beam: x ∈ [−W/2, W/2], y ∈ [−W/2, W/2], z ∈ [0, L]; clamped at z = 0; probe on the top face y = W/2.
+W, L = 40.0, 200.0
+TEST_POSITIONS = [(5.0, 85.0), (-7.0, 145.0), (3.0, 175.0)]  # (x, z) of untrained probe positions [mm]
 
 
-def parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0905: Contact-Aware ECSW & Enriched POD Basis Contact Beam"
-    )
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Example 0905: hyper-reduced probe contact on a cantilever (contact v2)")
+    parser.add_argument("--cells", type=int, nargs=3, default=(6, 6, 30), help="Hex cells (x y z) before tetrahedralization")
+    parser.add_argument("--probe-radius", type=float, default=15.0, help="Probe sphere radius [mm] (default: 15)")
+    parser.add_argument("--indentation", type=float, default=6.0, help="Probe travel into the top face [mm] (default: 6)")
+    parser.add_argument("--increments", type=int, default=3, help="Probe increments per position (default: 3)")
+    parser.add_argument("--train-z", type=float, nargs="+", default=[float(z) for z in range(30, 191, 10)],
+                        help="Training probe z positions [mm] (default: every 10 mm, below the ~13 mm contact patch radius)")
+    parser.add_argument("--train-x", type=float, nargs="+", default=[-10.0, 0.0, 10.0], help="Training probe x positions [mm]")
+    parser.add_argument("--max-bulk-modes", type=int, default=20, help="Max POD modes from snapshots (default: 20)")
     parser.add_argument(
-        "--mesh",
-        type=str,
-        default="data/beam1/mesh/beam1.vtk",
-        help="Path to volumetric mesh (default: data/beam1/mesh/beam1.vtk)",
+        "--max-contact-modes", type=int, default=6,
+        help="Max contact compliance modes K₀⁻¹f_c (default: 6; with 10 the last ones are single-node spikes, "
+             "see the mode check)",
     )
-    parser.add_argument(
-        "--dt",
-        type=float,
-        default=0.002,
-        help="Dynamic time step in seconds (default: 0.002 s = 500 Hz)",
-    )
-    parser.add_argument(
-        "--steps",
-        type=int,
-        default=100,
-        help="Number of online simulation steps (default: 100 steps)",
-    )
-    parser.add_argument(
-        "--gravity-scale",
-        type=float,
-        default=0.10,
-        help="Gravity scale factor for baseline deflection (default: 0.10 for stable visible contact)",
-    )
-    parser.add_argument(
-        "--kp",
-        type=float,
-        default=2000.0,
-        help="Normal penalty stiffness in g/s² (default: 2000.0)",
-    )
-    parser.add_argument(
-        "--contact-priority",
-        type=float,
-        default=2.0,
-        help="Scoring boost multiplier beta_c for contact zone elements (default: 2.0)",
-    )
-    parser.add_argument(
-        "--min-contact-elements",
-        type=int,
-        default=3,
-        help="Minimum number of contact boundary elements in RID (default: 3)",
-    )
-    parser.add_argument(
-        "--ecsw-tol",
-        type=float,
-        default=0.03,
-        help="Relative virtual work residual tolerance for cubature NNLS (default: 0.03 = 97%% accuracy)",
-    )
-    parser.add_argument(
-        "--floor-y",
-        type=float,
-        default=-25.5,
-        help="Y-coordinate of the rigid floor obstacle in mm (default: -25.5 mm, initial gap 0.5 mm)",
-    )
-    parser.add_argument(
-        "--format",
-        type=str,
-        default="xdmf",
-        choices=["xdmf", "pvd"],
-        help="Export format for ParaView visualization (default: xdmf)",
-    )
-    parser.add_argument(
-        "--save-interval",
-        type=int,
-        default=1,
-        help="Output streaming stride in steps (default: 1)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="results/09_mor/0905_beam_hyperreduced_contact",
-        help="Output directory (default: results/09_mor/0905_beam_hyperreduced_contact)",
-    )
+    parser.add_argument("--ecsw-tol", type=float, default=0.01, help="ECSW relative tolerance (default: 0.01)")
+    parser.add_argument("--output-dir", default="results/09_mor/0905_beam_hyperreduced_contact", help="Output directory")
     return parser.parse_args()
 
 
+def beam_mesh(cells: tuple[int, int, int]) -> VolumetricMesh:
+    spacing = (W / cells[0], W / cells[1], L / cells[2])
+    grid = pv.ImageData(dimensions=tuple(c + 1 for c in cells), spacing=spacing, origin=(-W / 2, -W / 2, 0.0))
+    ugrid = pv.UnstructuredGrid(grid.triangulate())
+    ugrid.points = np.asarray(ugrid.points, dtype=np.float64)
+    return VolumetricMesh(ugrid)
+
+
+def probe_center(x: float, z: float, depth: float, radius: float) -> np.ndarray:
+    """Sphere centre for probe tip at depth `depth` below the undeformed top face."""
+    return np.array([x, W / 2 + radius - depth, z])
+
+
 def main() -> None:
-    args = parse_arguments()
-
+    args = parse_args()
+    console = Console()
     console.print(
         Panel.fit(
-            "[bold cyan]Example 0905: Contact-Aware ECSW & Enriched POD Basis[/bold cyan]\n"
-            "[dim]Joint Bulk-Contact Virtual Work • Contact Boundary Clustering • Real-Time Dynamic Solves[/dim]\n\n"
-            f"Volumetric Mesh          : [white]{args.mesh}[/white]\n"
-            f"Rigid Floor Plane (Y)    : [yellow]Y = {args.floor_y:.1f} mm[/yellow]\n"
-            f"Contact Penalty kp       : [green]{args.kp:.1f} N/mm[/green]\n"
-            f"Contact Priority Boost   : [magenta]{args.contact_priority:.2f}x[/magenta]\n"
-            f"Min Contact Elements     : [cyan]{args.min_contact_elements}[/cyan]\n"
-            f"Cubature NNLS Tol        : [green]{args.ecsw_tol * 100:.1f}%[/green]\n"
-            f"Time Increment dt        : [magenta]{args.dt * 1000:.2f} ms ({1.0/args.dt:.0f} Hz)[/magenta]\n"
-            f"Online Steps             : [cyan]{args.steps}[/cyan] ({args.steps * args.dt:.3f} s total)\n"
-            f"Export Output            : [white]{args.output_dir}[/white] ([bold]{args.format.upper()}[/bold])",
+            "[bold cyan]Example 0905: Hyper-Reduced Probe Contact on a Soft Cantilever[/bold cyan]\n"
+            f"[dim]probe R = {args.probe_radius} mm, δ = {args.indentation} mm | "
+            f"{len(args.train_x) * len(args.train_z)} training positions | penalty contact, default parameters[/dim]",
+            title="[bold blue]project-sierra — Contact v2, Phase 5[/bold blue]",
             border_style="cyan",
         )
     )
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    out_path = Path(args.output_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
+    # 1. Mesh
+    console.print("\n[bold yellow][1/6] Loading Mesh Geometry[/bold yellow]")
+    mesh = beam_mesh(tuple(args.cells))
+    console.print(f"  • Beam {W:g} × {W:g} × {L:g} mm: {mesh.n_nodes} nodes, {mesh.n_elements} Tet4, {3 * mesh.n_nodes} DOFs")
 
-    # 1. Load Continuum Mesh and Setup Physical Domain
-    console.print(
-        "\n[bold yellow][1/6] Loading Mesh & Setting Up Continuum Domain...[/bold yellow]"
-    )
-    mesh_file = _resolve_mesh_path(args.mesh)
-    if not mesh_file.exists():
-        raise FileNotFoundError(f"Mesh file not found: {mesh_file}")
-
-    mesh = VolumetricMesh(mesh_file)
+    # 2. Material & element
+    console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(
-        youngs_modulus=21000.0,  # 21 kPa = 21,000 Pa (g/(mm·s²))
-        poissons_ratio=0.35,
-        mass_density=1100e-6,  # 1100e-6 g/mm³ = 1100 kg/m³
-    )
-    mat = NeoHookean(params)
-    elem = Tet4TotalLagrangian(mat)
-    domain = SolidDomain(mesh=mesh, material=mat, element=elem)
+    params.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1100e-6)
+    material = NeoHookean(params)
+    element = Tet4TotalLagrangian(material)
+    console.print("  • NeoHookean E = 21 kPa, ν = 0.35; Tet4TotalLagrangian")
 
-    # Clamped boundary condition at root: Z = min(Z)
-    root_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min", tolerance=1e-3)
+    # 3. Domain and full-order penalty probe contact
+    console.print("\n[bold yellow][3/6] Setting Up Physical Domain & Contact[/bold yellow]")
+    domain = SolidDomain(mesh, material, element)
+    probe = SphereObstacle([0.0, 0.0, 0.0], args.probe_radius)
+    contact = ObstacleContact(
+        ContactSurface.from_domain(domain), [probe], youngs_modulus=21000.0, n_dofs=domain.n_dofs, potential="penalty"
+    )
+    console.print(f"  • Penalty probe contact: k_n = {contact.stiffness:.4g} (κ̂ E / h̄, h̄ = {contact.mean_edge_length:.3g} mm)")
+
+    # 4. Boundary conditions
+    console.print("\n[bold yellow][4/6] Applying Boundary Conditions & External Loads[/bold yellow]")
+    root = np.flatnonzero(mesh.nodes[:, 2] <= 1e-9)
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(root, components=(0, 1, 2), value=0.0))
+    console.print(f"  • Root (z = 0) clamped: {len(root)} nodes; load = probe displacement only")
+    depths = [args.indentation * (k + 1) / args.increments for k in range(args.increments)]
+    analysis = NonlinearStaticAnalysis(domain)
 
-    # Candidate contact zone: bottom surface near the free tip (Z > 150 mm, Y < -10 mm)
-    tip_bottom_mask = (mesh.nodes[:, 2] > 150.0) & (mesh.nodes[:, 1] < -10.0)
-    contact_nodes = np.flatnonzero(tip_bottom_mask)
+    def full_order(x: float, z: float) -> tuple[list[np.ndarray], list[np.ndarray], bool]:
+        """Full-order probe indentation; returns per-increment displacements and contact forces."""
+        domain.reset_state()
+        us, fs = [], []
+        for d in depths:
+            probe.set_pose(probe_center(x, z, d, args.probe_radius))
+            res = analysis.solve(dirichlet, contact=[contact], n_steps=1, nr_iterations=40, verbose=False, save_history=False)
+            if not res.converged:
+                return us, fs, False
+            xc = domain.current_nodes
+            contact.update_candidates(xc)
+            us.append(domain.u.copy())
+            fs.append(-contact.compute_gradient(xc))
+        return us, fs, True
 
-    console.print(
-        f"  Mesh: {mesh.n_nodes:,} nodes, {mesh.n_elements:,} elements, {domain.n_dofs:,} DOFs\n"
-        f"  Clamped Root: {len(root_nodes):,} nodes at Z = min(Z)\n"
-        f"  Candidate Contact Interface: {len(contact_nodes):,} nodes at tip bottom (Z > 150 mm)"
-    )
+    # 5. Offline training, reduced model, online solves
+    console.print("\n[bold yellow][5/6] Offline Training → Reduced Model → Online Solves[/bold yellow]")
+    # Training snapshots are cached (keyed by everything that changes them); delete the file to retrain.
+    key = np.array([*args.cells, args.probe_radius, args.indentation, args.increments, *args.train_z, -1.0, *args.train_x])
+    cache = out_dir / "training_snapshots.npz"
+    if cache.exists() and np.array_equal(np.load(cache)["key"], key):
+        data = np.load(cache)
+        S, F = data["S"], data["F"]
+        console.print(f"  • Training: {S.shape[1]} physical contact snapshots loaded from [cyan]{cache}[/cyan]")
+    else:
+        t0 = time.perf_counter()
+        S, F = [], []
+        for z in args.train_z:
+            for x in args.train_x:
+                us, fs, ok = full_order(x, z)
+                if not ok:
+                    raise RuntimeError(f"Full-order training solve did not converge at probe (x, z) = ({x}, {z})")
+                S += us
+                F += fs
+        S, F = np.column_stack(S), np.column_stack(F)
+        np.savez(cache, key=key, S=S, F=F)
+        console.print(f"  • Training: {S.shape[1]} physical contact snapshots from full-order solves in "
+                      f"{time.perf_counter() - t0:.1f} s (cached to {cache})")
 
-    # 2. Offline Snapshot Generation (Bulk Motion & Contact Events)
-    console.print(
-        "\n[bold yellow][2/6] Harvesting Offline Displacement & Contact Force Snapshots...[/bold yellow]"
-    )
-    t_snap_start = time.perf_counter()
-
-    # Base gravity load
-    gravity = GravityLoad(acceleration=(0.0, -9810.0, 0.0))
-    M_full = domain.assemble_mass_matrix()
-    f_grav = gravity.compute_force_vector(M_full)
-
-    # Linear stiffness for Krylov compliance modes
-    K_0 = domain.assemble_tangent_stiffness_matrix()
-
-    # Generate bulk snapshots under gravity and lateral impulse perturbation
-    rng = np.random.default_rng(42)
-    m_bulk = 8
-    S_bulk_list = []
-    for k in range(m_bulk):
-        scale = 0.02 + float(args.gravity_scale) * (k / max(m_bulk - 1, 1))
-        f_perturbed = f_grav * scale
-        u_k = np.zeros(domain.n_dofs, dtype=np.float64)
-        free_dofs = dirichlet.free_dofs
-        K_ff = K_0[free_dofs, :][:, free_dofs].tocsc()
-        u_k[free_dofs] = spspla.spsolve(K_ff, f_perturbed[free_dofs])
-        S_bulk_list.append(u_k)
-    S_bulk = np.column_stack(S_bulk_list)
-
-    # Generate contact-active snapshots with concentrated interface reaction forces
-    m_contact = 4
-    contact_dofs = (3 * contact_nodes[:, None] + np.array([0, 1, 2])).ravel()
-    S_contact_list = []
-    F_contact_list = []
-
-    for j in range(m_contact):
-        fc_j = np.zeros(domain.n_dofs, dtype=np.float64)
-        fc_val = 10000.0 * (j + 1)
-        fc_j[contact_dofs[1::3]] = fc_val  # Upward normal reaction (+Y)
-        fc_j[contact_dofs[0::3]] = -fc_val * 0.1  # Tangential friction (-X)
-        F_contact_list.append(fc_j)
-
-        # Combined deformation under scaled gravity and contact reaction
-        f_net = f_grav * (float(args.gravity_scale) * 0.8) + fc_j
-        u_c = np.zeros(domain.n_dofs, dtype=np.float64)
-        u_c[free_dofs] = spspla.spsolve(K_ff, f_net[free_dofs])
-        S_contact_list.append(u_c)
-
-    S_contact = np.column_stack(S_contact_list)
-    F_contact = np.column_stack(F_contact_list)
-    t_snap_elapsed = time.perf_counter() - t_snap_start
-
-    console.print(
-        f"  Collected {m_bulk} Bulk Snapshots and {m_contact} Contact Snapshots in {t_snap_elapsed:.3f} s"
-    )
-
-    # 3. Construct Contact-Enriched Modal Basis (EnrichedPODBasis)
-    console.print(
-        "\n[bold yellow][3/6] Constructing Orthonormal Contact-Enriched Basis...[/bold yellow]"
-    )
+    domain.reset_state()
+    K0 = domain.assemble_tangent_stiffness_matrix()
+    free = dirichlet.free_dofs
     basis = EnrichedPODBasis.from_snapshots_and_contact(
-        bulk_snapshots=S_bulk,
-        contact_snapshots=S_contact,
-        contact_forces=F_contact,
-        K_0=K_0,
-        energy_threshold_bulk=0.999,
-        max_bulk_modes=5,
-        energy_threshold_contact=0.99,
-        max_contact_modes=3,
+        bulk_snapshots=S, contact_forces=F, K_0=_with_clamp(K0, free),
+        energy_threshold_bulk=0.99999, max_bulk_modes=args.max_bulk_modes,
+        energy_threshold_contact=0.999, max_contact_modes=args.max_contact_modes,
     )
+    console.print(f"  • Basis: {basis.n_modes} modes ({basis.n_bulk_modes} POD + {basis.n_contact_modes} contact compliance), "
+                  f"orthonormality error {basis.orthonormality_error():.1e}")
 
-    ortho_err = basis.orthonormality_error()
-    console.print(
-        f"  Enriched Modal Subspace Dimension: [bold cyan]r = {basis.n_modes}[/bold cyan] "
-        f"([green]{basis.n_bulk_modes} Bulk[/green] + [yellow]{basis.n_contact_modes} Contact Enrichment[/yellow])\n"
-        f"  Subspace Orthonormality Error: [bold green]||Phi^T Phi - I_r||_F = {ortho_err:.2e}[/bold green]"
+    probe_zone = np.flatnonzero((mesh.nodes[:, 1] >= W / 2 - 1e-9) & (mesh.nodes[:, 2] >= min(args.train_z) - args.probe_radius))
+    A, b, info = ContactAwareECSWTrainingMatrix.build_joint(
+        domain=domain, basis=basis, snapshots=S, contact_forces=F, contact_nodes=probe_zone, include_stiffness=True
     )
-
-    # 4. Joint Cubature Training Matrix & Contact-Aware ECSW
-    console.print(
-        "\n[bold yellow][4/6] Assembling Joint Cubature Matrix & Clustering Contact Zone...[/bold yellow]"
+    rid = ContactAwareECSWOptimizer(tolerance=args.ecsw_tol, verbose=False).optimize(
+        A=A, b=b, contact_elements=info["contact_elements"]
     )
-    all_snapshots = np.column_stack([S_bulk, S_contact])
-
-    A_joint, b_joint, info = ContactAwareECSWTrainingMatrix.build_joint(
-        domain=domain,
-        basis=basis,
-        snapshots=all_snapshots,
-        contact_forces=F_contact,
-        contact_nodes=contact_nodes,
-        include_stiffness=True,
-    )
-
-    # Verify exact conservation of contact force virtual work
-    b_check = A_joint.sum(axis=1)
-    conservation_err = float(np.linalg.norm(b_joint - b_check))
-
-    console.print(
-        f"  Joint Training Matrix Dimensions: {A_joint.shape[0]} rows x {A_joint.shape[1]} elements\n"
-        f"  • Volumetric Force Rows : {info['n_vol_rows']}\n"
-        f"  • Contact Force Rows    : {info['n_contact_rows']}\n"
-        f"  • Contact Elements in Mesh: {info['n_contact_elements']}\n"
-        f"  • Contact Scaling alpha_c: {info['alpha_c']:.4e}\n"
-        f"  • Exact Conservation Error: [bold green]{conservation_err:.2e}[/bold green] (sum A == b)"
-    )
-
-    # Execute Contact-Aware ECSW NNLS with Contact Zone Clustering
-    optimizer = ContactAwareECSWOptimizer(
-        tolerance=args.ecsw_tol,
-        contact_priority_weight=args.contact_priority,
-        min_contact_elements=args.min_contact_elements,
-        verbose=True,
-    )
-
-    rid = optimizer.optimize(
-        A=A_joint,
-        b=b_joint,
-        contact_elements=info["contact_elements"],
-    )
-
-    console.print(
-        f"  ECSW Reduced Integration Domain (RID):\n"
-        f"  • Retained Elements    : [bold cyan]{rid.n_selected}[/bold cyan] / {mesh.n_elements} "
-        f"([bold green]{rid.element_reduction_pct:.1f}% reduction[/bold green])\n"
-        f"  • Contact-Zone Elements: [bold yellow]{rid.n_contact_selected}[/bold yellow] / {info['n_contact_elements']} "
-        f"(Cluster ratio: [bold]{rid.contact_cluster_ratio * 100:.1f}%[/bold])\n"
-        f"  • Interior Elements    : {rid.n_bulk_selected}\n"
-        f"  • Theoretical Speedup  : [bold green]{rid.speedup_factor:.1f}x[/bold green] elemental evaluation speedup"
-    )
-
-    # 5. Build ContactAwareHyperReducedModel & Rigid Floor Obstacle
-    console.print(
-        "\n[bold yellow][5/6] Instantiating Contact-Aware Hyper-Reduced Model...[/bold yellow]"
-    )
-    damping = RayleighDamping(alpha=1.0, beta=0.002)
-
+    domain.reset_state()
     model = ContactAwareHyperReducedModel(
-        domain=domain,
-        basis=basis,
-        rid=rid,
-        dirichlet=dirichlet,
-        damping=damping,
-        f_ext_base=f_grav * float(args.gravity_scale),
-        surface_nodes=mesh.surface.node_indices,
+        domain=domain, basis=basis, rid=rid, dirichlet=dirichlet, surface_nodes=mesh.surface.node_indices
     )
+    reduced_contact = ReducedObstacleContact(model, contact)
+    model.contact = reduced_contact
+    console.print(f"  • ECSW: {len(rid.element_indices)} of {mesh.n_elements} elements "
+                  f"({len(rid.element_indices) / mesh.n_elements:.1%})")
 
-    floor_obstacle = RigidPlane(
-        origin=(0.0, args.floor_y, 0.0),
-        normal=(0.0, 1.0, 0.0),  # Upward normal (+Y)
-    )
+    solver = HyperReducedStaticSolver(model, max_iter=40, tol=1e-6, contact=reduced_contact)
 
-    contact = HyperReducedRigidContact(
-        model=model,
-        obstacle=floor_obstacle,
-        k_penalty=args.kp,
-        formulation="augmented_lagrangian",
-        candidate_node_indices=contact_nodes,
-    )
-    model.contact = contact
+    def reduced(x: float, z: float) -> tuple[np.ndarray, np.ndarray, float]:
+        solver.u_r[:] = 0.0
+        t = time.perf_counter()
+        for d in depths:
+            probe.set_pose(probe_center(x, z, d, args.probe_radius))
+            solver.solve(f_ext_r=np.zeros(model.r), n_increments=1)
+        dt = time.perf_counter() - t
+        u = model.reconstruct_displacement(solver.u_r)
+        f_s = reduced_contact.compute_surface_forces(solver.u_r)
+        return u, f_s, dt
 
-    # 6. Execute Real-Time Online Dynamic Simulation & Stream XDMF/H5 Export
-    console.print(
-        "\n[bold yellow][6/6] Launching Real-Time Dynamic Simulation (Generalized-alpha)...[/bold yellow]"
-    )
-    solver = HyperReducedDynamicSolver(
-        model=model,
-        contact=contact,
-        dt=args.dt,
-        spectral_radius=0.8,
-        nr_max_iter=15,
-        nr_tol=1e-4,
-    )
+    rows = []
+    for x, z in TEST_POSITIONS:
+        us, fs, ok = full_order(x, z)
+        u_full = us[-1] if ok else None
+        F_full = float(fs[-1][1::3].sum()) if ok else np.nan
+        u_red, f_s, t_red = reduced(x, z)
+        F_red = float(f_s[:, 1].sum())
+        peak_full = float(np.linalg.norm(u_full.reshape(-1, 3), axis=1).max()) if ok else np.nan
+        peak_red = float(np.linalg.norm(u_red.reshape(-1, 3), axis=1).max())
+        rows.append(dict(x=x, z=z, ok=ok, peak_full=peak_full, peak_red=peak_red, F_full=F_full, F_red=F_red, t_red=t_red))
 
-    out_file = out_path / ("result.xdmf" if args.format == "xdmf" else "result.pvd")
-    writer = SimulationWriter(
-        output_path=out_file,
-        mesh=mesh,
-        format=args.format,
-    )
+    # 6. Verification
+    console.print("\n[bold yellow][6/6] Verifying Results & State Export[/bold yellow]")
+    surf = mesh.surface.node_indices
+    Phi = basis.basis_matrix
+    # Mode check (contract Phase 5): a mode fails if its surface amplitude peak exceeds 5× the 99th
+    # percentile AND the peak is a single-node spike (more than 2× the largest amplitude of the peak
+    # node's surface neighbours). Modes localized to a contact patch of several nodes are physical.
+    faces = mesh.surface.elements
+    local_of = {int(n): i for i, n in enumerate(surf)}
+    neighbours: list[set[int]] = [set() for _ in surf]
+    for f in faces:
+        for a in f:
+            neighbours[a].update(int(b) for b in f if b != a)
+    worst = (0.0, 0.0, -1)
+    spikes = []
+    for i in range(basis.n_modes):
+        amp = np.linalg.norm(Phi[(3 * surf[:, None] + np.arange(3)).ravel(), i].reshape(-1, 3), axis=1)
+        k = int(np.argmax(amp))
+        ratio = float(amp[k] / max(np.percentile(amp, 99), 1e-300))
+        spike = float(amp[k] / max(amp[list(neighbours[k])].max(), 1e-300))
+        if ratio > worst[0]:
+            worst = (ratio, spike, i)
+        if ratio > 5.0 and spike > 2.0:
+            spikes.append(i)
+    del local_of
+    console.print(f"  • Mode check: largest peak / p99 = {worst[0]:.2f} (mode {worst[2]}, peak / max neighbour "
+                  f"{worst[1]:.2f}); single-node spikes: {spikes or 'none'} → "
+                  + ("[green]pass[/green]" if not spikes else "[red]FAIL[/red]"))
 
-    # Initial frame at t = 0.0 s
-    writer.add_timestep(
-        time=0.0,
-        displacement=np.zeros((mesh.n_nodes, 3), dtype=np.float64),
-        point_data={"ContactForce": np.zeros((mesh.n_nodes, 3), dtype=np.float64)},
-        step_index=0,
-    )
+    table = Table(title="Untrained probe positions: reduced vs full order", border_style="cyan")
+    for col in ("Probe (x, z) [mm]", "Peak |u| full [mm]", "Peak |u| reduced", "Error", "Contact F_y full [µN]",
+                "F_y reduced", "Error", "Reduced solve [ms]"):
+        table.add_column(col.replace("[", "\\["), justify="right")
+    gate = True
+    for r in rows:
+        e_u = r["peak_red"] / r["peak_full"] - 1.0
+        e_f = r["F_red"] / r["F_full"] - 1.0
+        gate &= bool(r["ok"]) and abs(e_u) <= 0.10 and abs(e_f) <= 0.10
+        table.add_row(f"({r['x']:g}, {r['z']:g})", f"{r['peak_full']:.4g}", f"{r['peak_red']:.4g}", f"{100 * e_u:+.2f} %",
+                      f"{r['F_full']:.4g}", f"{r['F_red']:.4g}", f"{100 * e_f:+.2f} %", f"{1e3 * r['t_red']:.1f}")
+    console.print(table)
+    console.print("  • Gate (|error| ≤ 10 % in peak displacement and force at all 3 positions): "
+                  + ("[bold green]pass[/bold green]" if gate else "[bold red]FAIL[/bold red]"))
 
-    step_times = []
-    contact_force_history = []
-    max_penetration_history = []
-    symmetry_errors = []
+    grid = mesh.ugrid.copy()
+    u_last = model.reconstruct_displacement(solver.u_r).reshape(-1, 3)
+    grid.point_data["Displacement"] = u_last
+    grid.save(str(out_dir / "reduced_last_probe.vtu"))
+    x_last, z_last = TEST_POSITIONS[-1]
+    pv.Sphere(radius=args.probe_radius, center=probe_center(x_last, z_last, args.indentation, args.probe_radius),
+              theta_resolution=48, phi_resolution=48).save(str(out_dir / "probe.vtp"))
+    console.print(f"  • Exported: [cyan]{out_dir / 'reduced_last_probe.vtu'}[/cyan] and probe.vtp")
 
-    surf_nodes = mesh.surface.node_indices
 
-    for step_idx in range(1, args.steps + 1):
-        t_step_start = time.perf_counter()
-        u_r_step = solver.step()
-        t_step_end = time.perf_counter()
-        step_times.append(t_step_end - t_step_start)
-        t_curr = step_idx * args.dt
+def _with_clamp(K: object, free: np.ndarray) -> object:
+    """K with clamped rows/columns replaced by identity, so K⁻¹ f is the clamped compliance response."""
+    import scipy.sparse as spsp
 
-        # Check contact telemetry and tangent stiffness symmetry
-        telemetry = contact.get_telemetry()
-        contact_force_history.append(telemetry.total_contact_force_norm)
-        max_penetration_history.append(telemetry.max_penetration)
-
-        # Verify exact symmetry of the online reduced tangent matrix: K_r == K_r^T
-        _, K_r = model.evaluate_total_residual_and_tangent(u_r_step)
-        symm_err = float(np.linalg.norm(K_r - K_r.T, ord="fro"))
-        symmetry_errors.append(symm_err)
-
-        # Stream visualization frame (XDMF / H5)
-        if step_idx % args.save_interval == 0:
-            u_full_3d = model.reconstruct_displacement(u_r_step).reshape(-1, 3)
-            f_contact_nodes = np.zeros((mesh.n_nodes, 3), dtype=np.float64)
-
-            if telemetry.num_active > 0 and len(contact.candidate_indices) > 0:
-                x_surf = (
-                    contact.reference_surface_nodes
-                    + contact.surface_basis.reconstruct_surface_displacements(u_r_step)
-                )
-                x_cand = x_surf[contact.candidate_indices]
-                query = contact.detector.query(x_cand, tolerance=contact.tolerance)
-                gaps = query.gaps
-                active_mask = gaps <= contact.tolerance
-                for cand_loc in np.flatnonzero(active_mask):
-                    s_idx = contact.candidate_indices[cand_loc]
-                    g_nid = surf_nodes[s_idx]
-                    pen = max(-gaps[cand_loc], 0.0)
-                    fn = contact.k_penalty * pen
-                    if contact.formulation == "augmented_lagrangian":
-                        fn = max(0.0, float(contact.multipliers[cand_loc] + fn))
-                    f_contact_nodes[g_nid] = fn * query.normals[cand_loc]
-
-            writer.add_timestep(
-                time=t_curr,
-                displacement=u_full_3d,
-                point_data={"ContactForce": f_contact_nodes},
-                step_index=step_idx,
-            )
-
-    writer.close()
-    stats = solver.get_stats()
-    avg_step_us = stats.average_step_ms * 1000.0
-    effective_hz = stats.effective_hz
-
-    # 7. Summary Table & Verification Report
-    summary_table = Table(
-        title="Simulation 1302: Contact-Aware ECSW & Enriched POD (Method 2) Performance",
-        border_style="green",
-    )
-    summary_table.add_column("Metric / Indicator", style="bold cyan")
-    summary_table.add_column("Method 2 Result Value", style="bold white")
-
-    summary_table.add_row(
-        "Solver Status",
-        "[bold green]CONVERGED (All Online Steps Resolved)[/bold green]",
-    )
-    summary_table.add_row("Full Mesh Elements", f"{mesh.n_elements:,} elements")
-    summary_table.add_row(
-        "Hyper-Reduced RID Elements",
-        f"[bold green]{rid.n_selected} elements[/bold green] ({rid.element_reduction_pct:.1f}% reduction)",
-    )
-    summary_table.add_row(
-        "Contact Boundary Cluster",
-        f"{rid.n_contact_selected} contact elements ({rid.contact_cluster_ratio*100:.1f}% of contact zone)",
-    )
-    summary_table.add_row(
-        "Enriched Basis Modes",
-        f"r = {basis.n_modes} ({basis.n_bulk_modes} bulk + {basis.n_contact_modes} contact)",
-    )
-    summary_table.add_row("Subspace Orthonormality Error", f"{ortho_err:.2e}")
-    summary_table.add_row("Joint Virtual Work Conservation", f"{conservation_err:.2e}")
-    summary_table.add_row(
-        "Average Step Execution Time",
-        f"[bold green]{avg_step_us:.2f} µs[/bold green] ({stats.average_step_ms:.3f} ms)",
-    )
-    summary_table.add_row(
-        "Effective Simulation Frequency",
-        f"[bold green]{effective_hz:,.1f} Hz[/bold green] (> 1,000 Hz Haptic Standard)",
-    )
-    summary_table.add_row(
-        "Tangent Stiffness Symmetry ||K_r - K_r^T||",
-        f"[bold green]{max(symmetry_errors):.2e}[/bold green] (Exact SPD preserved)",
-    )
-    summary_table.add_row(
-        "Max Contact Force ||F_c||", f"{max(contact_force_history):.2f} N"
-    )
-    summary_table.add_row(
-        "Max Interface Penetration", f"{max(max_penetration_history):.4f} mm"
-    )
-    summary_table.add_row(
-        "Exported Time-Series", ", ".join(f.name for f in writer.exported_files)
-    )
-
-    console.print()
-    console.print(summary_table)
-
-    # Save RID archive for future reference
-    rid_path = out_path / "contact_aware_rid.npz"
-    rid.save(rid_path)
-
-    console.print(
-        f"\n[bold green]✓ Visualization files ({args.format.upper()}) successfully saved to:[/bold green] [white]{out_path}[/white]"
-    )
-    for f in writer.exported_files:
-        console.print(f"  • [cyan]{f.name}[/cyan] ({f.stat().st_size:,} bytes)")
-    console.print(
-        f"  • [cyan]{rid_path.name}[/cyan] ({rid_path.stat().st_size:,} bytes)"
-    )
-
-    console.print(
-        Panel.fit(
-            "[bold green]ParaView Visualization Guide:[/bold green]\n"
-            "1. Open [cyan]result.xdmf[/cyan] (or [cyan]contact_aware_ecsw.xdmf[/cyan]) in ParaView and click [bold]Apply[/bold].\n"
-            "2. Apply filter: [bold cyan]Filters → Alphabetical → Warp By Vector[/bold cyan] (Vectors: [italic]Displacement[/italic], Scale: [italic]1.0[/italic]).\n"
-            "3. Click [bold]Rescale to data range over all timesteps[/bold] and press [bold]Play[/bold] to inspect dynamic contact impact & rebound.",
-            border_style="cyan",
-        )
-    )
+    n = K.shape[0]
+    fixed = np.setdiff1d(np.arange(n), free)
+    mask = np.ones(n)
+    mask[fixed] = 0.0
+    D = spsp.diags(mask)
+    return (D @ K @ D + spsp.diags(1.0 - mask)).tocsc()
 
 
 if __name__ == "__main__":

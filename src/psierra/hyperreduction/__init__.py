@@ -15,10 +15,7 @@ Provides:
 - HyperReducedSolverStats: Execution performance and energy telemetry container.
 """
 
-from psierra.hyperreduction.contact import (
-    HyperReducedRigidContact,
-    ContactTelemetry,
-)
+from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import (
     ReducedIntegrationDomain,
     ECSWTrainingMatrix,
@@ -67,6 +64,5 @@ __all__ = [
     "HyperReducedQuasiStaticSolver",
     "HyperReducedSolverStats",
     "HyperReducedDynamicRelaxationStats",
-    "HyperReducedRigidContact",
-    "ContactTelemetry",
+    "ReducedObstacleContact",
 ]

@@ -1,192 +1,110 @@
-"""
-Unit and Integration Tests for Hyper-Reduced Contact Mechanics (Method 1: Sub-Basis Projection).
+"""Reduced dynamics with ``ReducedObstacleContact``: frictionless impact (contact v2 §1.4, §3.5).
+
+Replaces the tests of the removed ``HyperReducedRigidContact`` (Uzawa / augmented
+Lagrangian multipliers, telemetry). Those were deleted, not ported: the reduced
+model has no multipliers any more (contract §3.5).
+
+Benchmark: one reduced mode = uniform z-translation t/√N of a free block, which
+starts touching a rigid plane and moves into it with reduced velocity v₀. The
+internal force of a rigid translation is zero, so the reduced equation is a 1-DOF
+oscillator with a one-sided linear spring,
+
+    m ü = −k ⟨−u⟩ ... (k = K_r,c in contact),  m = M_r = Φᵀ M Φ,
+
+with the closed-form answer: contact lasts T_c = π √(m / k) and the block leaves
+with velocity −v₀ (elastic penalty, frictionless). The penalty potential is
+conservative, so with the trapezoidal rule (ρ∞ = 1) E = ½ m v² + E_c must be
+conserved; with ρ∞ < 1 the energy error must vanish with Δt.
 """
 
 from __future__ import annotations
+
+import sys
 from pathlib import Path
+
 import numpy as np
 import pytest
 
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.material.parameters import IsotropicElasticParameters
-from psierra.material.neohookean import NeoHookean
-from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
-from psierra.domain.solid import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.damping.rayleigh import RayleighDamping
-from psierra.reduction.snapshots import SnapshotManager
-from psierra.hyperreduction.ecsw import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
-    ECSWOptimizer,
-)
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import (
-    HyperReducedStaticSolver,
+sys.path.insert(0, str(Path(__file__).parent))
+from _contact_v2_solver_helpers import neohookean_block  # noqa: E402
+
+from psierra.contact.model import ObstacleContact  # noqa: E402
+from psierra.contact.obstacle import PlaneObstacle  # noqa: E402
+from psierra.contact.surface import ContactSurface  # noqa: E402
+from psierra.hyperreduction import (  # noqa: E402
     HyperReducedDynamicSolver,
+    HyperReducedECSWModel,
+    ReducedIntegrationDomain,
+    ReducedObstacleContact,
 )
-from psierra.hyperreduction.contact import HyperReducedRigidContact
-from psierra.collision.shapes import RigidPlane, RigidSphere
+from psierra.reduction.basis import PODBasis  # noqa: E402
 
 
-@pytest.fixture
-def beam_hyper_model() -> tuple[HyperReducedECSWModel, VolumetricMesh]:
-    """Sets up a hyper-reduced beam model for contact tests."""
-    mesh_path = Path("psierra/data/beam1/mesh/beam1.vtk")
-    if not mesh_path.exists():
-        mesh_path = Path("data/beam1/mesh/beam1.vtk")
-    if not mesh_path.exists():
-        pytest.skip("beam1.vtk not found")
-
-    mesh = VolumetricMesh(mesh_path)
-    params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(0.021, 0.45, 1.1e-9)
-    material = NeoHookean(params)
-    elem = Tet4TotalLagrangian(material)
-    domain = SolidDomain(mesh=mesh, material=material, element=elem)
-
-    root_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min", tolerance=1e-3)
-    dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0))
-
-    # Construct small synthetic basis
-    rng = np.random.default_rng(42)
-    r = 3
-    Phi_raw = rng.standard_normal((domain.n_dofs, r))
-    Phi_raw[dirichlet.prescribed_dofs, :] = 0.0
-    Phi, _ = np.linalg.qr(Phi_raw)
-    mgr = SnapshotManager(n_dofs=domain.n_dofs)
-    mgr.add_snapshots(Phi)
-    basis = mgr.compute_basis(energy_threshold=0.999)
-
-    snap = basis.basis_matrix @ np.array([0.2, -0.1, 0.2])
-    A, b = ECSWTrainingMatrix.build(domain=domain, basis=basis, snapshots=snap, include_stiffness=True)
-    rid = ECSWOptimizer(tolerance=0.05, verbose=False).optimize(A, b)
-
-    f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-        domain.assemble_mass_matrix()
-    )
-
+@pytest.fixture(scope="module")
+def translating_block():  # noqa: ANN201
+    dom = neohookean_block((3, 3, 3))
+    N = dom.mesh.n_nodes
+    Phi = np.zeros((dom.n_dofs, 1))
+    Phi[2::3, 0] = 1.0 / np.sqrt(N)
+    n_el = dom.mesh.n_elements
     model = HyperReducedECSWModel(
-        domain=domain,
-        basis=basis,
-        rid=rid,
-        dirichlet=dirichlet,
-        damping=RayleighDamping(0.5, 0.001),
-        f_ext_base=f_grav,
-        surface_nodes=mesh.surface.node_indices,
+        dom,
+        PODBasis(basis=Phi, singular_values=np.ones(1), cumulative_energy=1.0, total_energy=1.0),
+        ReducedIntegrationDomain(np.arange(n_el), np.ones(n_el), n_el, 0.0),
     )
-    return model, mesh
+    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+                         youngs_modulus=1e3, n_dofs=dom.n_dofs, potential="penalty")
+    rc = ReducedObstacleContact(model, oc)
+    m = float(model.M_r[0, 0])
+    k = float(rc.evaluate_reduced_forces_and_stiffness(np.array([-1e-3]))[1][0, 0])
+    return model, rc, m, k
 
 
-class TestHyperReducedRigidContact:
-    """Tests HyperReducedRigidContact formulation, projection, and solvers."""
+def _impact(model, rc, m: float, k: float, rho_inf: float, steps_per_contact: int):  # noqa: ANN001, ANN202
+    T_c = np.pi * np.sqrt(m / k)
+    dt = T_c / steps_per_contact
+    solver = HyperReducedDynamicSolver(model, dt=dt, spectral_radius=rho_inf, nr_max_iter=20, nr_tol=1e-11,
+                                       contact=rc)
+    v0 = -1.0
+    solver.v_r[:] = v0  # a_r(0) = 0: no internal, contact or external force at the touching start
+    E0 = 0.5 * m * v0**2
+    energies, in_contact = [], []
+    for _ in range(int(1.5 * steps_per_contact)):
+        solver.step(np.zeros(1))
+        energies.append(0.5 * m * solver.v_r[0] ** 2 + rc.compute_diagnostics(solver.u_r).energy)
+        in_contact.append(solver.u_r[0] < 0.0)
+    return np.array(energies) / E0, np.array(in_contact), float(solver.v_r[0]), v0, dt, T_c
 
-    def test_contact_symmetry_and_positive_definiteness(self, beam_hyper_model) -> None:
-        model, mesh = beam_hyper_model
-        # Place obstacle so that some surface nodes are penetrating
-        obstacle = RigidPlane(origin=(0.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0))
-        contact = HyperReducedRigidContact(
-            model=model,
-            obstacle=obstacle,
-            k_penalty=10.0,
-            formulation="augmented_lagrangian",
-        )
 
-        u_r_test = np.array([0.5, -0.3, 0.4])
-        f_r_c, K_r_c = contact.evaluate_reduced_forces_and_stiffness(u_r_test)
+def test_rigid_mass_is_total_mass_over_n(translating_block) -> None:  # noqa: ANN001
+    """M_r = Φᵀ M Φ = (Σ consistent-mass z-entries)/N = ρ V / N for a rigid translation mode."""
+    model, _, m, _ = translating_block
+    N = model.domain.mesh.n_nodes
+    assert m == pytest.approx(1.0 * 1.0 / N, rel=1e-12)  # ρ = 1, unit cube
 
-        assert f_r_c.shape == (model.r,)
-        assert K_r_c.shape == (model.r, model.r)
 
-        # STRICT SYMMETRY PRESERVATION: K_r_c == K_r_c^T to machine precision
-        np.testing.assert_allclose(K_r_c, K_r_c.T, rtol=1e-14, atol=1e-14)
+@pytest.mark.parametrize("steps_per_contact", [20, 60])
+def test_trapezoidal_impact_conserves_energy_and_rebounds(translating_block, steps_per_contact: int) -> None:  # noqa: ANN001
+    """ρ∞ = 1: the measured rebound speed equals v₀ (1e-3) and E = ½mv² + E_c stays within 1e-3
+    (measured: 2e-5 at 20 steps per contact, 7e-8 at 100). Contact duration = π√(m/k) ± 2 Δt."""
+    model, rc, m, k = translating_block
+    E, contact, v_out, v0, dt, T_c = _impact(model, rc, m, k, 1.0, steps_per_contact)
+    assert np.abs(E - 1.0).max() <= 1e-3
+    assert v_out == pytest.approx(-v0, rel=1e-3)
+    assert abs(contact.sum() * dt - T_c) <= 2.0 * dt
 
-        # Positive semi-definiteness: eigenvalues >= 0
-        eigenvalues = np.linalg.eigvalsh(K_r_c)
-        assert np.all(eigenvalues >= -1e-12)
 
-    def test_penalty_and_augmented_lagrangian_toggle(self, beam_hyper_model) -> None:
-        model, mesh = beam_hyper_model
-        obstacle = RigidPlane(origin=(0.0, -50.0, 0.0), normal=(0.0, 1.0, 0.0))
-        contact = HyperReducedRigidContact(
-            model=model,
-            obstacle=obstacle,
-            k_penalty=5.0,
-            formulation="augmented_lagrangian",
-        )
-
-        assert contact.formulation == "augmented_lagrangian"
-        new_form = contact.toggle_formulation()
-        assert new_form == "penalty"
-        assert contact.formulation == "penalty"
-
-        new_form = contact.toggle_formulation()
-        assert new_form == "augmented_lagrangian"
-        assert contact.formulation == "augmented_lagrangian"
-
-    def test_uzawa_multiplier_update(self, beam_hyper_model) -> None:
-        model, mesh = beam_hyper_model
-        obstacle = RigidPlane(origin=(0.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0))
-        contact = HyperReducedRigidContact(
-            model=model,
-            obstacle=obstacle,
-            k_penalty=5.0,
-            formulation="augmented_lagrangian",
-        )
-
-        u_r_test = np.array([0.0, -1.0, 0.0])
-        # Before update, multipliers are 0
-        assert np.all(contact.multipliers == 0.0)
-
-        stats = contact.update_multipliers(u_r_test)
-        assert stats["num_active"] > 0
-        assert stats["max_multiplier"] > 0.0
-        assert np.any(contact.multipliers > 0.0)
-
-    def test_static_solver_with_contact(self, beam_hyper_model) -> None:
-        model, mesh = beam_hyper_model
-        # Rigid plane acting as floor at Y = -70 mm
-        floor = RigidPlane(origin=(0.0, -70.0, 0.0), normal=(0.0, 1.0, 0.0))
-        contact = HyperReducedRigidContact(
-            model=model,
-            obstacle=floor,
-            k_penalty=0.1,
-            formulation="augmented_lagrangian",
-        )
-
-        solver = HyperReducedStaticSolver(
-            model=model, max_iter=20, tol=1e-4, contact=contact
-        )
-        u_r_sol = solver.solve(n_increments=2, verbose=False)
-        assert u_r_sol.shape == (model.r,)
-
-        # Telemetry should record active contact
-        telem = contact.get_telemetry()
-        assert isinstance(telem.max_penetration, float)
-
-    def test_dynamic_solver_with_contact(self, beam_hyper_model) -> None:
-        model, mesh = beam_hyper_model
-        # Spherical indenter obstacle
-        sphere = RigidSphere(center=(0.0, 0.0, 100.0), radius=50.0)
-        contact = HyperReducedRigidContact(
-            model=model,
-            obstacle=sphere,
-            k_penalty=0.5,
-            formulation="augmented_lagrangian",
-        )
-
-        solver = HyperReducedDynamicSolver(
-            model=model, dt=0.005, spectral_radius=0.8, nr_max_iter=5, contact=contact
-        )
-
-        # Run 20 dynamic steps with contact
-        for _ in range(20):
-            solver.step()
-
-        stats = solver.get_stats()
-        assert stats.steps_completed == 20
-        # Rate is reported, not asserted: wall-clock speed depends on machine load
-        # (failed at ~113 Hz under the parallel full suite).
-        print(f"hyper-reduced dynamic contact: {stats.effective_hz:.0f} Hz, not asserted")
+def test_dissipative_impact_energy_error_vanishes_with_dt(translating_block) -> None:  # noqa: ANN001
+    """ρ∞ = 0.8. Generalised-α has no discrete energy-decay guarantee for a piecewise-linear
+    (one-sided) force: contact entry/exit inside a step gives an O(Δt²) energy error of either
+    sign. Measured max(E/E₀) − 1 = 2.7e-4, 5.5e-5, 1.2e-5, 2.7e-6 at 20/40/80/160 steps per
+    contact. Checked: the gain is small and converges at second order (no spurious energy source
+    in the contact force), and the block rebounds with |v_out| ≈ |v₀|."""
+    model, rc, m, k = translating_block
+    gains = []
+    for n in (40, 80):
+        E, _, v_out, v0, _, _ = _impact(model, rc, m, k, 0.8, n)
+        gains.append(max(E.max() - 1.0, 0.0))
+        assert v_out == pytest.approx(-v0, rel=1e-3)
+    assert gains[0] <= 1e-4
+    assert gains[1] <= gains[0] / 3.0  # ≥ second order would give /4

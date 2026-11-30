@@ -9,11 +9,17 @@ Validates:
    retaining both 3D solid continuum and 2D surface shell elements.
 3. Strict Tangent Stiffness Symmetry:
    ||K_r - K_r^T||_F == 0.0 preserved identically across nonlinear evaluation states.
-4. Dual Multi-Obstacle Contact Mechanics:
-   CollisionDetector with concave skull obstacle (RayMeshObstacle) and convex surgical
-   indenter (RigidSphere) generating conservative contact forces and symmetric stiffness.
-5. Real-Time Dynamic Solver:
-   Executes online dynamic time steps with Generalized-alpha integration.
+4. Two-obstacle penalty contact (``ReducedObstacleContact``, contract §3.5) on the coupled
+   solid-shell model equals the Galerkin projection of the full-order ``ObstacleContact``
+   (translational DOFs of the solid surface; shell rotation DOFs carry no contact force).
+5. Dynamic relaxation with reduced penalty contact reaches the static equilibrium
+   f_int,r(u_r) = f_ext,r + f_c,r(u_r).
+
+Deleted with the removed ``HyperReducedRigidContact`` (Uzawa / CollisionDetector API):
+the generalised-α dynamic smoke test (only asserted finiteness and a wall-clock rate) and
+the obstacle on/off toggling test (it mutated ``CollisionDetector._obstacles`` and read
+multiplier telemetry, neither of which exists any more; pose changes of shared obstacles are
+covered in ``test_hyperreduction_reduced_contact.py``).
 """
 
 from __future__ import annotations
@@ -34,13 +40,11 @@ from psierra.hyperreduction.ecsw import (
     ECSWOptimizer,
 )
 from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.contact import HyperReducedRigidContact
-from psierra.hyperreduction.solver import (
-    HyperReducedDynamicSolver,
-    HyperReducedDynamicRelaxationSolver,
-)
-from psierra.collision import RayMeshObstacle, CollisionDetector
-from psierra.collision.shapes import RigidSphere, RigidPlane
+from psierra.hyperreduction.contact import ReducedObstacleContact
+from psierra.hyperreduction.solver import HyperReducedDynamicRelaxationSolver
+from psierra.contact.model import ObstacleContact
+from psierra.contact.obstacle import PlaneObstacle, SphereObstacle
+from psierra.contact.surface import ContactSurface
 
 
 @pytest.fixture(scope="module")
@@ -156,133 +160,46 @@ def test_coupled_hyperreduced_model_symmetry(coupled_test_domain):
         assert symmetry_error == 0.0, f"Tangent stiffness symmetry violated: {symmetry_error}"
 
 
+def _coupled_obstacle_contact(coupled_dom, obstacles) -> ObstacleContact:  # noqa: ANN001
+    """Penalty contact on the solid boundary; solid translations are the first 3·N_solid DOFs."""
+    surf = ContactSurface.from_domain(coupled_dom.solid_domain)
+    return ObstacleContact(surf, obstacles, youngs_modulus=100.0, n_dofs=coupled_dom.n_dofs, potential="penalty")
+
+
 def test_coupled_dual_obstacle_contact(coupled_test_domain):
-    """Verifies dual contact mechanics (concave boundary + convex indenter) on coupled model."""
+    """Floor plane + spherical indenter on the coupled model: f_r, K_r equal Φᵀ(−∇E), ΦᵀHΦ of the
+    full-order contact at x = X + u_solid; K_r symmetric PSD; rotation rows of Φ do not contribute."""
     coupled_dom, mesh = coupled_test_domain
     n_dofs = coupled_dom.n_dofs
     r = 3
 
-    np.random.seed(77)
-    snapshots = [np.random.randn(n_dofs) * 0.01 for _ in range(3)]
-    q, _ = np.linalg.qr(np.column_stack(snapshots))
+    rng = np.random.default_rng(77)
+    q, _ = np.linalg.qr(rng.standard_normal((n_dofs, r)))
     basis = PODBasis(basis=q, singular_values=np.ones(r), cumulative_energy=1.0, total_energy=1.0)
+    n_el = mesh.n_elements + mesh.surface.n_elements
+    model = HyperReducedECSWModel(coupled_dom, basis, ReducedIntegrationDomain(np.array([0]), np.ones(1), n_el, 0.0))
 
-    A, b = ECSWTrainingMatrix.build(coupled_dom, basis, snapshots)
-    rid = ECSWOptimizer(tolerance=0.05, max_elements=10).optimize(A, b)
+    # Beam: x, y in [-60, 60], z in [0..200] (approximately); both obstacles penetrate it.
+    floor = PlaneObstacle([0.0, -58.0, 0.0], [0.0, 1.0, 0.0])
+    indenter = SphereObstacle([0.0, 60.0 + 15.0 - 3.0, 100.0], 15.0)
+    oc = _coupled_obstacle_contact(coupled_dom, [floor, indenter])
+    contact = ReducedObstacleContact(model, oc)
 
-    model = HyperReducedECSWModel(coupled_dom, basis, rid)
-
-    # Obstacle 1: Flat floor plane
-    obs1 = RigidPlane(origin=(0.0, -25.0, 0.0), normal=(0.0, 1.0, 0.0))
-    # Obstacle 2: Spherical indenter
-    obs2 = RigidSphere(center=(0.0, 0.0, 100.0), radius=15.0)
-
-    detector = CollisionDetector([obs1, obs2])
-    contact = HyperReducedRigidContact(
-        model=model,
-        obstacle=detector,
-        k_penalty=5.0,
-        formulation="penalty",
-    )
-
-    u_r = np.array([0.1, -0.05, 0.02])
+    u_r = q.T @ (0.3 * rng.standard_normal(n_dofs))
     f_r_c, K_r_c = contact.evaluate_reduced_forces_and_stiffness(u_r)
 
-    assert f_r_c.shape == (r,)
-    assert K_r_c.shape == (r, r)
-    symm_err = float(np.linalg.norm(K_r_c - K_r_c.T, ord="fro"))
-    assert symm_err == 0.0, f"Contact tangent symmetry violated: {symm_err}"
-
-
-def test_coupled_hyperreduced_dynamic_solver(coupled_test_domain):
-    """Verifies dynamic solver time integration with contact on coupled solid-shell model."""
-    coupled_dom, mesh = coupled_test_domain
-    n_dofs = coupled_dom.n_dofs
-    r = 3
-
-    np.random.seed(55)
-    snapshots = [np.random.randn(n_dofs) * 0.01 for _ in range(3)]
-    q, _ = np.linalg.qr(np.column_stack(snapshots))
-    basis = PODBasis(basis=q, singular_values=np.ones(r), cumulative_energy=1.0, total_energy=1.0)
-
-    A, b = ECSWTrainingMatrix.build(coupled_dom, basis, snapshots)
-    rid = ECSWOptimizer(tolerance=0.05, max_elements=10).optimize(A, b)
-
-    model = HyperReducedECSWModel(coupled_dom, basis, rid)
-    obs = RigidPlane(origin=(0.0, -25.0, 0.0), normal=(0.0, 1.0, 0.0))
-    contact = HyperReducedRigidContact(model=model, obstacle=obs, k_penalty=2.0)
-    model.contact = contact
-
-    solver = HyperReducedDynamicSolver(
-        model=model,
-        contact=contact,
-        dt=0.005,
-        spectral_radius=0.8,
-    )
-
-    for step in range(5):
-        u_r_next = solver.step()
-        assert np.all(np.isfinite(u_r_next))
-        assert len(u_r_next) == r
-
-    stats = solver.get_stats()
-    assert stats.steps_completed == 5
-    assert stats.effective_hz > 100.0
-
-
-def test_coupled_dual_obstacle_dynamic_toggling(coupled_test_domain):
-    """Verifies toggling individual obstacles (skull/indenter) on and off dynamically."""
-    coupled_dom, _ = coupled_test_domain
-    n_dofs = coupled_dom.n_dofs
-    r = 3
-
-    np.random.seed(88)
-    snapshots = [np.random.randn(n_dofs) * 0.01 for _ in range(3)]
-    q, _ = np.linalg.qr(np.column_stack(snapshots))
-    basis = PODBasis(basis=q, singular_values=np.ones(r), cumulative_energy=1.0, total_energy=1.0)
-
-    A, b = ECSWTrainingMatrix.build(coupled_dom, basis, snapshots)
-    rid = ECSWOptimizer(tolerance=0.05, max_elements=10).optimize(A, b)
-    model = HyperReducedECSWModel(coupled_dom, basis, rid)
-
-    # Intersecting plane (obstacle 1) and overlapping sphere at a surface node (obstacle 2)
-    surf_pts = model.domain.mesh.surface.nodes
-    ref_center = surf_pts.mean(axis=0)
-    obs1 = RigidPlane(origin=tuple(ref_center - np.array([0.0, 0.5, 0.0])), normal=(0.0, 1.0, 0.0))
-    obs2 = RigidSphere(center=tuple(surf_pts[0]), radius=2.0)
-
-    detector = CollisionDetector([obs1, obs2])
-    contact = HyperReducedRigidContact(
-        model=model,
-        obstacle=detector,
-        k_penalty=5.0,
-        formulation="augmented_lagrangian",
-    )
-
-    u_r = np.zeros(r)
-
-    # 1. Both obstacles active -> active contact detected
-    f_both, K_both = contact.evaluate_reduced_forces_and_stiffness(u_r)
-    assert contact.get_telemetry().num_active > 0
-    assert np.linalg.norm(f_both) > 0.0
-    assert np.linalg.norm(K_both - K_both.T, ord="fro") == 0.0
-
-    # 2. Only obstacle 2 active
-    detector._obstacles[:] = [obs2]
-    contact.reset_state()
-    f_obs2, _ = contact.evaluate_reduced_forces_and_stiffness(u_r)
-    assert contact.get_telemetry().num_active > 0
-    assert np.linalg.norm(f_obs2) > 0.0
-
-    # 3. Both obstacles disabled -> zero active contacts, zero forces, zero stiffness
-    detector._obstacles[:] = []
-    contact.reset_state()
-    f_none, K_none = contact.evaluate_reduced_forces_and_stiffness(u_r)
-    telem_none = contact.get_telemetry()
-    assert telem_none.num_active == 0
-    assert telem_none.max_penetration == 0.0
-    assert np.all(f_none == 0.0)
-    assert np.all(K_none == 0.0)
+    u = model.reconstruct_displacement(u_r)
+    n_solid = mesh.n_nodes
+    x = mesh.nodes + u[: 3 * n_solid].reshape(-1, 3)
+    oc.update_candidates(x)
+    g = oc.compute_gradient(x)
+    H = oc.compute_hessian(x).toarray()
+    assert oc.compute_diagnostics(x).n_active > 0
+    assert np.all(g[3 * n_solid:] == 0.0)  # no contact force on shell rotations
+    np.testing.assert_allclose(f_r_c, -q.T @ g, rtol=1e-12, atol=1e-12 * np.abs(q.T @ g).max())
+    np.testing.assert_allclose(K_r_c, q.T @ H @ q, rtol=1e-12, atol=1e-12 * np.abs(K_r_c).max())
+    assert np.array_equal(K_r_c, K_r_c.T)
+    assert np.linalg.eigvalsh(K_r_c).min() >= -1e-12 * np.abs(K_r_c).max()
 
 
 def test_coupled_hyperreduced_dynamic_relaxation_solver(coupled_test_domain):
@@ -320,22 +237,25 @@ def test_coupled_hyperreduced_dynamic_relaxation_solver(coupled_test_domain):
     res_err = float(np.linalg.norm(f_ext_r - f_int) / np.linalg.norm(f_ext_r))
     assert res_err <= 1e-4
 
-    # 2. Dynamic Relaxation with Obstacle Contact
-    obs = RigidPlane(origin=(0.0, -61.0, 0.0), normal=(0.0, 1.0, 0.0))
-    contact = HyperReducedRigidContact(model=model, obstacle=obs, k_penalty=2.0)
+    # 2. Dynamic Relaxation with reduced penalty obstacle contact
+    obs = PlaneObstacle([0.0, -58.0, 0.0], [0.0, 1.0, 0.0])  # 2 mm into the beam face y = -60
+    contact = ReducedObstacleContact(model, _coupled_obstacle_contact(coupled_dom, [obs]))
     dr_contact_solver = HyperReducedDynamicRelaxationSolver(
         model=model,
         contact=contact,
         damping_type="kinetic",
         dt=1.0,
-        tol=1e-3,
-        max_steps=100,
+        tol=1e-6,
+        max_steps=5000,
     )
 
-    u_r_contact = dr_contact_solver.relax(np.array([0.0, -10.0, 0.0]))
+    f_load = np.array([0.0, -10.0, 0.0])
+    u_r_contact = dr_contact_solver.relax(f_load)
     assert dr_contact_solver.converged
+    f_int, _ = model.evaluate_forces_and_stiffness(u_r_contact)
+    f_c, _ = contact.evaluate_reduced_forces_and_stiffness(u_r_contact)
+    assert np.linalg.norm(f_c) > 0.0, "the plane must be in contact at equilibrium"
+    res = float(np.linalg.norm(f_load + f_c - f_int) / np.linalg.norm(f_load))
+    assert res <= 1e-6
     stats = dr_contact_solver.get_stats()
-    assert stats.steps_completed > 0
-    # Rate is reported, not asserted: wall-clock speed depends on machine load
-    # (failed at ~333 Hz under the parallel full suite).
     print(f"hyper-reduced DR with contact: {stats.effective_hz:.0f} Hz, not asserted")

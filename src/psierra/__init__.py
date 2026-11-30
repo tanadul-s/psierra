@@ -4,13 +4,15 @@ Project Sierra - High-Performance Finite Element Structural Analysis Package.
 
 from psierra.multibody.system import MultiBodySystem
 from psierra.multibody import MultiDomain
-from psierra.collision import (
-    CollisionShape,
-    RigidPlane,
-    RigidSphere,
-    RigidCylinder,
-    RayMeshObstacle,
-    CollisionDetector,
+from psierra.contact import (
+    ContactSurface,
+    SurfaceContact,
+    ObstacleContact,
+    PlaneObstacle,
+    SphereObstacle,
+    CapsuleObstacle,
+    CylinderObstacle,
+    MeshObstacle,
 )
 from psierra.reduction import (
     PODBasis,
@@ -30,8 +32,7 @@ from psierra.hyperreduction import (
     HyperReducedStaticSolver,
     HyperReducedDynamicSolver,
     HyperReducedSolverStats,
-    HyperReducedRigidContact,
-    ContactTelemetry,
+    ReducedObstacleContact,
 )
 from psierra.inverse import (
     DiscreteSensor,
@@ -51,12 +52,14 @@ __version__ = "26.10"
 __all__ = [
     "MultiBodySystem",
     "MultiDomain",
-    "CollisionShape",
-    "RigidPlane",
-    "RigidSphere",
-    "RigidCylinder",
-    "RayMeshObstacle",
-    "CollisionDetector",
+    "ContactSurface",
+    "SurfaceContact",
+    "ObstacleContact",
+    "PlaneObstacle",
+    "SphereObstacle",
+    "CapsuleObstacle",
+    "CylinderObstacle",
+    "MeshObstacle",
     "PODBasis",
     "SurfacePODBasis",
     "SnapshotManager",
@@ -72,8 +75,7 @@ __all__ = [
     "HyperReducedStaticSolver",
     "HyperReducedDynamicSolver",
     "HyperReducedSolverStats",
-    "HyperReducedRigidContact",
-    "ContactTelemetry",
+    "ReducedObstacleContact",
     "DiscreteSensor",
     "SensorObservationOperator",
     "ReducedSensorObservationOperator",

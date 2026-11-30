@@ -13,16 +13,26 @@ Demonstrates cutting-edge intraoperative neurosurgical simulation combining:
    - Dynamic CSF BuoyancyLoad (Archimedean 96.2% relief in intact state) and loss of buoyancy upon dural opening.
    - Hydrostatic pressure load across the cortical boundary.
    - Interactive key [B] cycling CSF Drainage: Drained (100% Sag) -> Partial (50%) -> Intact (Float).
-3. Dual Multi-Obstacle Contact Mechanics (CollisionDetector):
-   - Obstacle 1: Concave cranial skull vault (RayMeshObstacle from skull.vtk) retaining the sagging cortex.
-   - Obstacle 2: Interactive surgical indenter (RigidSphere ball-tip probe + shaft) probing the frontal cortex.
-   - Synchronized co-rotation of skull vault, brain tissue, and surgical tool in real time.
-   - Preserves exact tangent stiffness symmetry: K_r = K_r^T to machine precision.
+3. Dual Obstacle Penalty Contact (contact v2, contract §1.4 and §3.5):
+   - Obstacle 1: rigid skull ``MeshObstacle`` from the bone tetrahedra of skull.vtk. The segmented
+     brain and skull overlap by up to 2 mm (330 surface vertices), so the inner bone surface is
+     offset 2.2 mm into the bone (see ``prepare_skull_obstacle``).
+   - Obstacle 2: ball-tip indenter ``SphereObstacle`` (R = 10 mm) on the frontal cortex.
+   - Each obstacle is a full-order penalty ``ObstacleContact`` projected on the reduced basis by
+     ``ReducedObstacleContact``: f_r = −Φ_sᵀ∇E(x_s), K_r = Φ_sᵀ∇²EΦ_s (symmetric PSD). Default
+     parameters (k_n = κ̂ E / h̄); no multipliers.
 4. Energy-Conserving Sampling & Weighting (ECSW) Hyper-Reduction:
-   - SVD POD basis truncation across coupled translational and rotational degrees of freedom.
-   - Sparse Non-Negative Least Squares (NNLS) cubature selecting < 0.1% of elements
-     with strictly positive weights w_e > 0.
-   - Sub-millisecond physics updates with live neurosurgical telemetry and render FPS tracking.
+   - Training (contract §3.5, user decision 2026-11-30): linear solves for six head poses
+     (gravity + CSF) and Hertz pressure patches of probe size (``HertzPatchLoad``, a = 6 and 8 mm)
+     at 120 spread positions on the frontal cortex; no single-node point forces.
+     A moving local indentation compresses poorly: 100 POD modes (best-fit peak error ≤ 1.3 % at the
+     gate positions) instead of ~30 (−30 %).
+   - POD on unit-norm snapshots, NNLS cubature over solid and shell elements.
+   - ``--verify``: contract Phase 5 gate. Probe indentation (3 mm, no gravity, no skull) at 3
+     untrained positions, reduced vs nonlinear full order (penalty contact); the full-order runs
+     take ~15 min each the first time and are cached. Also checks the basis for single-node modes.
+   - Timing: each reduced evaluation loops over the cubature elements in Python and the skull
+     query covers all 6144 surface vertices (~150 ms), so the online solver is not real time.
 5. Dual-Mode Execution & Clean GUI:
    - Interactive 3D PyVista visualization with independent non-overlapping HUD, scalar bar, axes, and instructions.
    - Interactive clickable Exit Button and hotkeys ([Esc], [X] cycle skull opacity).
@@ -56,7 +66,10 @@ from psierra.boundary import (
     GravityLoad,
     BuoyancyLoad,
     HydrostaticPressureLoad,
+    HertzPatchLoad,
 )
+from psierra.analysis import NonlinearStaticAnalysis
+from psierra.contact import ContactSurface, MeshObstacle, ObstacleContact, SphereObstacle
 from psierra.damping import RayleighDamping
 from psierra.reduction import SnapshotManager, PODBasis
 from psierra.exchange import SimulationWriter
@@ -66,10 +79,10 @@ from psierra.hyperreduction.ecsw import (
     ECSWOptimizer,
 )
 from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.contact import HyperReducedRigidContact
-from psierra.hyperreduction.solver import HyperReducedDynamicSolver
-from psierra.collision import RayMeshObstacle, CollisionDetector
-from psierra.collision.shapes import RigidSphere
+from psierra.hyperreduction.contact import ReducedObstacleContact
+from psierra.hyperreduction.solver import HyperReducedDynamicSolver, HyperReducedStaticSolver
+import pyvista as pv
+from scipy.spatial import cKDTree
 
 install(show_locals=False)
 console = Console()
@@ -110,18 +123,16 @@ def parse_arguments() -> argparse.Namespace:
         help="Generalized-alpha high-frequency spectral radius rho_inf in [0.0, 1.0] (default: 0.8)",
     )
     parser.add_argument(
-        "--k-penalty",
-        type=float,
-        default=5.0,
-        help="Contact penalty stiffness in N/mm (default: 5.0 N/mm)",
+        "--verify",
+        action="store_true",
+        help="Run the contract Phase 5 gate (3 untrained probe positions vs full order; ~45 min the first time, cached)",
     )
-    parser.add_argument(
-        "--formulation",
-        type=str,
-        choices=["penalty", "augmented_lagrangian"],
-        default="penalty",
-        help="Initial contact formulation: 'penalty' (default) or 'augmented_lagrangian'",
-    )
+    parser.add_argument("--probe-depth", type=float, default=3.0, help="Probe indentation depth for the gate [mm] (default: 3)")
+    parser.add_argument("--patch-count", type=int, default=120, help="Training probe patches on the frontal cortex (default: 120)")
+    parser.add_argument("--pod-energy", type=float, default=0.99999, help="POD energy threshold on normalized snapshots, capped by --max-modes (default: 0.99999)")
+    parser.add_argument("--ecsw-snapshots", type=int, default=30, help="Snapshots used for ECSW training (head poses + spread patches; default: 30)")
+    parser.add_argument("--ecsw-tol", type=float, default=0.01, help="ECSW NNLS relative tolerance (default: 0.01; 0.02 left a +10–12 %% peak error at the gate, 0.005 exceeds the SciPy NNLS iteration limit)")
+    parser.add_argument("--max-modes", type=int, default=100, help="Maximum POD modes (default: 100)")
     parser.add_argument(
         "--brain-youngs",
         type=float,
@@ -143,7 +154,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--cache-dir",
         type=str,
-        default="data/mrbraintumor1/mor/1303_brain_shift_shell_contact",
+        default="data/mrbraintumor1/mor/0906_brain_contact_v2",
         help="Directory containing pre-computed brain shift snapshots and ECSW cubature archives",
     )
     parser.add_argument(
@@ -264,6 +275,198 @@ def _resolve_asset_path(rel_path: str) -> Path:
     if not p.exists():
         raise FileNotFoundError(f"Required asset not found: {rel_path}")
     return p
+
+
+
+# ------------------------------------------------------------------------------
+# Contact v2 helpers (skull data preparation, probe training patches, probe gate)
+# ------------------------------------------------------------------------------
+SKULL_INNER_OFFSET = 2.2  # [mm] see prepare_skull_obstacle
+PROBE_RADIUS = 10.0  # [mm] ball-tip indenter radius
+PROBE_REGION = dict(x=(-25.0, 25.0), z=(-25.0, 15.0), y_min=60.0, normal_y=0.5)  # frontal cortex the probe can reach
+
+
+def prepare_skull_obstacle(skull_path: Path, brain_surface_points: np.ndarray, brain_centroid: np.ndarray) -> tuple[MeshObstacle, pv.PolyData]:
+    """Rigid skull ``MeshObstacle`` from the bone tetrahedra of ``skull.vtk``.
+
+    Data preparation (stated here because it changes the geometry):
+    - ``skull.vtk`` holds bone tetrahedra plus loose triangles; only the boundary
+      of the tetrahedra is a closed, consistently oriented surface (the full
+      surface is non-manifold and is rejected by ``MeshObstacle``).
+    - The segmented brain and skull overlap: 330 brain surface vertices start
+      0.1–2.0 mm inside the bone (confirmed by VTK ``select_enclosed_points``).
+      With penalty contact this would pre-load the brain at rest. The inner
+      bone surface (vertices within 8 mm of the brain whose outward bone normal
+      points to the brain centroid) is therefore moved 2.2 mm into the bone.
+      Afterwards no brain vertex is inside (min φ = 0.2 mm) and no moved vertex
+      leaves the original bone.
+    """
+    raw = pv.read(skull_path)
+    bone = raw.extract_cells(np.flatnonzero(raw.celltypes == pv.CellType.TETRA))
+    surf = bone.extract_surface(algorithm=None).clean().triangulate()
+    V = np.asarray(surf.points, dtype=np.float64)
+    F = surf.faces.reshape(-1, 4)[:, 1:]
+    normals = surf.compute_normals(
+        point_normals=True, cell_normals=False, consistent_normals=True, auto_orient_normals=True, split_vertices=False
+    ).point_data["Normals"]
+    d_brain, _ = cKDTree(brain_surface_points).query(V)
+    inner = (d_brain < 8.0) & (np.einsum("ij,ij->i", normals, brain_centroid - V) > 0.0)
+    V[inner] -= SKULL_INNER_OFFSET * normals[inner]
+    poly = pv.PolyData(V, np.hstack([np.full((len(F), 1), 3), F]).ravel())
+    return MeshObstacle(V, F), poly
+
+
+def surface_vertex_normals(surface: ContactSurface) -> np.ndarray:
+    """Area-weighted outward unit normals at the contact surface vertices (n_v, 3)."""
+    X = surface.reference_positions
+    f = surface.faces
+    an = np.cross(X[f[:, 1]] - X[f[:, 0]], X[f[:, 2]] - X[f[:, 0]])
+    n = np.zeros_like(X)
+    for k in range(3):
+        np.add.at(n, f[:, k], an)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
+
+
+def probe_region_vertices(surface: ContactSurface, normals: np.ndarray) -> np.ndarray:
+    """Surface vertices of the frontal cortex the probe can reach (facing +y)."""
+    X = surface.reference_positions
+    r = PROBE_REGION
+    return np.flatnonzero(
+        (X[:, 0] > r["x"][0]) & (X[:, 0] < r["x"][1]) & (X[:, 2] > r["z"][0]) & (X[:, 2] < r["z"][1])
+        & (X[:, 1] > r["y_min"]) & (normals[:, 1] > r["normal_y"])
+    )
+
+
+def farthest_point_sample(points: np.ndarray, k: int) -> np.ndarray:
+    """Indices of k well-spread points (greedy farthest-point sampling, deterministic start)."""
+    chosen = [int(np.argmax(points[:, 1]))]
+    d = np.linalg.norm(points - points[chosen[0]], axis=1)
+    for _ in range(1, min(k, len(points))):
+        i = int(np.argmax(d))
+        chosen.append(i)
+        d = np.minimum(d, np.linalg.norm(points - points[i], axis=1))
+    return np.array(chosen)
+
+
+def untrained_probe_vertices(X: np.ndarray, region: np.ndarray, centers: np.ndarray, n: int = 3) -> np.ndarray:
+    """n region vertices far from every training patch centre (and from each other)."""
+    d = cKDTree(X[centers]).query(X[region])[0]
+    pool = region[d >= 0.5 * d.max()]  # at least half the largest gap to the nearest training centre
+    pick = farthest_point_sample(X[pool], n)
+    return pool[pick]
+
+
+def run_probe_gate(
+    console: Console,
+    coupled_domain: CoupledSolidShellDomain,
+    dirichlet: DirichletManager,
+    surface: ContactSurface,
+    normals: np.ndarray,
+    gate_vertices: np.ndarray,
+    hyper_model: HyperReducedECSWModel,
+    cache_path: Path,
+    depth: float,
+) -> bool:
+    """Contract Phase 5 gate: probe indentation at untrained positions, reduced vs full order.
+
+    Both models: no gravity, no skull, probe pushed along −n by depth/3, 2depth/3,
+    depth, same penalty ``ObstacleContact``. Full-order results are cached
+    (about 15 min per position on this mesh). The probe is displacement driven,
+    so u does not depend on the stress unit and F scales with E: the cache
+    stores u and F / E_brain, keyed by the positions, depths, E_shell / E_brain
+    and both Poisson ratios, so examples in different unit systems (0906: Pa,
+    1102: MPa) share it.
+    """
+    probe = SphereObstacle([0.0, 0.0, 0.0], PROBE_RADIUS)
+    contact = ObstacleContact(surface, [probe], youngs_modulus=surface_modulus(coupled_domain),
+                              n_dofs=coupled_domain.n_dofs, potential="penalty")
+    X = surface.reference_positions
+    depths = [depth * (k + 1) / 3 for k in range(3)]
+    n_solid = 3 * coupled_domain.solid_domain.mesh.n_nodes
+
+    def center(v: int, d: float) -> np.ndarray:
+        return X[v] + normals[v] * (PROBE_RADIUS - d)
+
+    E_brain = surface_modulus(coupled_domain)
+    shell_p = coupled_domain.shell_domain.material.parameters
+    solid_p = coupled_domain.solid_domain.material.parameters
+    key = np.concatenate([gate_vertices.astype(float), depths,
+                          [shell_p.youngs_modulus / E_brain, solid_p.poissons_ratio, shell_p.poissons_ratio]])
+    cached = dict(np.load(cache_path)) if cache_path.exists() else {}
+    if cached and np.array_equal(cached.get("key"), key):
+        console.print(f"  • Full-order gate results loaded from [cyan]{cache_path}[/cyan]")
+    else:
+        cached = {"key": key}
+        analysis = NonlinearStaticAnalysis(coupled_domain)
+        zero = np.zeros(coupled_domain.n_dofs)
+        for i, v in enumerate(gate_vertices):
+            coupled_domain.update_state(u=zero, v=zero, a=zero)
+            t0 = time.perf_counter()
+            for d in depths:
+                probe.set_pose(center(v, d))
+                res = analysis.solve(dirichlet, contact=[contact], n_steps=1, nr_iterations=40, verbose=False, save_history=False)
+                if not res.converged:
+                    console.print(f"  [bold red]✗ Full-order probe solve failed at vertex {v}, depth {d}: {res.failure_reason}[/bold red]")
+                    return False
+            xc = coupled_domain.current_nodes
+            contact.update_candidates(xc)
+            cached[f"u{i}"] = coupled_domain.u[:n_solid].copy()
+            cached[f"f{i}"] = -contact.compute_gradient(xc)[:n_solid] / E_brain  # F / E
+            console.print(f"  • Full-order probe {i + 1}/{len(gate_vertices)} solved in {time.perf_counter() - t0:.0f} s")
+        coupled_domain.update_state(u=zero, v=zero, a=zero)
+        np.savez(cache_path, **cached)
+
+    reduced = ReducedObstacleContact(hyper_model, contact)
+    solver = HyperReducedStaticSolver(hyper_model, max_iter=40, tol=1e-6, contact=reduced)
+    table = Table(title="Probe gate: untrained positions, reduced vs full order (no gravity, no skull)", border_style="cyan")
+    for col in ("Probe vertex (x, y, z) [mm]", "Peak |u| full [mm]", "Peak |u| reduced", "Error", "|F| full (model force unit)", "|F| reduced", "Error"):
+        table.add_column(col.replace("[", "\\["), justify="right")
+    ok = True
+    for i, v in enumerate(gate_vertices):
+        solver.u_r[:] = 0.0
+        for d in depths:
+            probe.set_pose(center(v, d))
+            solver.solve(f_ext_r=np.zeros(hyper_model.r), n_increments=1)
+        u_red = hyper_model.reconstruct_displacement(solver.u_r)[:n_solid]
+        F_red = float(np.linalg.norm(reduced.compute_surface_forces(solver.u_r).sum(axis=0)))
+        u_full, f_full = cached[f"u{i}"], cached[f"f{i}"] * E_brain
+        F_full = float(np.linalg.norm(f_full.reshape(-1, 3).sum(axis=0)))
+        pu = float(np.linalg.norm(u_full.reshape(-1, 3), axis=1).max())
+        pr = float(np.linalg.norm(u_red.reshape(-1, 3), axis=1).max())
+        e_u, e_f = pr / pu - 1.0, F_red / F_full - 1.0
+        ok &= abs(e_u) <= 0.10 and abs(e_f) <= 0.10
+        table.add_row(f"({X[v, 0]:.1f}, {X[v, 1]:.1f}, {X[v, 2]:.1f})", f"{pu:.4g}", f"{pr:.4g}", f"{100 * e_u:+.2f} %",
+                      f"{F_full:.4g}", f"{F_red:.4g}", f"{100 * e_f:+.2f} %")
+    console.print(table)
+    console.print("  • Gate (|error| ≤ 10 % in peak displacement and force): "
+                  + ("[bold green]pass[/bold green]" if ok else "[bold red]FAIL[/bold red]"))
+    return ok
+
+
+def surface_modulus(coupled_domain: CoupledSolidShellDomain) -> float:
+    """E_ref of the contact surface: the brain parenchyma (the solid the probe touches)."""
+    return float(coupled_domain.solid_domain.material.parameters.youngs_modulus)
+
+
+def check_mode_spikes(console: Console, basis: PODBasis, surface: ContactSurface) -> bool:
+    """Contract Phase 5 mode check: no mode whose surface peak / p99 > 5 is a single-node spike."""
+    nb = [set() for _ in range(surface.n_vertices)]
+    for f in surface.faces:
+        for a in f:
+            nb[a].update(int(b) for b in f if b != a)
+    Phi = basis.basis_matrix
+    worst, spikes = (0.0, 0.0, -1), []
+    for i in range(basis.n_modes):
+        amp = np.linalg.norm(Phi[surface.vertex_dofs.ravel(), i].reshape(-1, 3), axis=1)
+        k = int(np.argmax(amp))
+        ratio = float(amp[k] / max(np.percentile(amp, 99), 1e-300))
+        spike = float(amp[k] / max(amp[list(nb[k])].max(), 1e-300))
+        worst = max(worst, (ratio, spike, i))
+        if ratio > 5.0 and spike > 2.0:
+            spikes.append(i)
+    console.print(f"  • Mode check: largest peak / p99 = {worst[0]:.2f} (mode {worst[2]}, peak / max neighbour {worst[1]:.2f}); "
+                  f"single-node spikes: {spikes or 'none'} → " + ("[green]pass[/green]" if not spikes else "[red]FAIL[/red]"))
+    return not spikes
 
 
 def main() -> None:
@@ -439,6 +642,20 @@ def main() -> None:
     snapshots_path = cache_dir / "snapshots.npz"
     ecsw_path = cache_dir / "ecsw_rid.npz"
 
+    contact_surface = ContactSurface.from_domain(solid_domain)
+    X_s = contact_surface.reference_positions
+    vertex_normals = surface_vertex_normals(contact_surface)
+    region = probe_region_vertices(contact_surface, vertex_normals)
+    # Gate positions are fixed (independent of the training density, so cached full-order runs stay
+    # valid): the 3 mid-gap vertices of a 40-patch reference layout. Training patches keep ≥ 4 mm away.
+    gate_vertices = untrained_probe_vertices(X_s, region, region[farthest_point_sample(X_s[region], 40)])
+    trainable = region[cKDTree(X_s[gate_vertices]).query(X_s[region])[0] >= 4.0]
+    patch_centers = trainable[farthest_point_sample(X_s[trainable], args.patch_count)]
+    console.print(
+        f"  • Probe region: {len(region)} frontal surface vertices; {len(patch_centers)} training patches; "
+        f"gate vertices {gate_vertices.tolist()}"
+    )
+
     if snapshots_path.exists() and ecsw_path.exists():
         console.print(
             f"  • Loading precomputed archives from [cyan]{cache_dir}[/cyan]..."
@@ -517,21 +734,18 @@ def main() -> None:
             u_full[free_dofs] = u_f
             snapshots_list.append(safe_scale_u(u_full))
 
-        # Add indenter contact compliance snapshots at frontal craniotomy
-        front_cortex_nodes = [
-            nid
-            for nid in surf_nodes
-            if mesh.nodes[nid, 1] > 60.0 and abs(mesh.nodes[nid, 0]) < 20.0
-        ]
-        if front_cortex_nodes:
-            sample_probe_nodes = front_cortex_nodes[:4]
-            for nid in sample_probe_nodes:
-                f_probe = np.zeros(coupled_domain.n_dofs, dtype=np.float64)
-                # Apply compressive force inward (-Y)
-                f_probe[3 * nid + 1] = -2.5
-                u_f_probe = lu.solve(f_probe[free_dofs])
+        # Physical probe training (contract §3.5): Hertz pressure patches of probe size at
+        # 120 well-spread positions on the frontal cortex the probe can reach, two contact radii
+        # a = 6 and 8 mm (≈ √(R δ) for δ ≈ 3.6 and 6.4 mm), each a linear solve with the same
+        # factorization. No single-node point forces. Patches of 4 mm (~1 mesh edge, h̄ = 3.6 mm)
+        # act almost like point loads and gave single-node spike modes.
+        for v in patch_centers:
+            for a in (6.0, 8.0):
+                # F = 0.3 E a² (Hertz-like for R = 10 mm; unit-consistent: 2.7e4 µN at E = 2500 Pa, a = 6 mm)
+                load = HertzPatchLoad(contact_surface, X_s[v], -vertex_normals[v], radius=a,
+                                      total_force=0.3 * surface_modulus(coupled_domain) * a**2)
                 u_full = np.zeros(coupled_domain.n_dofs, dtype=np.float64)
-                u_full[free_dofs] = u_f_probe
+                u_full[free_dofs] = lu.solve(load.compute_force_vector(coupled_domain.n_dofs)[free_dofs])
                 snapshots_list.append(safe_scale_u(u_full))
 
         snap_mat = np.column_stack(snapshots_list)
@@ -539,13 +753,15 @@ def main() -> None:
             f"    [dim]Collected {snap_mat.shape[1]} snapshots in {time.perf_counter()-t0_snap:.1f} s[/dim]"
         )
 
-        # SVD basis truncation
+        # SVD basis truncation on unit-norm snapshots, so that gravity poses and probe patches
+        # (very different magnitudes) are both represented.
+        snap_mat = snap_mat / np.maximum(np.linalg.norm(snap_mat, axis=0, keepdims=True), 1e-300)
         u_svd, s_svd, _ = np.linalg.svd(snap_mat, full_matrices=False)
         energy_sq = s_svd**2
         tot_energy = float(energy_sq.sum())
         cum_energy = np.cumsum(energy_sq) / max(tot_energy, 1e-14)
-        r_cutoff = int(np.searchsorted(cum_energy, 0.999) + 1)
-        r_cutoff = max(r_cutoff, 4)
+        r_cutoff = int(np.searchsorted(cum_energy, args.pod_energy) + 1)
+        r_cutoff = min(max(r_cutoff, 4), args.max_modes)
         Phi = u_svd[:, :r_cutoff]
         s_cut = s_svd[:r_cutoff]
 
@@ -556,7 +772,8 @@ def main() -> None:
             total_energy=tot_energy,
         )
         console.print(
-            f"  • Retained Modal Basis: [bold green]r = {basis.n_modes}[/bold green] modes (99.9% energy)"
+            f"  • Retained Modal Basis: [bold green]r = {basis.n_modes}[/bold green] modes "
+            f"({100 * basis.cumulative_energy:.3f}% of normalized snapshot energy)"
         )
 
         # Build ECSW cubature
@@ -564,10 +781,18 @@ def main() -> None:
             "  • Assembling ECSW virtual work training matrix across solid and shell elements..."
         )
         t0_ecsw = time.perf_counter()
+        # ECSW on a representative subset: all head poses plus evenly spread patch snapshots. The
+        # dense training matrix has (snapshots × r) rows and one column per element (102k solid +
+        # shell elements), so all ~250 snapshots at r = 100 would not fit in memory.
+        n_pose = len(head_poses)
+        n_patch_train = max(1, args.ecsw_snapshots - n_pose)
+        patch_ids = n_pose + np.linspace(0, len(snapshots_list) - n_pose - 1, n_patch_train).round().astype(int)
+        ecsw_snapshots = [snapshots_list[i] for i in range(n_pose)] + [snapshots_list[i] for i in np.unique(patch_ids)]
         A, b = ECSWTrainingMatrix.build(
-            coupled_domain, basis, snapshots_list, include_stiffness=False
+            coupled_domain, basis, ecsw_snapshots, include_stiffness=False
         )
-        optimizer = ECSWOptimizer(tolerance=0.03, max_elements=25)
+        # No element cap (the old caps of 25/30 elements were set for a 29-mode basis).
+        optimizer = ECSWOptimizer(tolerance=args.ecsw_tol)
         rid = optimizer.optimize(A, b)
         console.print(
             f"  • ECSW Optimization: [bold green]{rid.n_selected}[/bold green] / {rid.n_total_elements:,} elements "
@@ -605,43 +830,45 @@ def main() -> None:
         lesion_point_to_brain, is_node_indices=True
     )
 
-    # Obstacle 1: Decimated Concave Skull Vault
-    skull_raw = pv.read(skull_mesh_path).extract_surface(algorithm=None)
-    if skull_raw.n_points > 8000:
-        skull_poly = skull_raw.decimate(0.90)
-    else:
-        skull_poly = skull_raw
-    skull_obstacle = RayMeshObstacle(skull_poly)
+    # Obstacle 1: rigid skull (see prepare_skull_obstacle for the data preparation)
+    skull_obstacle, skull_poly = prepare_skull_obstacle(skull_mesh_path, X_s, mesh.nodes.mean(axis=0))
 
-    # Obstacle 2: Interactive Surgical Indenter Tool
-    probe_center = np.array([4.7, 76.0, -4.6], dtype=np.float64)
-    probe_radius = 10.0
+    # Obstacle 2: ball-tip indenter, starting 2 mm above the frontal cortex
+    tip_vertex = region[int(np.argmax(X_s[region, 1]))]
+    probe_radius = PROBE_RADIUS
     shaft_radius = 2.5
     shaft_length = 50.0
-    probe_obstacle = RigidSphere(center=tuple(probe_center), radius=probe_radius)
+    probe_home = X_s[tip_vertex] + vertex_normals[tip_vertex] * (probe_radius + 2.0)
+    probe_center = probe_home.copy()
+    probe_obstacle = SphereObstacle([0.0, 0.0, 0.0], probe_radius)
+    probe_obstacle.set_pose(probe_center)
 
-    # Multi-obstacle detector combining inner skull containment and probe indenter
-    collision_detector = CollisionDetector([skull_obstacle, probe_obstacle])
-    contact = HyperReducedRigidContact(
-        model=hyper_model,
-        obstacle=collision_detector,
-        k_penalty=args.k_penalty,
-        formulation=args.formulation,
-    )
-    hyper_model.contact = contact
+    # Penalty contact (contract §1.4, §3.5): one full-order ObstacleContact per obstacle,
+    # projected on the reduced basis by ReducedObstacleContact. Default parameters.
+    E_brain = surface_modulus(coupled_domain)
+    skull_contact = ObstacleContact(contact_surface, [skull_obstacle], youngs_modulus=E_brain,
+                                    n_dofs=coupled_domain.n_dofs, potential="penalty")
+    probe_contact = ObstacleContact(contact_surface, [probe_obstacle], youngs_modulus=E_brain,
+                                    n_dofs=coupled_domain.n_dofs, potential="penalty")
+    reduced_skull = ReducedObstacleContact(hyper_model, skull_contact)
+    reduced_probe = ReducedObstacleContact(hyper_model, probe_contact)
+    contacts = [reduced_skull, reduced_probe]
 
     console.print(
-        f"  • Obstacle 1 (Skull)    : [cyan]{skull_obstacle.__class__.__name__}[/cyan] "
-        f"({skull_poly.n_points:,} vertices, {skull_poly.n_cells:,} facets)"
+        f"  • Obstacle 1 (Skull)    : [cyan]MeshObstacle[/cyan] ({skull_poly.n_points:,} vertices, {skull_poly.n_cells:,} facets, "
+        f"inner surface offset {SKULL_INNER_OFFSET} mm)"
     )
     console.print(
-        f"  • Obstacle 2 (Probe)    : [cyan]{probe_obstacle.__class__.__name__}[/cyan] "
-        f"(R = {probe_radius:.1f} mm at [{probe_center[0]:.1f}, {probe_center[1]:.1f}, {probe_center[2]:.1f}] mm)"
+        f"  • Obstacle 2 (Probe)    : [cyan]SphereObstacle[/cyan] (R = {probe_radius:.1f} mm, start 2 mm above the cortex)"
     )
-    console.print(
-        f"  • Contact Scheme        : [bold green]{contact.formulation.upper()}[/bold green] "
-        f"(kp = {args.k_penalty:.2f} N/mm)"
-    )
+    console.print(f"  • Contact Scheme        : [bold green]PENALTY[/bold green] (k_n = {skull_contact.stiffness:.4g}, κ̂ E / h̄)")
+    check_mode_spikes(console, basis, contact_surface)
+
+    if args.verify:
+        console.print("\n[bold yellow][Gate] Probe indentation at untrained positions[/bold yellow]")
+        run_probe_gate(console, coupled_domain, dirichlet, contact_surface, vertex_normals, gate_vertices,
+                       hyper_model, cache_dir.parent / "fom_probe_gate.npz", args.probe_depth)  # shared with 1102
+        return
 
     # --------------------------------------------------------------------------
     # [6/6] Real-Time Dynamic Simulation (Generalized-alpha)
@@ -651,7 +878,7 @@ def main() -> None:
     )
     solver = HyperReducedDynamicSolver(
         model=hyper_model,
-        contact=contact,
+        contact=contacts,
         dt=args.dt,
         spectral_radius=args.spectral_radius,
         nr_max_iter=15,
@@ -720,24 +947,24 @@ def main() -> None:
         for step_idx in range(1, args.steps + 1):
             t_curr = step_idx * args.dt
 
-            # Advance indenter deeper into cortex during steps 15-35
+            # Advance the indenter 0.25 mm per step along the inward normal during steps 15-35
+            # (5 mm travel from 2 mm above the cortex: 3 mm indentation)
             if 15 <= step_idx <= 35:
-                probe_center[1] -= 0.20  # -Y direction indentation
-                probe_obstacle.center = tuple(probe_center)
+                probe_center -= 0.25 * vertex_normals[tip_vertex]
+                probe_obstacle.set_pose(probe_center)
 
             t_start = time.perf_counter()
             u_r_step = solver.step()
             t_end = time.perf_counter()
             step_times.append(t_end - t_start)
 
-            telemetry = contact.get_telemetry()
-            contact_force_history.append(telemetry.total_contact_force_norm)
-            max_penetration_history.append(telemetry.max_penetration)
+            diags = [c.compute_diagnostics(u_r_step) for c in contacts]
+            contact_force_history.append(sum(d.total_normal_force for d in diags))
+            max_penetration_history.append(max(d.max_penetration for d in diags))
 
-            # Strict tangent symmetry check: K_r == K_r^T
+            # Tangent symmetry check: K_r == K_r^T
             _, K_r_t = hyper_model.evaluate_forces_and_stiffness(u_r_step)
-            _, K_r_c = contact.evaluate_reduced_forces_and_stiffness(u_r_step)
-            K_r = K_r_t + K_r_c
+            K_r = K_r_t + sum(c.evaluate_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
             symm_err = float(np.linalg.norm(K_r - K_r.T, ord="fro"))
             symmetry_errors.append(symm_err)
 
@@ -747,24 +974,8 @@ def main() -> None:
                 u_brain_3d = u_full_coupled[: 3 * mesh.n_nodes].reshape(-1, 3)
 
                 f_contact_nodes = np.zeros((mesh.n_nodes, 3), dtype=np.float64)
-                if telemetry.num_active > 0 and len(contact.candidate_indices) > 0:
-                    x_surf = (
-                        contact.reference_surface_nodes
-                        + contact.surface_basis.reconstruct_surface_displacements(
-                            u_r_step
-                        )
-                    )
-                    x_cand = x_surf[contact.candidate_indices]
-                    query = contact.detector.query(x_cand, tolerance=contact.tolerance)
-                    active_mask = query.gaps <= contact.tolerance
-                    for cand_loc in np.flatnonzero(active_mask):
-                        s_idx = contact.candidate_indices[cand_loc]
-                        g_nid = surf_nodes[s_idx]
-                        pen = max(-query.gaps[cand_loc], 0.0)
-                        fn = contact.k_penalty * pen
-                        if contact.formulation == "augmented_lagrangian":
-                            fn = max(0.0, float(contact.multipliers[cand_loc] + fn))
-                        f_contact_nodes[g_nid] = fn * query.normals[cand_loc]
+                for c in contacts:
+                    f_contact_nodes[contact_surface.vertex_nodes] += c.compute_surface_forces(u_r_step)
 
                 writer.add_timestep(
                     time=t_curr,
@@ -787,7 +998,7 @@ def main() -> None:
 
         summary_table.add_row(
             "Dynamic Status",
-            "[bold green]CONVERGED (All 50 Steps Resolved)[/bold green]",
+            f"{stats.steps_completed} / {args.steps} steps (Newton iterations total {stats.total_nr_iterations})",
         )
         summary_table.add_row(
             "Volumetric Core", f"{mesh.n_elements:,} Tet4 elements (Brain Parenchyma)"
@@ -819,8 +1030,9 @@ def main() -> None:
         summary_table.add_row("Max Gravitational Sag", f"{max_sag:.2f} mm")
         summary_table.add_row("Lesion Target Drift", f"{l_mag:.2f} mm")
         summary_table.add_row(
-            "Max Contact Reaction Force", f"{max(contact_force_history):.2f} N"
+            "Max Contact Normal Force", f"{max(contact_force_history):.4g} µN (skull + probe)"
         )
+        summary_table.add_row("Max Penalty Penetration", f"{max(max_penetration_history):.3f} mm")
         summary_table.add_row(
             "Exported Time-Series", ", ".join(f.name for f in writer.exported_files)
         )
@@ -979,7 +1191,6 @@ def main() -> None:
         "  [U/O] Axial   ±2 mm (±Z)\n\n"
         "Fluid & Contact Mechanics:\n"
         "  [B]   CSF Buoyancy / Drainage\n"
-        "  [C]   Toggle AL / Penalty\n"
         "  [V]   Toggle Skull Contact\n"
         "  [P]   Toggle Indenter Contact\n"
         "  [X]   Cycle Skull Opacity\n"
@@ -1005,13 +1216,8 @@ def main() -> None:
     }
 
     def sync_active_obstacles() -> None:
-        active_obs = []
-        if contact_state["skull_enabled"]:
-            active_obs.append(skull_obstacle)
-        if contact_state["probe_enabled"]:
-            active_obs.append(probe_obstacle)
-        collision_detector._obstacles[:] = active_obs
-        contact.reset_state()
+        solver.contacts = [c for c, on in ((reduced_skull, contact_state["skull_enabled"]),
+                                           (reduced_probe, contact_state["probe_enabled"])) if on]
 
     def toggle_skull_contact() -> None:
         contact_state["skull_enabled"] = not contact_state["skull_enabled"]
@@ -1043,12 +1249,6 @@ def main() -> None:
         skull_op_idx = (skull_op_idx + 1) % len(skull_opacities)
         skull_actor.GetProperty().SetOpacity(skull_opacities[skull_op_idx])
 
-    def toggle_contact_formulation():
-        new_form = contact.toggle_formulation()
-        console.print(
-            f"[bold cyan]Contact Formulation Toggled:[/bold cyan] {new_form.upper()}"
-        )
-
     def cycle_csf_state():
         new_mode = csf_state.cycle()
         console.print(
@@ -1059,7 +1259,7 @@ def main() -> None:
         probe_center[0] += dx
         probe_center[1] += dy
         probe_center[2] += dz
-        probe_obstacle.center = tuple(probe_center)
+        probe_obstacle.set_pose(probe_center)
         R = orientation.rotation_matrix
         probe_actor.GetMapper().SetInputData(
             build_probe_geometry(probe_center @ R.T, R)
@@ -1086,8 +1286,8 @@ def main() -> None:
         skull_actor.GetProperty().SetColor(0.88, 0.88, 0.88)
         probe_actor.GetProperty().SetColor(0.81, 0.85, 0.86)
         probe_actor.GetProperty().SetOpacity(0.95)
-        probe_center[:] = [4.7, 76.0, -4.6]
-        probe_obstacle.center = tuple(probe_center)
+        probe_center[:] = probe_home
+        probe_obstacle.set_pose(probe_center)
         sync_active_obstacles()
         solver.reset_state()
         R = orientation.rotation_matrix
@@ -1105,8 +1305,6 @@ def main() -> None:
     # Hotkey registrations
     plotter.add_key_event("x", cycle_skull_opacity)
     plotter.add_key_event("X", cycle_skull_opacity)
-    plotter.add_key_event("c", toggle_contact_formulation)
-    plotter.add_key_event("C", toggle_contact_formulation)
     plotter.add_key_event("v", toggle_skull_contact)
     plotter.add_key_event("V", toggle_skull_contact)
     plotter.add_key_event("p", toggle_probe_contact)
@@ -1214,7 +1412,7 @@ def main() -> None:
             lesion_grid.points = (initial_lesion_points + u_lesion) @ R.T
 
             # Telemetry HUD
-            telem = contact.get_telemetry()
+            diags = [c.compute_diagnostics(solver.u_r) for c in solver.contacts]
             st = solver.get_stats()
             l_vec, l_mag, max_sag, _, _ = evaluate_shift_metrics()
 
@@ -1223,12 +1421,11 @@ def main() -> None:
 
             hud_lines = [
                 "Simulation 1303: Solid-Shell Brain Shift & Dual Contact",
-                f"  Formulation [C]  : {contact.formulation.upper()}",
+                "  Contact          : PENALTY (contact v2)",
                 f"  Skull Contact [V]: {skull_status}   | Indenter Contact [P]: {probe_status}",
-                f"  Active Contacts  : {telem.num_active} candidate points",
-                f"  Max Penetration  : {telem.max_penetration:5.3f} mm",
-                f"  Max Contact Force: {telem.max_contact_force:5.3f} N",
-                f"  Total Force Norm : {telem.total_contact_force_norm:5.3f} N",
+                f"  Active Contacts  : {sum(d.n_active for d in diags)} surface vertices",
+                f"  Max Penetration  : {max([d.max_penetration for d in diags], default=0.0):5.3f} mm",
+                f"  Normal Force     : {sum(d.total_normal_force for d in diags):8.1f} µN",
                 "",
                 "CSF Fluid Mechanics & Intracranial Pressure",
                 f"  CSF State [B]    : {csf_state.mode_name}",

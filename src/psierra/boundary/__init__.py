@@ -17,6 +17,7 @@ from psierra.boundary.load import (
     GravityLoad,
     HydrostaticPressureLoad,
     BuoyancyLoad,
+    HertzPatchLoad,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "GravityLoad",
     "HydrostaticPressureLoad",
     "BuoyancyLoad",
+    "HertzPatchLoad",
 ]

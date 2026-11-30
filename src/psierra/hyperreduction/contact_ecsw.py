@@ -26,7 +26,7 @@ from psierra.damping.rayleigh import RayleighDamping
 from psierra.reduction.basis import PODBasis, EnrichedPODBasis
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
 from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.contact import HyperReducedRigidContact
+from psierra.hyperreduction.contact import ReducedObstacleContact
 
 
 @dataclass
@@ -650,7 +650,7 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
     Combines:
     - EnrichedPODBasis: Orthonormal basis capturing global bulk modes + localized contact indentation.
     - ContactAwareReducedIntegrationDomain: Clustered cubature mesh directly supporting contact interface.
-    - HyperReducedRigidContact or two-way contact operators.
+    - ReducedObstacleContact or two-way contact operators.
 
     Guarantees:
     - Strict Tangent Stiffness Symmetry: K_r = K_r^T (variational energy conservation).
@@ -666,7 +666,7 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
         damping: RayleighDamping | None = None,
         f_ext_base: np.ndarray | None = None,
         surface_nodes: np.ndarray | None = None,
-        contact: HyperReducedRigidContact | None = None,
+        contact: ReducedObstacleContact | None = None,
     ) -> None:
         super().__init__(
             domain=domain,
@@ -678,7 +678,7 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
             surface_nodes=surface_nodes,
         )
         self.contact_rid: ContactAwareReducedIntegrationDomain = rid
-        self.contact: HyperReducedRigidContact | None = contact
+        self.contact: ReducedObstacleContact | None = contact
 
     @property
     def is_enriched(self) -> bool:
