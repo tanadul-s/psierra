@@ -31,7 +31,7 @@ class MultiBodySystem(Domain):
     - Block-diagonal mass matrix: M = diag(M_1, M_2, ...).
     - Block-diagonal tangent stiffness matrix: K_tan = diag(K_1, K_2, ...).
     - Concatenated internal force vector: F_int = [F_int,1; F_int,2; ...].
-    - Assembly-level contact interaction definition: system.add_contact_pair(slave, master, ...).
+    - Contact potentials registered with system.add_contact(SurfaceContact | ObstacleContact).
     - Transparent solver compatibility with NonlinearStaticAnalysis and NonlinearDynamicAnalysis.
     """
 
@@ -50,8 +50,8 @@ class MultiBodySystem(Domain):
             {name: domain} or as an ordered sequence of domains.
         names : Sequence[str], optional
             Descriptive names for each body (when bodies is a sequence).
-        contacts : Sequence[RigidContact | DeformableContact | Any], optional
-            Contact interaction constraints defined between bodies or obstacles.
+        contacts : Sequence[SurfaceContact | ObstacleContact], optional
+            Contact potentials on the system's global numbering (see ``add_contact``).
         named_bodies : Domain
             Additional body domains passed as keyword arguments:
             MultiBodySystem(Beam=beam, Floor=floor).
@@ -226,306 +226,21 @@ class MultiBodySystem(Domain):
         return u_body.reshape(-1, 3)
 
     def add_contact(self, contact: Any) -> None:
+        """Register a contact potential (``SurfaceContact`` or ``ObstacleContact``).
+
+        The contact must already be built on this system's global numbering:
+        its ``ContactSurface`` objects carry the body's DOF and node offsets
+        (``ContactSurface.from_domain(body, body_index=i,
+        dof_offset=self.get_body_dof_slice(i).start, node_offset=...)``).
+        Analyses use ``system.contacts`` when no ``contact`` argument is given.
+
+        Raises:
+            ValueError: if the contact's ``n_dofs`` differs from the system's.
         """
-        Registers a contact constraint on the multi-body system.
-        Automatically binds DOF offsets if the contact's slave domain is a constituent body.
-        """
-        slave = getattr(contact, "slave", getattr(contact, "domain", None))
-        if slave is not None and slave in self._bodies:
-            contact.dof_offset = int(self.get_body_dof_slice(slave).start)
+        n = getattr(contact, "n_dofs", None)
+        if n is not None and int(n) != self._n_dofs:
+            raise ValueError(f"Contact n_dofs = {n} does not match the system ({self._n_dofs})")
         self._contacts.append(contact)
-
-    def add_contact_pair(
-        self,
-        slave: str | int | Domain,
-        master: str | int | Domain | Any,
-        k_penalty: float = 1e4,
-        c_damping: float = 0.0,
-        friction: float = 0.0,
-        slave_nodes: Sequence[int] | np.ndarray | None = None,
-        formulation: Literal["penalty", "augmented_lagrangian"] = "penalty",
-        **kwargs: Any,
-    ) -> Any:
-        """
-        Defines and registers a contact interaction between two assembly bodies
-        or an assembly body and an external obstacle.
-
-        Parameters:
-        -----------
-        slave : str, int, or Domain
-            Deformable body undergoing contact (name, index, or domain).
-        master : str, int, Domain, or CollisionShape
-            Master obstacle or target domain (name, index, domain, or collision shape).
-        k_penalty : float, default=1e4
-            Normal penalty contact stiffness in N/mm.
-        c_damping : float, default=0.0
-            Contact velocity damping coefficient in N*s/mm.
-        friction : float, default=0.0
-            Friction coefficient.
-        slave_nodes : Sequence[int] or np.ndarray, optional
-            Specific candidate contact nodes on the slave body (defaults to surface nodes).
-        formulation : {'penalty', 'augmented_lagrangian'}, default='penalty'
-            Contact formulation method.
-
-        Returns:
-        --------
-        contact : RigidContact or DeformableContact
-            The registered contact interaction constraint.
-        """
-        from psierra.boundary.contact import (
-            RigidContact,
-            DeformableContact,
-            SelfContact,
-        )
-        from psierra.boundary.mortar import MortarContact
-
-        # Route method="mortar" to add_mortar_contact
-        if kwargs.get("method") == "mortar" or kwargs.get("contact_type") == "mortar":
-            kwargs_mortar = {k: v for k, v in kwargs.items() if k not in ("method", "contact_type")}
-            return self.add_mortar_contact(
-                slave=slave,
-                master=master,
-                k_penalty=k_penalty,
-                c_damping=c_damping,
-                friction=friction,
-                slave_nodes=slave_nodes,
-                formulation=formulation,
-                **kwargs_mortar,
-            )
-
-        slave_body = self[slave] if isinstance(slave, (str, int)) else slave
-        master_obj = (
-            self[master]
-            if (isinstance(master, (str, int)) and master in self)
-            else master
-        )
-
-        # Route slave == master to SelfContact
-        if slave_body is master_obj:
-            return self.add_self_contact(
-                body=slave_body,
-                contact_nodes=slave_nodes,
-                k_penalty=k_penalty,
-                c_damping=c_damping,
-                friction=friction,
-                formulation=formulation,
-                **kwargs,
-            )
-
-        slave_idx = self.get_body_index(slave_body)
-        slave_offset = int(self._dof_offsets[slave_idx])
-        dofs_per_node = getattr(slave_body, "dofs_per_node", 3)
-
-        # Detect whether master is a flexible continuum Domain
-        is_deformable_master = (
-            hasattr(master_obj, "mesh")
-            and hasattr(master_obj.mesh, "surface")
-            and hasattr(master_obj, "n_dofs")
-        )
-
-        if is_deformable_master:
-            master_idx = (
-                self.get_body_index(master_obj) if master_obj in self else None
-            )
-            master_offset = (
-                int(self._dof_offsets[master_idx]) if master_idx is not None else 0
-            )
-
-            contact = DeformableContact(
-                slave=slave_body,
-                master=master_obj,
-                slave_nodes=slave_nodes,
-                k_penalty=k_penalty,
-                c_damping=c_damping,
-                friction=friction,
-                slave_offset=slave_offset,
-                master_offset=master_offset,
-                domain=self,
-                formulation=formulation,
-                **kwargs,
-            )
-        else:
-            # Rigid obstacle or CollisionShape
-            contact = RigidContact(
-                slave=slave_body,
-                master=master_obj,
-                slave_nodes=slave_nodes,
-                k_penalty=k_penalty,
-                c_damping=c_damping,
-                friction=friction,
-                dof_offset=slave_offset,
-                dofs_per_node=dofs_per_node,
-                domain=self,
-                formulation=formulation,
-                **kwargs,
-            )
-
-        self._contacts.append(contact)
-        return contact
-
-    def add_mortar_contact(
-        self,
-        slave: str | int | Domain,
-        master: str | int | Domain | Any,
-        k_penalty: float = 1e4,
-        c_damping: float = 0.0,
-        friction: float = 0.0,
-        slave_nodes: Sequence[int] | np.ndarray | None = None,
-        formulation: Literal["penalty", "augmented_lagrangian"] = "penalty",
-        search_radius: float = 10.0,
-        tolerance: float = 0.0,
-        gamma_cap: float = 1.0,
-        max_multiplier_step: float | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        """
-        Defines and registers a segment-to-segment Mortar contact interaction constraint.
-
-        Uses Wohlmuth biorthogonal dual shape functions, satisfying the contact
-        patch test across non-conforming mesh interfaces without node-to-segment
-        overconstraining or directional facet-edge chattering.
-
-        Parameters:
-        -----------
-        slave : str, int, or Domain
-            Deformable slave body undergoing contact.
-        master : str, int, Domain, or surface obstacle
-            Target master body (deformable domain or rigid surface).
-        k_penalty : float, default=1e4
-            Normal penalty contact stiffness in N/mm.
-        c_damping : float, default=0.0
-            Contact velocity damping coefficient in N*s/mm.
-        friction : float, default=0.0
-            Friction coefficient.
-        slave_nodes : Sequence[int] or np.ndarray, optional
-            Candidate contact nodes on the slave body (defaults to surface nodes).
-        formulation : {'penalty', 'augmented_lagrangian'}, default='penalty'
-            Contact enforcement scheme.
-        search_radius : float, default=10.0
-            Broad-phase AABB distance threshold in mm.
-        tolerance : float, default=0.0
-            Geometric contact tolerance in mm.
-
-        Returns:
-        --------
-        contact : MortarContact
-            The registered Mortar contact interaction constraint.
-        """
-        from psierra.boundary.mortar import MortarContact
-
-        slave_body = self[slave] if isinstance(slave, (str, int)) else slave
-        master_obj = (
-            self[master]
-            if (isinstance(master, (str, int)) and master in self)
-            else master
-        )
-
-        slave_idx = self.get_body_index(slave_body)
-        slave_offset = int(self._dof_offsets[slave_idx])
-
-        is_deformable_master = (
-            hasattr(master_obj, "mesh")
-            and hasattr(master_obj.mesh, "surface")
-            and hasattr(master_obj, "n_dofs")
-        )
-        master_idx = (
-            self.get_body_index(master_obj)
-            if (is_deformable_master and master_obj in self)
-            else None
-        )
-        master_offset = (
-            int(self._dof_offsets[master_idx]) if master_idx is not None else 0
-        )
-
-        contact = MortarContact(
-            slave=slave_body,
-            master=master_obj,
-            slave_nodes=slave_nodes,
-            k_penalty=k_penalty,
-            c_damping=c_damping,
-            friction=friction,
-            slave_offset=slave_offset,
-            master_offset=master_offset,
-            domain=self,
-            formulation=formulation,
-            search_radius=search_radius,
-            tolerance=tolerance,
-            gamma_cap=gamma_cap,
-            max_multiplier_step=max_multiplier_step,
-            **kwargs,
-        )
-        self._contacts.append(contact)
-        return contact
-
-    def add_self_contact(
-        self,
-        body: str | int | Domain,
-        contact_nodes: Sequence[int] | np.ndarray | None = None,
-        k_penalty: float | Literal["auto"] = 1e4,
-        c_damping: float = 0.0,
-        friction: float = 0.0,
-        formulation: Literal["penalty", "augmented_lagrangian"] = "penalty",
-        *,
-        thickness_buffer: float | Literal["auto"] = 0.0,
-        buffer_ratio: float = 0.15,
-        consistent_orientation_filter: bool = False,
-        smoothed_normals: bool = False,
-        **kwargs: Any,
-    ) -> Any:
-        """
-        Defines and registers a self-contact interaction constraint on an assembly body.
-
-        Parameters:
-        -----------
-        body : str, int, or Domain
-            Deformable body undergoing self-contact (name, index, or domain).
-        contact_nodes : Sequence[int] or np.ndarray, optional
-            Candidate contact nodes on the body (defaults to all surface nodes).
-        k_penalty : float or 'auto', default=1e4
-            Normal penalty contact stiffness in N/mm.
-        c_damping : float, default=0.0
-            Contact velocity damping coefficient in N*s/mm.
-        friction : float, default=0.0
-            Friction coefficient.
-        formulation : {'penalty', 'augmented_lagrangian'}, default='penalty'
-            Contact formulation method.
-        thickness_buffer : float or 'auto', default=0.0
-            Proximity thickness buffer delta_buffer = buffer_ratio * h_e (Milestone 1.5).
-        buffer_ratio : float, default=0.15
-            Buffer ratio relative to characteristic surface element edge length.
-        consistent_orientation_filter : bool, default=False
-            Reject candidate pairs whose reference normals point in opposite directions or share edges.
-        smoothed_normals : bool, default=False
-            Enable C1 vertex normal smoothing to eliminate facet-edge force chattering.
-
-        Returns:
-        --------
-        contact : SelfContact
-            The registered self-contact constraint.
-        """
-        from psierra.boundary.contact import SelfContact
-
-        target_body = self[body] if isinstance(body, (str, int)) else body
-        body_idx = self.get_body_index(target_body)
-        dof_offset = int(self._dof_offsets[body_idx])
-
-        contact = SelfContact(
-            domain=target_body,
-            contact_nodes=contact_nodes,
-            k_penalty=k_penalty,
-            c_damping=c_damping,
-            friction=friction,
-            dof_offset=dof_offset,
-            formulation=formulation,
-            thickness_buffer=thickness_buffer,
-            buffer_ratio=buffer_ratio,
-            consistent_orientation_filter=consistent_orientation_filter,
-            smoothed_normals=smoothed_normals,
-            **kwargs,
-        )
-
-        self._contacts.append(contact)
-        return contact
 
     @property
     def current_nodes(self) -> np.ndarray:

@@ -1,7 +1,8 @@
 """Classical Hertzian Contact Mechanics: Exact Closed-Form Analytical Solutions.
 
-Milestone 1.1 of Loop 3 Contact Mechanics Overhaul in Project Sierra.
----------------------------------------------------------------------
+Analytical reference for contact examples and tests (Johnson, *Contact
+Mechanics*, 1985, §4.2 and §4.3; moved from ``psierra.contact`` in contact v2
+Phase 4).
 Provides exact analytical ground truth for non-conforming frictionless elastic
 contact formulations, disentangled from soft-tissue large deformations:
 1. Spherical Contact:

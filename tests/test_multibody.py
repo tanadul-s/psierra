@@ -190,10 +190,10 @@ class TestMultiBodySolverIntegration:
         assert vtu_file.exists()
 
 
-    def test_multi_body_dict_init_and_contact_pair(
+    def test_multi_body_dict_init_and_add_contact(
         self, five_tet_cube_mesh: VolumetricMesh
     ) -> None:
-        from psierra.collision import RigidPlane
+        from psierra.contact import ContactSurface, ObstacleContact, PlaneObstacle
 
         params = IsotropicElasticParameters()
         params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
@@ -212,14 +212,18 @@ class TestMultiBodySolverIntegration:
         assert system.get_body_dof_slice("Cube1") == slice(0, body_1.n_dofs)
         assert system.get_body_dof_slice("Cube2") == slice(body_1.n_dofs, system.n_dofs)
 
-        # 2. Clean assembly contact pair definition without circular references
-        floor = RigidPlane(origin=[0.0, -1.0, 0.0], normal=[0.0, 1.0, 0.0])
-        contact = system.add_contact_pair(
-            slave="Cube1", master=floor, k_penalty=2e4, c_damping=5.0
-        )
+        # 2. Contact v2 registration on the system's global numbering (second body, offset DOFs)
+        off = system.get_body_dof_slice("Cube2").start
+        surface = ContactSurface.from_domain(body_2, body_index=1, dof_offset=off, node_offset=off // 3)
+        assert surface.vertex_dofs.min() >= off
+        floor = PlaneObstacle([0.0, -1.0, 0.0], [0.0, 1.0, 0.0])
+        contact = ObstacleContact(surface, [floor], youngs_modulus=1000.0, n_dofs=system.n_dofs)
+        system.add_contact(contact)
         assert len(system.contacts) == 1
         assert system.contacts[0] is contact
-        assert contact.k_penalty == 2e4
-        assert contact.c_damping == 5.0
-        assert contact.dof_offset == 0
+
+        # 3. A contact built for a different DOF count is rejected
+        wrong = ObstacleContact(ContactSurface.from_domain(body_1), [floor], youngs_modulus=1000.0, n_dofs=body_1.n_dofs)
+        with pytest.raises(ValueError):
+            system.add_contact(wrong)
 

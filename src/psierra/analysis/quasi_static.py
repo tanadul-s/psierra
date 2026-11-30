@@ -11,10 +11,6 @@ from psierra.boundary import (
     DirichletManager,
     DirichletConstraint,
     DirichletBoundaryCondition,
-    RigidContact,
-    DeformableContact,
-    SelfContact,
-    MortarContact,
 )
 from psierra.solver.sparse_linear_solver import SparseLinearSolver, DirectSolver
 from psierra.analysis.base import Analysis

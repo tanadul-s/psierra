@@ -624,8 +624,9 @@ def test_parallel_edge_pair_is_differentiable_for_point_fraction_one() -> None:
 
 @pytest.mark.parametrize("where", ["vertex", "near_edge", "near_vertex"])
 def test_projected_hessian_is_psd_with_negative_weight_terms(where: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Negative-weight PE terms: the per-term projection still gives a PSD matrix (caveat iv),
-    which differs from the true (unprojected) Hessian."""
+    """Negative-weight PE terms: the projected Newton matrix (per-point projection, caveat iv) is PSD,
+    differs from the true (unprojected) Hessian, and only adds a PSD part to it. Accuracy of the
+    per-point projection is tested in test_contact_v2_point_hessian."""
     XL, FL = grid_sheet(8, 8, 1.0, diagonal="same")
     XL[:, 2] += 0.005 * np.random.default_rng(1).standard_normal(len(XL))
     sc, x, i, dhat, _ = _probe_model(XL, FL, FLAT_POSITIONS[where], 0.4, rho=0.1, z0=0.02)

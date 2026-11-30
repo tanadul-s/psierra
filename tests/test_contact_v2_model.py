@@ -834,16 +834,27 @@ def test_point_fraction_validation() -> None:
 
 
 @pytest.mark.parametrize("name", ["rotated", "near_edge", "self_contact"])
-def test_energy_is_affine_in_point_fraction(name: str) -> None:
-    """E(α) = α E_s + (1 − α) E_w: E(3/4) = (E(1) + E(1/2))/2, same for gradient and Hessian."""
+def test_energy_is_affine_in_point_fraction(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """E(α) = α E_s + (1 − α) E_w: E(3/4) = (E(1) + E(1/2))/2, same for the gradient and the exact Hessian.
+
+    Every term weight is affine in α, so E_c, ∇E_c and the *unprojected* ∇²E_c are
+    affine in α; these are checked. The PSD-projected Newton matrix is not
+    required to be affine and is not checked: since the per-point projection
+    (contract §1.3a caveat iv) sums all point terms of x before clamping, the
+    α-weighted Ψ_s terms and the (1 − α)-weighted Ψ_w point–edge corrections of
+    the same point share one projected block, and P(α A + (1 − α) B) is not
+    affine in α when A and B have different negative eigenspaces. (Affinity held
+    for the former per-term projection only because each term has a single
+    fixed-sign weight and P(λM) = λ P(M) for λ > 0; positive homogeneity is
+    still checked in test_contact_v2_point_hessian.)
+    """
     surfaces, x, _, self_contact = _patch(name)
     sc = {a: _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=a) for a in (1.0, 0.75, 0.5)}
     E = {a: c.compute_energy(x) for a, c in sc.items()}
     assert E[0.75] == pytest.approx(0.5 * (E[1.0] + E[0.5]), rel=1e-12)
     g = {a: c.compute_gradient(x) for a, c in sc.items()}
     np.testing.assert_allclose(g[0.75], 0.5 * (g[1.0] + g[0.5]), rtol=0, atol=1e-11 * np.abs(g[0.5]).max())
-    # Projected Hessian too: every term weight is affine in α with a fixed sign (merged PE weights are
-    # sums of two negative weights), and proj(λ M) = λ proj(M) for λ > 0.
+    _unprojected(monkeypatch)
     H = {a: c.compute_hessian(x).toarray() for a, c in sc.items()}
     np.testing.assert_allclose(H[0.75], 0.5 * (H[1.0] + H[0.5]), rtol=0, atol=1e-10 * np.abs(H[0.5]).max())
 

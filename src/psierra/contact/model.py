@@ -185,6 +185,8 @@ class _TermGroup:
     dofs: np.ndarray  # (N, 3k)
     distance: np.ndarray  # (N,)
     normal_force: np.ndarray  # (N,) signed -∂E_k/∂d_k
+    vertices: np.ndarray | None = None  # (N, k) local surface vertices (first = the point x for point terms)
+    point_term: bool = False  # PT / PE / PP term of Ψ_s(x) (first vertex is x), not an edge–edge term
 
 
 class SurfaceContact:
@@ -227,9 +229,17 @@ class SurfaceContact:
     nonzero energy and in-plane forces from point–triangle terms one ring
     outside St(x) (strict xfail
     ``test_flat_sheet_with_short_edges_has_no_self_contact_energy``).
-    Correction terms have negative weights; per-term PSD
-    projection keeps the assembled Hessian PSD but is a coarser approximation
-    than projecting the summed Ψ_s.
+    Correction terms have negative weights. The Newton matrix therefore
+    projects the summed point terms per point, not each term (see
+    ``compute_hessian``): it is symmetric PSD and never below the exact
+    Hessian (tested). At α = 1 its curvature along random directions is within
+    ~1.0–1.4× of finite differences (per-term projection: 1.6–12.7×,
+    tests/test_contact_v2_point_hessian.py). Known limitations (strict xfails):
+    for α < 1 the Ψ_w corrections are grouped with the point y instead of
+    their edge, so the matrix is much coarser (relative error ~3 vs 0.2–0.3
+    at α = 1); and the exact Hessian is wrong laterally when a point lies
+    exactly above a vertex or edge midpoint of the other surface (each term
+    picks its distance branch independently at the tie; gradient unaffected).
 
     Args:
         surfaces: contact surfaces (one per body), with global vertex rows and DOFs.
@@ -561,6 +571,8 @@ class SurfaceContact:
                     dofs=self.vertex_dofs[verts[act]].reshape(-1, 3 * k),
                     distance=d,
                     normal_force=-w * b.first * 2.0 * d,  # -∂(w b)/∂d, b' = db/ds <= 0
+                    vertices=verts[act],
+                    point_term=kind is not EdgeEdgeDistance,
                 )
             )
         return groups
@@ -593,13 +605,79 @@ class SurfaceContact:
         return grad
 
     def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
-        """Sum of per-term PSD-projected Hessians (n_dofs, n_dofs) [F/L], friction included."""
+        """PSD-projected contact Hessian (n_dofs, n_dofs) [F/L], friction included.
+
+        Point terms (point–triangle, point–edge, point–point; all terms of
+        Ψ_s(x), plus for α < 1 the merged Ψ_w point–edge corrections) are summed
+        per point x over the union of their vertices, and each per-point sum
+        ∇²(Σ_k w_k b_k) is projected to PSD (eigenvalues clamped at zero).
+        Edge–edge terms (α < 1) are projected one by one.
+
+        Why per point: Ψ_s contains negative-weight correction terms. Projecting
+        each term separately clamps their (negative) Hessians to about zero
+        while the positive terms stay, so the matrix over-estimates the
+        curvature (measured 1.84× along the Newton direction on a self-contact
+        slit closure, with linear Newton convergence and a failed step). The
+        sum per point cancels as the energy does; where that sum is PSD the
+        projection leaves it exact (contract §1.3a caveat iv).
+
+        Numerics: points are bucketed by their number of distinct vertices m,
+        each bucket is assembled into padded (P, 3m, 3m) blocks with
+        ``np.add.at`` and projected with one batched ``eigh``.
+        """
         H = spsp.csr_matrix((self.n_dofs, self.n_dofs))
+        point_groups = []
         for g in self._pair_terms(x, with_hessian=True):
-            H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.project_psd(g.hessian))
+            if g.point_term:
+                point_groups.append(g)
+            else:
+                H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.project_psd(g.hessian))
+        if point_groups:
+            H = H + self._point_projected_hessian(point_groups)
         if self.friction is not None:
             H = H + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs)
         return H.tocsr()
+
+    def _point_projected_hessian(self, groups: list[_TermGroup]) -> spsp.csr_matrix:
+        """Σ_x P(Σ_{k ∋ x} ∇²E_k): per-point sums of point-term Hessians, each projected to PSD."""
+        n_v = len(self.vertex_nodes)
+        term_vertices = [g.vertices for g in groups]
+        term_hessians = [g.hessian for g in groups]
+        # Distinct (point, vertex) pairs give each point its local vertex list.
+        pv_point = np.concatenate([np.repeat(v[:, 0], v.shape[1]) for v in term_vertices])
+        pv_vertex = np.concatenate([v.ravel() for v in term_vertices])
+        pv_keys = np.unique(pv_point * n_v + pv_vertex)
+        key_point = pv_keys // n_v
+        unique_points, first, counts = np.unique(key_point, return_index=True, return_counts=True)
+        rows, cols, vals = [], [], []
+        for m in np.unique(counts):
+            sel = np.flatnonzero(counts == m)  # points with m distinct vertices
+            P = len(sel)
+            block = np.zeros((P, 3 * m, 3 * m))
+            slot_of_point = np.full(n_v, -1, dtype=np.int64)
+            slot_of_point[unique_points[sel]] = np.arange(P)
+            for verts, hess in zip(term_vertices, term_hessians):
+                k = verts.shape[1]
+                pidx = slot_of_point[verts[:, 0]]
+                mask = pidx >= 0
+                if np.any(mask):
+                    v, h, pi = verts[mask], hess[mask], pidx[mask]
+                    # Local index of each term vertex inside its point's sorted vertex list.
+                    local = np.searchsorted(pv_keys, v[:, :1] * n_v + v) - first[sel][pi][:, None]
+                    comp = (3 * local[:, :, None] + np.arange(3)).reshape(len(v), 3 * k)
+                    np.add.at(block, (pi[:, None, None], comp[:, :, None], comp[:, None, :]), h)
+            block = _Assembly.project_psd(block)
+            # Global DOFs of each point's local vertex list.
+            local_vertices = pv_keys[first[sel][:, None] + np.arange(m)] % n_v
+            dofs = self.vertex_dofs[local_vertices].reshape(P, 3 * m)
+            rows.append(np.repeat(dofs, 3 * m, axis=1).ravel())
+            cols.append(np.tile(dofs, (1, 3 * m)).ravel())
+            vals.append(block.ravel())
+        Hp = spsp.coo_matrix(
+            (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(self.n_dofs, self.n_dofs)
+        ).tocsr()
+        Hp.sum_duplicates()
+        return Hp
 
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:
         """Largest α ∈ (0, 1] keeping every PT and EE candidate at distance >= (1 − η) d(0).

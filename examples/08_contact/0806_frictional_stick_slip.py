@@ -1,270 +1,227 @@
 """
-Simulation 0808: Exact Coulomb Stick-Slip Friction — Dynamic Sliding Block on Rigid Floor.
-========================================================================================
-Demonstrates:
-1. 3D Active-Set Coulomb Friction Formulation via Elastoplastic Return Mapping:
-   - Yield criterion: Phi_trial = ||f_T^trial|| - mu * p_N <= 0
-   - Stick regime: zero relative slip rate, elastic tangential spring force
-   - Slip regime: collinear sliding opposing relative motion with ||f_T|| = mu * p_N
-2. Consistent Algorithmic Elastoplastic Tangent Operator:
-   - Zero stiffness along sliding direction (plastic flow direction: K_TT * s = 0)
-   - Consistent normal-tangential coupling K_TN = mu * k_N * (s (x) n)
-3. Dynamic Energy Dissipation and Deceleration:
-   - Initial horizontal velocity v_x braking under frictional interface traction
-   - Generalized-alpha time integration (rho_inf = 0.8)
-4. High-Fidelity Time-Series Export:
-   - Unified XDMF/HDF5 or PVD output in results/08_contact/0806_frictional_stick_slip
-   - Live telemetry tables with rich console formatting
+Example 0806: Coulomb Friction — Block Sliding to a Stop on a Rigid Floor.
+
+An elastic block rests on a rigid plane under gravity and is given an initial
+horizontal velocity v0. Coulomb friction decelerates it until it sticks.
+Analytical solution for a rigid block (constant normal force N = m g):
+
+    sliding:  a = −μ g,   v(t) = v0 − μ g t,   x(t) = v0 t − ½ μ g t²
+    stop:     t* = v0 / (μ g),   x* = v0² / (2 μ g)
+    after t*: stick, v = 0 (static friction needs only |f_T| ≤ μ N = 0 here)
+
+Contact v2 model (contract §1.6): lagged, smoothed Coulomb friction on the
+barrier obstacle contact. The friction potential is
+E_f = μ Σ_k λ_k f₀(‖T_kᵀ(x − x^n)‖), with λ_k and T_k frozen at the start of
+each lagging iteration and f₀ the C¹ smoothed Coulomb integral with slip
+threshold ε_u = ε_v Δt. Dynamics use the backward Euler incremental
+potential (contract §3.3): stable, never adds energy, and numerically
+dissipative for the elastic vibration of the block. It integrates the rigid
+sliding motion under a constant force exactly.
+
+Expected deviations from the rigid-block solution:
+- Stopping distance about v0 Δt / 2 short (−1.4 % at the defaults): backward
+  Euler advances x by v_{n+1} Δt.
+- After the stop the block oscillates about a fixed position (measured: range
+  ~0.03 mm, peak speed ~5 mm/s, decaying). This is elastic recoil: friction
+  shears the block while it slides, and the shear is released when it
+  sticks. Stick-phase creep from the smoothing (order ε_v) is much smaller.
+- Normal force within ~1 % of the weight on average (elastic vibration, lagged λ).
+
+Example parameters (project rule 4):
+- ``friction_smoothing_velocity`` ε_v is required for frictional dynamics
+  (no library default). Here ε_v = 1e-3 v0: small compared with the sliding
+  speed, so the block is in full slip (f₁ = 1) until it is almost stopped
+  (IPC recommends ~1e-3 of the speed scale).
+- The block starts at 0.999 d̂ above the plane, just inside the barrier
+  activation distance, so the run starts without an impact.
+- Rayleigh damping is stiffness-proportional only (β): mass-proportional
+  damping would also brake the rigid sliding motion.
+
+Where to read further:
+- M. Li et al., *Incremental Potential Contact*, ACM TOG 39(4), 2020, §5 (lagged friction).
+- P. Wriggers, *Computational Contact Mechanics*, 2nd ed., Springer 2006, Ch. 5 (Coulomb law).
 """
 
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
-from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary import (
-    DirichletConstraint,
-    DirichletManager,
-    GravityLoad,
-    RigidContact,
-    StickSlipState,
-)
-from psierra.collision.shapes import RigidPlane
-from psierra.damping import RayleighDamping
 from psierra.analysis import NonlinearDynamicAnalysis
+from psierra.boundary import DirichletManager, GravityLoad
+from psierra.contact.model import ObstacleContact
+from psierra.contact.obstacle import PlaneObstacle
+from psierra.contact.surface import ContactSurface
+from psierra.damping import RayleighDamping
+from psierra.domain import SolidDomain
+from psierra.element import Tet4TotalLagrangian
+from psierra.exchange.writer import SimulationWriter
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
 
-install(show_locals=False)
-console = Console()
-
-
-def create_sliding_block_mesh(
-    origin: tuple[float, float, float] = (0.0, 0.5, 0.0),
-    size: tuple[float, float, float] = (20.0, 10.0, 20.0),
-) -> VolumetricMesh:
-    """Procedurally generates a 5-tetrahedron subdivision of a bounding block."""
-    x0, y0, z0 = origin
-    dx, dy, dz = size
-    corners = np.array([
-        [x0, y0, z0],
-        [x0 + dx, y0, z0],
-        [x0 + dx, y0 + dy, z0],
-        [x0, y0 + dy, z0],
-        [x0, y0, z0 + dz],
-        [x0 + dx, y0, z0 + dz],
-        [x0 + dx, y0 + dy, z0 + dz],
-        [x0, y0 + dy, z0 + dz],
-    ], dtype=np.float64)
-
-    tets = np.array([
-        [0, 1, 3, 4],
-        [1, 2, 3, 6],
-        [1, 4, 5, 6],
-        [3, 4, 6, 7],
-        [1, 3, 4, 6],
-    ], dtype=np.int64)
-
-    cells = np.hstack([np.full((len(tets), 1), 4, dtype=np.int64), tets]).ravel()
-    celltypes = np.full(len(tets), pv.CellType.TETRA, dtype=np.uint8)
-    grid = pv.UnstructuredGrid(cells, celltypes, corners)
-    return VolumetricMesh(grid)
+G = 9810.0  # gravity [mm/s²]
 
 
-def parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Simulation 0808: Exact Coulomb Stick-Slip Friction on Rigid Floor"
-    )
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Example 0806: Coulomb friction, block sliding to a stop")
+    parser.add_argument("--friction", type=float, default=0.35, help="Coulomb coefficient μ (default: 0.35)")
+    parser.add_argument("--v-init", type=float, default=250.0, help="Initial sliding speed v0 [mm/s] (default: 250)")
+    parser.add_argument("--dt", type=float, default=1e-3, help="Time step [s] (default: 1e-3)")
     parser.add_argument(
-        "--dt",
-        type=float,
-        default=0.001,
-        help="Dynamic time increment in seconds (default: 0.001 s = 1000 Hz)",
+        "--duration-factor", type=float, default=1.5, help="Simulated time as a multiple of t* (default: 1.5)"
     )
-    parser.add_argument(
-        "--steps",
-        type=int,
-        default=30,
-        help="Number of dynamic time steps (default: 30 steps = 0.03 s)",
-    )
-    parser.add_argument(
-        "--friction",
-        type=float,
-        default=0.35,
-        help="Coulomb friction coefficient mu (default: 0.35)",
-    )
-    parser.add_argument(
-        "--kp",
-        type=float,
-        default=5000.0,
-        help="Normal penalty contact stiffness in N/mm (default: 5000.0 N/mm)",
-    )
-    parser.add_argument(
-        "--kt",
-        type=float,
-        default=None,
-        help="Tangential stick penalty stiffness in N/mm (default: same as kp)",
-    )
-    parser.add_argument(
-        "--cdamp",
-        type=float,
-        default=0.005,
-        help="Contact normal velocity damping in N*s/mm (default: 0.005 N*s/mm)",
-    )
-    parser.add_argument(
-        "--v-init",
-        type=float,
-        default=250.0,
-        help="Initial sliding velocity v_x in mm/s (default: 250.0 mm/s)",
-    )
-    parser.add_argument(
-        "--format",
-        type=str,
-        default="xdmf",
-        choices=["xdmf", "pvd"],
-        help="Export format for ParaView visualization (default: xdmf)",
-    )
-    parser.add_argument(
-        "--save-interval",
-        type=int,
-        default=1,
-        help="Output streaming stride (default: 1 step)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="results/08_contact/0806_frictional_stick_slip",
-        help="Output directory (default: results/08_contact/0806_frictional_stick_slip)",
-    )
+    parser.add_argument("--output-dir", default="results/08_contact/0806_frictional_stick_slip", help="Output directory")
     return parser.parse_args()
 
 
-def main() -> None:
-    args = parse_arguments()
+def block_mesh(size: tuple[float, float, float], cells: tuple[int, int, int], z0: float) -> VolumetricMesh:
+    spacing = tuple(s / c for s, c in zip(size, cells))
+    grid = pv.ImageData(dimensions=tuple(c + 1 for c in cells), spacing=spacing, origin=(0.0, 0.0, z0))
+    return VolumetricMesh(pv.UnstructuredGrid(grid.triangulate()))
 
+
+def main() -> None:
+    args = parse_args()
+    console = Console()
+    mu, v0, dt = args.friction, args.v_init, args.dt
+    t_stop, x_stop = v0 / (mu * G), v0**2 / (2.0 * mu * G)
+    n_steps = int(np.ceil(args.duration_factor * t_stop / dt))
     console.print(
         Panel.fit(
-            f"[bold cyan]Example 0806: Exact Coulomb Stick-Slip Friction[/bold cyan]\n"
-            f"[dim]Dynamic sliding block on rigid plane with return mapping & algorithmic tangent[/dim]\n\n"
-            f"Friction Coefficient mu  : [yellow]{args.friction}[/yellow]\n"
-            f"Normal Penalty kp        : [green]{args.kp:.1e} N/mm[/green]\n"
-            f"Tangential Penalty kt    : [green]{args.kt or args.kp:.1e} N/mm[/green]\n"
-            f"Time Increment dt        : [magenta]{args.dt * 1000:.2f} ms[/magenta]\n"
-            f"Total Steps              : [cyan]{args.steps}[/cyan] (Total time: {args.steps * args.dt:.3f} s)\n"
-            f"Initial Sliding Speed    : [yellow]{args.v_init:.1f} mm/s[/yellow]\n"
-            f"Export Output            : [white]{args.output_dir}[/white] ([bold]{args.format}[/bold])",
+            "[bold cyan]Example 0806: Coulomb Friction — Block Sliding to a Stop[/bold cyan]\n"
+            f"[dim]μ = {mu} | v0 = {v0:g} mm/s | dt = {dt:g} s | {n_steps} steps | "
+            f"analytical t* = {t_stop:.4f} s, x* = {x_stop:.3f} mm[/dim]",
+            title="[bold blue]project-sierra — Contact v2[/bold blue]",
             border_style="cyan",
         )
     )
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    out_path = Path(args.output_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
+    E, nu, rho = 5.0e4, 0.25, 2700e-6  # [Pa], [-], [g/mm³]
+    size, cells = (20.0, 20.0, 10.0), (4, 4, 2)
 
-    # 1. Geometry and Material Setup
-    # Create block elevated slightly (y = 0.5 mm) above rigid floor (y = 0.0 mm)
-    mesh = create_sliding_block_mesh(origin=(0.0, 0.5, 0.0), size=(20.0, 10.0, 20.0))
+    # 1. Mesh: the start height needs d̂ = ρ_d h̄, so measure h̄ on a probe surface first.
+    console.print("\n[bold yellow][1/6] Loading Mesh Geometry[/bold yellow]")
+    h_bar = ContactSurface.from_arrays(*_surface_arrays(block_mesh(size, cells, 0.0))).mean_edge_length
+    z0 = 0.999 * 0.1 * h_bar  # 0.999 d̂ with the default ρ_d = 0.1
+    mesh = block_mesh(size, cells, z0)
+    console.print(f"  • Block {size} mm, {cells} cells → {mesh.n_nodes} nodes, {mesh.n_elements} Tet4; bottom at z = {z0:.4g} mm")
+
+    # 2. Material & element
+    console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=5e4, poissons_ratio=0.25, mass_density=2700e-6)
+    params.set_from_youngs_poisson(youngs_modulus=E, poissons_ratio=nu, mass_density=rho)
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)
+    console.print(f"  • NeoHookean, E = {E:g} Pa, ν = {nu}, ρ = {rho:g} g/mm³; Tet4TotalLagrangian")
+
+    # 3. Domain and contact
+    console.print("\n[bold yellow][3/6] Setting Up Physical Domain & Contact[/bold yellow]")
     domain = SolidDomain(mesh, material, element)
-
-    # 2. Initial Velocities: Forward horizontal sliding + small downward velocity
-    v_init = np.zeros((mesh.n_nodes, 3), dtype=np.float64)
-    v_init[:, 0] = args.v_init  # Sliding along X
-    v_init[:, 1] = -50.0        # Downward impact towards floor along Y
-    domain.update_state(v=v_init.ravel())
-
-    # 3. Rigid Floor Obstacle (Normal pointing upward +Y)
-    floor = RigidPlane(origin=(0.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0))
-
-    # 4. Coulomb Frictional Contact Condition
-    contact = RigidContact(
-        slave=domain,
-        master=floor,
-        k_penalty=args.kp,
-        k_tangential=args.kt or args.kp,
-        c_damping=args.cdamp,
-        friction=args.friction,
-        formulation="penalty",
+    contact = ObstacleContact(
+        ContactSurface.from_domain(domain),
+        [PlaneObstacle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])],
+        youngs_modulus=E,
+        n_dofs=domain.n_dofs,
+        friction=mu,
+        friction_smoothing_velocity=1e-3 * v0,  # ε_v: see module docstring
+    )
+    console.print(
+        f"  • Rigid plane z = 0, barrier d̂ = {contact.activation_distance:.4g} mm, μ = {mu}, "
+        f"ε_v = {1e-3 * v0:g} mm/s"
     )
 
-    # 5. External Gravity Load (Downward -Y)
-    gravity = GravityLoad(acceleration=(0.0, -9810.0, 0.0))
+    # 4. Loads and initial state
+    console.print("\n[bold yellow][4/6] Applying Boundary Conditions & External Loads[/bold yellow]")
     M = domain.assemble_mass_matrix()
-    f_ext = gravity.compute_force_vector(M)
+    f_ext = GravityLoad(acceleration=(0.0, 0.0, -G)).compute_force_vector(M)
+    dirichlet = DirichletManager(domain.n_dofs)  # free body
+    domain.update_state(v=np.tile([v0, 0.0, 0.0], mesh.n_nodes))
+    weight = -float(f_ext[2::3].sum())
+    console.print(f"  • Gravity {G:g} mm/s² along −z (weight {weight:.4g} µN); initial v = ({v0:g}, 0, 0) mm/s")
 
-    # Essential boundary conditions: none (free sliding body)
-    dirichlet = DirichletManager(domain.n_dofs)
-
-    # 6. Generalized-alpha Dynamic Solver
-    damping = RayleighDamping(alpha=0.1, beta=0.0005)
-    solver = NonlinearDynamicAnalysis(
-        domain=domain,
-        damping=damping,
-        spectral_radius=0.8,
-    )
-
-    start_time = time.perf_counter()
-    sol = solver.solve(
-        dirichlet=dirichlet,
-        f_ext=f_ext,
-        dt=args.dt,
-        n_steps=args.steps,
-        contact=contact,
-        nr_iterations=20,
-        nr_tol=1e-4,
-        save_directory=out_path,
-        output_name="sliding_block",
-        format=args.format,
-        save_interval=args.save_interval,
-        include_stresses=True,
-        smooth_to_nodes=True,
-        verbose=True,
-    )
-    elapsed = time.perf_counter() - start_time
-
-    # 7. Summary Diagnostics
-    v_final = domain.v.reshape(-1, 3)
-    mean_vx_final = float(np.mean(v_final[:, 0]))
-    decel_pct = ((args.v_init - mean_vx_final) / args.v_init) * 100.0
-
-    contact_info = contact.get_contact_info()
-    max_f_T = float(contact_info.get("max_friction_force", 0.0))
-    max_slip = float(contact_info.get("max_slip_distance", 0.0))
-
-    summary_table = Table(title="Example 0806 Telemetry Summary", border_style="green")
-    summary_table.add_column("Metric", style="bold cyan")
-    summary_table.add_column("Value", style="bold white")
-
-    summary_table.add_row("Status", "[bold green]CONVERGED[/bold green]" if sol.converged else "[bold red]FAILED[/bold red]")
-    summary_table.add_row("Wall Time", f"{elapsed:.2f} s")
-    summary_table.add_row("Steps Completed", f"{sol.steps_completed} / {args.steps}")
-    summary_table.add_row("Initial Velocity (X)", f"{args.v_init:.2f} mm/s")
-    summary_table.add_row("Final Mean Velocity (X)", f"{mean_vx_final:.2f} mm/s")
-    summary_table.add_row("Frictional Deceleration", f"[yellow]{decel_pct:.1f}%[/yellow]")
-    summary_table.add_row("Peak Tangential Force", f"{max_f_T:.2f} N")
-    summary_table.add_row("Max Cumulative Slip Distance", f"{max_slip:.3f} mm")
-    summary_table.add_row("Active Slip Candidates", f"{contact_info.get('num_slip', 0)}")
-    summary_table.add_row("Active Stick Candidates", f"{contact_info.get('num_stick', 0)}")
-    summary_table.add_row("Saved Export Files", f"{len(sol.time_series_files)} frame(s)")
-
-    console.print()
-    console.print(summary_table)
-
-    if sol.time_series_files:
-        console.print(
-            f"\n[bold green]✓ Visualization files successfully saved to:[/bold green] [white]{out_path}[/white]"
+    # 5. Time stepping, one step per call to record the history
+    console.print("\n[bold yellow][5/6] Executing Simulation Solver[/bold yellow]")
+    analysis = NonlinearDynamicAnalysis(domain, damping=RayleighDamping(alpha=0.0, beta=1e-4))
+    writer = SimulationWriter(output_path=out_dir / "sliding_block.pvd", mesh=mesh, format="pvd")
+    times, xs, vs, fts, fns, iters = [0.0], [0.0], [v0], [0.0], [0.0], []
+    converged = True
+    t0 = time.perf_counter()
+    for k in range(n_steps):
+        res = analysis.solve(
+            dirichlet, f_ext, dt=dt, n_steps=1, contact=[contact], nr_iterations=40, verbose=False,
+            writer=writer, initial_step=k, initial_time=k * dt,
         )
+        if not res.converged:
+            converged = False
+            console.print(f"  [bold red]✗ Step {k + 1} did not converge[/bold red]")
+            break
+        iters.append(sum(res.iteration_history))
+        x = domain.current_nodes
+        contact.update_candidates(x)
+        f_c = -contact.compute_gradient(x)
+        times.append((k + 1) * dt)
+        xs.append(float(domain.displacement[:, 0].mean()))
+        vs.append(float(domain.v[0::3].mean()))
+        fts.append(float(f_c[0::3].sum()))
+        fns.append(float(f_c[2::3].sum()))
+    runtime = time.perf_counter() - t0
+    times, xs, vs = np.array(times), np.array(xs), np.array(vs)
+
+    # 6. Verification against the rigid-block solution
+    console.print("\n[bold yellow][6/6] Verifying Results & State Export[/bold yellow]")
+    v_ana = np.maximum(v0 - mu * G * times, 0.0)
+    sliding = (times > 0.1 * t_stop) & (times < 0.8 * t_stop)
+    decel = -np.polyfit(times[sliding], vs[sliding], 1)[0]
+    i_stop = int(np.argmax(vs <= 0.01 * v0)) if np.any(vs <= 0.01 * v0) else len(vs) - 1
+    ratio_ft_fn = np.abs(np.array(fts)[1:]) / np.maximum(np.array(fns)[1:], 1e-300)
+    mid = sliding[1:]
+
+    table = Table(title="Block sliding to a stop: FE vs rigid-block Coulomb solution", border_style="cyan")
+    table.add_column("Quantity", style="bold white")
+    table.add_column("FE", justify="right", style="cyan")
+    table.add_column("Analytical", justify="right")
+    table.add_column("Error", justify="right", style="bold yellow")
+    table.add_row("Deceleration (fit, 0.1–0.8 t*) \\[mm/s²]", f"{decel:.5g}", f"{mu * G:.5g}", f"{100 * (decel / (mu * G) - 1):+.2f} %")
+    table.add_row("Stop time (v < 1 % v0) \\[s]", f"{times[i_stop]:.4f}", f"{t_stop:.4f}", f"{100 * (times[i_stop] / t_stop - 1):+.2f} %")
+    table.add_row("Displacement at end \\[mm]", f"{xs[-1]:.4f}", f"{x_stop:.4f}", f"{100 * (xs[-1] / x_stop - 1):+.2f} %")
+    table.add_row("Mean |f_T| / f_N while sliding", f"{ratio_ft_fn[mid].mean():.4f}", f"{mu}", f"{100 * (ratio_ft_fn[mid].mean() / mu - 1):+.2f} %")
+    table.add_row("Mean f_N / weight while sliding", f"{np.mean(np.array(fns)[1:][mid]) / weight:.4f}", "1", "")
+    after = times >= times[i_stop]
+    table.add_row(
+        "Position range after the stop \\[mm] (stick)", f"{np.ptp(xs[after]):.3g}", "0",
+        f"max |v| {np.abs(vs[after]).max():.3g} mm/s",
+    )
+    table.add_section()
+    table.add_row("Max |v − v_ana| \\[mm/s]", f"{np.abs(vs - v_ana).max():.3g}", "", "")
+    table.add_row("Min distance to floor \\[mm] (> 0)", f"{contact.compute_min_distance(domain.current_nodes):.3g}", "", "")
+    table.add_row("Newton iterations total / max per step", f"{sum(iters)} / {max(iters) if iters else 0}", "", "")
+    table.add_row("Completed / converged", f"{len(times) - 1}/{n_steps} / {converged}", "", "")
+    table.add_row("Wall time \\[s]", f"{runtime:.1f}", "", "")
+    console.print(table)
+
+    np.savetxt(
+        out_dir / "history.csv",
+        np.column_stack([times, xs, vs, v_ana]),
+        delimiter=",",
+        header="t_s,mean_ux_mm,mean_vx_mm_s,v_analytical_mm_s",
+        comments="",
+    )
+    console.print(f"  • Exported: [cyan]{out_dir / 'sliding_block.pvd'}[/cyan] and history.csv")
+
+
+def _surface_arrays(mesh: VolumetricMesh) -> tuple[np.ndarray, np.ndarray]:
+    """Boundary vertices and triangles of a volume mesh (compact numbering)."""
+    surface = mesh.surface
+    return np.asarray(surface.nodes), np.asarray(surface.elements)
 
 
 if __name__ == "__main__":
