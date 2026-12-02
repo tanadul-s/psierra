@@ -338,9 +338,12 @@ class SolidDomain(Domain):
         Strain energy Pi_int(u) = sum_e Pi_e(u_e) [F*L], with grad Pi_int = f_int.
 
         Linear elements give (1/2) u^T K u; Total/Updated Lagrangian elements
-        integrate Psi(F) over the reference volume. Raises NotImplementedError
-        for elements or materials without an energy (e.g. Tet4Fbar, viscoelastic).
+        integrate Psi(F) over the reference volume. Elements whose energy couples
+        neighbouring elements (Tet4Fbar) provide ``assemble_strain_energy``.
+        Raises NotImplementedError for materials without an energy (e.g. viscoelastic).
         """
+        if hasattr(self.element, "assemble_strain_energy"):
+            return self.element.assemble_strain_energy(self.mesh, self.displacement)
         nodes = self.mesh.nodes
         elements = self.mesh.elements
         disp = self.displacement

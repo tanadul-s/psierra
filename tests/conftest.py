@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 from pathlib import Path
 import numpy as np
 import pytest
@@ -16,6 +17,27 @@ from psierra.material import (
 from psierra.element import Tet4Linear
 from psierra.mesh import VolumetricMesh, SurfaceMesh
 from psierra.domain import SolidDomain
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "timing: wall-clock performance check. Skipped when pytest-xdist runs "
+        "several workers, because the time then measures CPU contention.",
+    )
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Skip ``timing`` tests under parallel runs (``pytest -n auto``).
+
+    A wall-clock budget is only meaningful on an otherwise idle core. Run them
+    with ``uv run pytest -m timing`` (serial) to check performance.
+    """
+    if item.get_closest_marker("timing") is None:
+        return
+    n_workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
+    if n_workers > 1:
+        pytest.skip(f"wall-clock check skipped under {n_workers} parallel workers")
 
 
 @pytest.fixture

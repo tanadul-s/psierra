@@ -34,6 +34,8 @@
 - **Large strain**: Use Total Lagrangian (TL) for hyperelastic materials.
 - **Hyperelasticity**: Start with Neo-Hookean, then Mooney-Rivlin, Ogden, Yeoh.
 - **Symmetry**: Always exploit and preserve symmetry in $K$ and $M$ matrices.
+- **Element = energy + exact derivatives (2026-12-02).** Two 0401 failures that looked like solver problems were element tangents that were not the derivative of the force: `Tet4Corotational` used the warped $R K_0 R^T$ (2–11 % off; 7/20 steps), and `Tet4Fbar` had a force that was the gradient of nothing (0/20). Both are now potentials with FD-verified gradient and Hessian (CR: polar-decomposition derivative; F-bar: $\Pi = \sum V_e \Psi(\bar F_e)$ with nodal $\bar J$ coupling via sparse $M = CW$). Both converge 20/20 in 3–7 iterations. Before blaming Newton, FD-check the element at the failing state.
+- **SVK is not a large-compression material.** Its uniaxial stress peaks at stretch $1/\sqrt 3$; the 0401 beam has a genuine limit point near 74 % load (elements at the clamp corner reach stretch 0.20, $\lambda_{min}(K_{ff})$ falls toward 0; independent of step count). Report it, do not "fix" it in the solver.
 
 ---
 
@@ -80,7 +82,8 @@ Contract: `.agents/contracts/contact_v2.md`. Theory: `docs/12`. The old stack (R
 ## 8. Known Pitfalls & Cautions
 - Inverted tetrahedral elements cause $\det(J) \le 0$; check Jacobian determinant before assembly.
 - Unconstrained Dirichlet boundaries lead to singular stiffness matrices; always verify rigid body constraints.
-- In nearly incompressible materials ($\nu \to 0.5$), standard displacement-based elements lock; will need mixed or selective reduced integration.
+- In nearly incompressible materials ($\nu \to 0.5$), standard Tet4 locks (18 % of the Tet10 sag at $\nu = 0.499$ on beam1); `Tet4Fbar` gives 78 % (docs/11 §5). The rest of the gap is Tet4 bending stiffness.
+- **Wall-clock asserts** in tests are marked `@pytest.mark.timing` and skipped under `pytest -n` (conftest); run them with `uv run pytest -m timing`.
 - **Canonical Voigt Ordering**: `psierra` explicitly uses `(xx, yy, zz, xy, yz, zx)` via `VOIGT_MAP_3D`. Do not confuse with Abaqus/ANSYS `(xx, yy, zz, yz, xz, xy)` ordering.
 - **Floating-point Rigid Modes**: For high stiffness ($E \sim 10^{11}$ Pa), unconstrained zero eigenvalues from `eigvalsh(K)` evaluate to $\sim 10^{-5}$, which is exact IEEE 754 float64 machine epsilon ($\sim 10^{-16}$) relative to $\|K\|$. Always check relative to $\|K\|$.
 - **Units**: mm–g–s everywhere (AGENTS.md §2.2a). The N–mm–MPa example 1102 once received a 2e4 force meant for µN–mm–Pa and zeroed every patch; F/E-based caches avoid such errors.

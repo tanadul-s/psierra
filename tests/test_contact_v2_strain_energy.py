@@ -516,20 +516,33 @@ def _jacobian_asymmetry(domain: object, u: np.ndarray, h: float = 1e-6) -> float
     return float(np.linalg.norm(J - J.T) / np.linalg.norm(J))
 
 
-def test_fbar_has_no_energy_and_its_force_is_not_a_gradient() -> None:
+@pytest.mark.parametrize("deformation", ["shear_rotation", "compression"])
+def test_fbar_energy_gradient_and_hessian(deformation: str) -> None:
+    """Tet4Fbar: f_int = ∇Π_int and K = ∂f_int/∂u through the nodal J̄ coupling.
+
+    Regression: the previous Tet4Fbar force was not the gradient of any energy
+    (FD Jacobian asymmetry ~6.5e-2) and 0401 --fbar did not converge.
+    """
     mat = NeoHookean(_iso(nu=0.45))
     fbar = SolidDomain(VolumetricMesh(_box_grid()), mat, Tet4Fbar(mat))
-    with pytest.raises(NotImplementedError):
-        fbar.compute_strain_energy()
-    with pytest.raises(NotImplementedError):
-        Tet4Fbar(mat).compute_strain_energy(np.eye(4, 3), np.zeros((4, 3)))
-    u = _deformed_displacement(fbar.mesh.nodes, "shear_rotation", seed=5)
-    asym_fbar = _jacobian_asymmetry(fbar, u)
-    # Control: the same mesh and state with Tet4TotalLagrangian (a gradient field).
-    tl = SolidDomain(VolumetricMesh(_box_grid()), mat, Tet4TotalLagrangian(mat))
-    asym_tl = _jacobian_asymmetry(tl, u)
-    assert asym_tl < 1e-7
-    assert asym_fbar > 1e-2, f"F-bar Jacobian asymmetry {asym_fbar:.2e} (measured ~6.5e-2)"
+    u = _deformed_displacement(fbar.mesh.nodes, deformation, seed=5)
+    fd, f = _gradient_error(fbar, u)
+    assert fd < 1e-6, f"‖∇Π − f_int‖/‖f_int‖ = {fd:.2e}"
+    assert _jacobian_asymmetry(fbar, u) < 1e-7
+    # Analytical tangent against central differences of the force.
+    fbar.update_state(u=u)
+    K = fbar.assemble_tangent_stiffness_matrix().toarray()
+    n, h = len(u), 1e-6
+    K_fd = np.zeros((n, n))
+    for i in range(n):
+        up, um = u.copy(), u.copy()
+        up[i] += h
+        um[i] -= h
+        fbar.update_state(u=up)
+        fp = fbar.assemble_internal_forces()
+        fbar.update_state(u=um)
+        K_fd[:, i] = (fp - fbar.assemble_internal_forces()) / (2.0 * h)
+    assert np.linalg.norm(K - K_fd) / np.linalg.norm(K_fd) < 1e-5
 
 
 @pytest.mark.parametrize("amplitude", [1e-2, 1e-1])

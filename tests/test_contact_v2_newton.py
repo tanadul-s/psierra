@@ -16,7 +16,7 @@ Checked properties (independent of the implementation's own bookkeeping):
 - prescribed displacements reach their targets exactly;
 - failed solves restore the last accepted state (static and dynamic);
 - the residual-backtracking fallback for a domain without strain energy
-  (Tet4Fbar) never accepts residual growth;
+  never accepts residual growth;
 - force balance at convergence: Σ contact force = applied load.
 """
 
@@ -40,7 +40,6 @@ from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
 from psierra.contact.model import ObstacleContact, SurfaceContact
 from psierra.contact.obstacle import PlaneObstacle, SphereObstacle
 from psierra.contact.surface import ContactSurface
-from psierra.element import Tet4Fbar
 
 
 def _plane_block(z0: float = 0.03, load: float = 200.0):
@@ -268,10 +267,9 @@ def test_failed_dynamic_step_restores_state() -> None:
 
 
 def test_residual_backtracking_fallback_without_energy(monkeypatch) -> None:  # noqa: ANN001
-    """Tet4Fbar has no strain energy: residual backtracking, never accepting ‖g_f‖ growth."""
+    """Domain without strain energy: residual backtracking, never accepting ‖g_f‖ growth."""
     rec = LineSearchRecorder().install(monkeypatch)
-    dom, contacts, mgr, f, n_steps = scenario("plane_force_in_contact_fbar")
-    assert isinstance(dom.element, Tet4Fbar)
+    dom, contacts, mgr, f, n_steps = scenario("plane_force_in_contact_no_energy")
     assert not IncrementalPotential(dom, contacts).has_energy
     res = NonlinearStaticAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, n_steps=n_steps, nr_iterations=60,
                                               verbose=False, save_history=False)

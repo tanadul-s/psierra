@@ -50,6 +50,19 @@ from psierra.boundary import (
 from psierra.analysis import NonlinearStaticAnalysis, LinearStaticAnalysis
 
 
+# Why the SVK case stops before full load (measured 2026-12-02, see docs/07 §2.6):
+# Saint Venant-Kirchhoff stress in uniaxial compression peaks at stretch 1/sqrt(3)
+# and falls to zero beyond it. At ~70% load the elements at the compressed clamp
+# corner pass that stretch (min 0.20), the smallest eigenvalue of K_ff falls toward
+# zero, and the load-controlled path ends at a limit point near 74% load
+# (15/20 steps; 59/80 with --steps 80). This is the material model, not the solver.
+SVK_NOTE = (
+    "Saint Venant-Kirchhoff softens in compression (stress peaks at stretch 1/sqrt(3)); "
+    "the compressed clamp corner collapses and the load path has a limit point near 74% load. "
+    "Use a Neo-Hookean material for this load."
+)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Example 0401: Nonlinear Static Cantilever Beam Bending"
@@ -240,6 +253,7 @@ def run_single_case(
         "steps_completed": steps_completed,
         "total_steps": steps if formulation != "linear" else 1,
         "out_file": out_file,
+        "failure_reason": "" if converged else res.failure_reason,
     }
 
 
@@ -324,6 +338,8 @@ def main() -> None:
                 f"{r['out_file'].name}",
             )
         console.print("\n", table)
+        if any(r["formulation"] == "svk" and not r["converged"] for r in results):
+            console.print(f"[dim]svk: {SVK_NOTE}[/dim]")
         console.print(
             f"\n[bold green]✓ All formulation benchmark cases written into subdirectories under:[/bold green] [cyan]{out_base}[/cyan]\n"
         )
@@ -363,10 +379,11 @@ def main() -> None:
 
         if not res["converged"]:
             console.print(
-                "[bold yellow]⚠ Warning:[/bold yellow] [dim]The solver reached the iteration limit before full load completion. "
-                "The recorded tip sag is at the last converged equilibrium step. "
-                "Corotational kinematics with approximate warped stiffness require smaller step sizes (--steps) or sub-stepping under extreme loads.[/dim]\n"
+                f"[bold yellow]⚠ Not converged:[/bold yellow] [dim]{res['failure_reason']}. "
+                "The recorded tip sag is at the last converged load step, not at the full load.[/dim]"
             )
+            if args.formulation == "svk":
+                console.print(f"[dim]{SVK_NOTE}[/dim]\n")
         else:
             console.print(
                 f"[bold green]✓ Equilibrium state successfully written to:[/bold green] [cyan]{res['out_file']}[/cyan]\n"

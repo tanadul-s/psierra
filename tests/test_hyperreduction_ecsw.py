@@ -292,10 +292,10 @@ class TestHyperReducedECSWModelAndSolvers:
         rel_res = np.linalg.norm(res) / np.linalg.norm(model.f_r_base)
         assert rel_res < 1e-5
 
-    def test_hyperreduced_dynamic_solver(self, beam_domain) -> None:
+    @staticmethod
+    def _build_dynamic_solver(beam_domain) -> HyperReducedDynamicSolver:
         domain, dirichlet, mesh = beam_domain
 
-        # Setup model
         rng = np.random.default_rng(99)
         r = 2
         Phi_raw = rng.standard_normal((domain.n_dofs, r))
@@ -323,18 +323,27 @@ class TestHyperReducedECSWModelAndSolvers:
             surface_nodes=mesh.surface.node_indices,
         )
 
-        solver = HyperReducedDynamicSolver(
+        return HyperReducedDynamicSolver(
             model=model, dt=0.005, spectral_radius=0.8, nr_max_iter=5
         )
 
-        # Step dynamic solver
+    def test_hyperreduced_dynamic_solver(self, beam_domain) -> None:
+        solver = self._build_dynamic_solver(beam_domain)
         for _ in range(50):
             solver.step()
 
         stats = solver.get_stats()
         assert stats.steps_completed == 50
-        # Physics rate should exceed 2,000 Hz (< 0.5 ms per step)
-        assert stats.average_step_ms < 1.0, f"Step time {stats.average_step_ms:.3f} ms exceeds 1.0 ms"
-        assert stats.effective_hz > 1000.0
         assert stats.kinetic_energy >= 0.0
         assert stats.strain_energy >= 0.0
+
+    @pytest.mark.timing
+    def test_hyperreduced_dynamic_solver_step_time(self, beam_domain) -> None:
+        """r = 2 reduced Newton steps must run above 1 kHz (< 1 ms per step)."""
+        solver = self._build_dynamic_solver(beam_domain)
+        for _ in range(50):
+            solver.step()
+
+        stats = solver.get_stats()
+        assert stats.average_step_ms < 1.0, f"Step time {stats.average_step_ms:.3f} ms exceeds 1.0 ms"
+        assert stats.effective_hz > 1000.0

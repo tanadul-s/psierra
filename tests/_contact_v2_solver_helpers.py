@@ -42,6 +42,13 @@ def block_mesh(
     return VolumetricMesh(pv.UnstructuredGrid(grid))
 
 
+class NoEnergyDomain(SolidDomain):
+    """SolidDomain whose strain energy is unavailable (forces the residual-backtracking path)."""
+
+    def compute_strain_energy(self) -> float:
+        raise NotImplementedError("strain energy hidden for the residual-backtracking test")
+
+
 def neohookean_block(
     cells: tuple[int, int, int] = (2, 2, 2),
     size: tuple[float, float, float] = (1.0, 1.0, 1.0),
@@ -50,9 +57,10 @@ def neohookean_block(
     nu: float = 0.3,
     rho: float = 1.0,
     element: type = Tet4TotalLagrangian,
+    domain_cls: type = SolidDomain,
 ) -> SolidDomain:
     mat = NeoHookean(iso(E, nu, rho))
-    return SolidDomain(block_mesh(cells, size, origin), mat, element(mat))
+    return domain_cls(block_mesh(cells, size, origin), mat, element(mat))
 
 
 @dataclass
@@ -141,10 +149,12 @@ def scenario(name: str):  # noqa: ANN201
     two_blocks             small block pressed onto a larger one (SurfaceContact,
                            offset so edges and faces of both meet).
     """
-    if name in ("plane_force", "plane_force_fbar", "plane_force_in_contact", "plane_force_in_contact_fbar"):
+    if name in ("plane_force", "plane_force_fbar", "plane_force_in_contact", "plane_force_in_contact_fbar",
+                "plane_force_in_contact_no_energy"):
         el = Tet4Fbar if name.endswith("fbar") else Tet4TotalLagrangian
         z0 = 0.03 if "in_contact" in name else 0.08
-        dom = neohookean_block((2,2,2), origin=(0,0,z0), element=el)
+        dcls = NoEnergyDomain if name.endswith("no_energy") else SolidDomain
+        dom = neohookean_block((2,2,2), origin=(0,0,z0), element=el, domain_cls=dcls)
         X = dom.mesh.nodes; top, _ = top_bottom(X)
         oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0,0,0],[0,0,1])], youngs_modulus=1e3, n_dofs=dom.n_dofs)
         m = DirichletManager(dom.n_dofs); m.prescribe_dofs(np.concatenate([3*top,3*top+1]), 0.0)

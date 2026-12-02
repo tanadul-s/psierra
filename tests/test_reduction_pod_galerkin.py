@@ -213,7 +213,7 @@ class TestFullBeamROMBenchmark:
 
         return domain, dirichlet, f_grav, fixed_nodes
 
-    def test_rom_vs_fom_accuracy_and_speed(self, beam_domain_and_bcs) -> None:
+    def test_rom_vs_fom_accuracy(self, beam_domain_and_bcs) -> None:
         domain, dirichlet, f_grav, fixed_nodes = beam_domain_and_bcs
 
         dt = 0.005
@@ -326,20 +326,14 @@ class TestFullBeamROMBenchmark:
         )
         rom_tip_trajectory = []
 
-        import time
-
-        t_start = time.perf_counter()
         for _ in range(n_steps):
             rom_solver.step()
             u_full_rom = rom_solver.reconstruct_displacement()
             rom_tip_trajectory.append(u_full_rom[tip_dof_y])
-        t_rom_total = time.perf_counter() - t_start
 
         rom_tip_trajectory = np.array(rom_tip_trajectory)
 
-        # 5. Accuracy & Performance Validation
-        # Max relative trajectory error must be < 2%
-        peak_disp = np.max(np.abs(fom_tip_trajectory))
+        # 5. Accuracy validation: relative trajectory error must be < 2%
         rel_error = (
             np.linalg.norm(rom_tip_trajectory - fom_tip_trajectory)
             / np.linalg.norm(fom_tip_trajectory)
@@ -348,9 +342,7 @@ class TestFullBeamROMBenchmark:
             rel_error < 0.02
         ), f"ROM relative trajectory error {rel_error*100:.2f}% exceeds 2% threshold!"
 
-        # Real-time execution rate verification (< 0.1 ms per step, > 10,000 Hz)
         stats = rom_solver.get_stats()
-        assert stats.average_step_ms < 0.2, f"Step time {stats.average_step_ms:.3f} ms exceeds 0.2 ms"
         assert stats.steps_completed == n_steps
         assert stats.kinetic_energy >= 0.0
         assert stats.strain_energy >= 0.0
@@ -375,3 +367,32 @@ class TestFullBeamROMBenchmark:
         u_r_custom = static_solver.solve(custom_fr)
         np.testing.assert_allclose(u_r_custom, 2.0 * u_r_static, rtol=1e-12)
 
+    @pytest.mark.timing
+    def test_rom_step_time(self, beam_domain_and_bcs) -> None:
+        """A 2-mode reduced Generalized-alpha step must take < 0.2 ms (> 5 kHz).
+
+        The step cost depends only on the basis size, so a random orthonormal
+        2-mode basis (the size the accuracy test's POD gives) stands in for the
+        FOM-trained one.
+        """
+        domain, dirichlet, f_grav, _ = beam_domain_and_bcs
+        rng = np.random.default_rng(3)
+        Phi_raw = rng.standard_normal((domain.n_dofs, 2))
+        Phi_raw[dirichlet.prescribed_dofs, :] = 0.0
+        snap_mgr = SnapshotManager(n_dofs=domain.n_dofs)
+        snap_mgr.add_snapshots(np.linalg.qr(Phi_raw)[0])
+        basis = snap_mgr.compute_basis(energy_threshold=0.999)
+
+        rom_model = ReducedLinearModel.from_domain(
+            domain=domain,
+            basis=basis,
+            dirichlet=dirichlet,
+            damping=RayleighDamping(alpha=0.5, beta=0.001),
+            f_ext_base=f_grav,
+        )
+        rom_solver = ReducedLinearDynamicSolver(model=rom_model, dt=0.005, spectral_radius=0.8)
+        for _ in range(40):
+            rom_solver.step()
+
+        stats = rom_solver.get_stats()
+        assert stats.average_step_ms < 0.2, f"Step time {stats.average_step_ms:.3f} ms exceeds 0.2 ms"

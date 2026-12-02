@@ -168,8 +168,8 @@ class TestHyperReducedQuasiStaticSolver:
         # Final displacement must exceed initial instantaneous displacement
         assert disp_history[-1] > disp_history[0] * 1.2
 
-    def test_hyperreduced_quasi_static_telemetry_and_reset(self, beam_domain) -> None:
-        """Verifies solver performance statistics and reset_state functionality."""
+    @staticmethod
+    def _build_telemetry_model(beam_domain) -> HyperReducedECSWModel:
         domain, dirichlet, mesh = beam_domain
 
         rng = np.random.default_rng(77)
@@ -189,7 +189,7 @@ class TestHyperReducedQuasiStaticSolver:
             domain.assemble_mass_matrix()
         )
 
-        model = HyperReducedECSWModel(
+        return HyperReducedECSWModel(
             domain=domain,
             basis=basis,
             rid=rid,
@@ -197,13 +197,15 @@ class TestHyperReducedQuasiStaticSolver:
             f_ext_base=f_grav,
         )
 
+    def test_hyperreduced_quasi_static_telemetry_and_reset(self, beam_domain) -> None:
+        """Verifies solver statistics and reset_state functionality."""
+        model = self._build_telemetry_model(beam_domain)
         qs_solver = HyperReducedQuasiStaticSolver(model=model, max_iter=20, tol=1e-5)
         qs_solver.solve(total_time=0.1, dt=0.02, verbose=False)
 
         stats = qs_solver.get_stats()
         assert stats.steps_completed == 5
         assert stats.sim_time == pytest.approx(0.1, abs=1e-8)
-        assert stats.effective_hz > 500.0  # Dense r x r solves in < 2 ms
         assert stats.strain_energy > 0.0
 
         # Reset state
@@ -211,3 +213,11 @@ class TestHyperReducedQuasiStaticSolver:
         assert np.allclose(qs_solver.u_r, 0.0)
         assert qs_solver.steps_completed == 0
         assert qs_solver.sim_time == 0.0
+
+    @pytest.mark.timing
+    def test_hyperreduced_quasi_static_step_rate(self, beam_domain) -> None:
+        """Dense r x r reduced solves must run above 500 Hz (< 2 ms per step)."""
+        model = self._build_telemetry_model(beam_domain)
+        qs_solver = HyperReducedQuasiStaticSolver(model=model, max_iter=20, tol=1e-5)
+        qs_solver.solve(total_time=0.1, dt=0.02, verbose=False)
+        assert qs_solver.get_stats().effective_hz > 500.0

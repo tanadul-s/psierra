@@ -89,7 +89,7 @@ flowchart TD
 - **Corotational Formulation (`Tet4Corotational`)**:
   - Elimination of artificial volume expansion (ballooning) under large rigid-body rotations.
   - SVD polar decomposition $\boldsymbol{F} = \boldsymbol{R} \boldsymbol{U}$, unrotated local displacement $\boldsymbol{u}_l = \boldsymbol{R}^T \boldsymbol{x} - \boldsymbol{X}$.
-  - Warped tangent stiffness $\boldsymbol{K}_{tan} = \boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{\mathcal{R}}^T$ with unconditional symmetry and positive semi-definiteness.
+  - Energy $\tfrac{V}{2}(\boldsymbol{U}-\boldsymbol{I}):\boldsymbol{C}:(\boldsymbol{U}-\boldsymbol{I})$ with its consistent tangent (variation of $\boldsymbol{R}$ included; the warped stiffness $\boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{\mathcal{R}}^T$ is only an approximation).
 - Implementation map: [`Tet4Base`](../src/psierra/element/tet4_base.py) (`Tet4Linear`, [`Tet4TotalLagrangian`](../src/psierra/element/tet4_total_lagrangian.py), `Tet4UpdatedLagrangian`), [`Tet4Corotational`](../src/psierra/element/tet4_corotational.py).
 
 ### 3. [Solid Continua II: Higher-Order Elements & Simplex Quadrature (`Tet10`)](03_solid_continua_quadratic_tet10_and_quadrature.md)
@@ -194,8 +194,8 @@ flowchart TD
 ### 11. [Biomechanical Continua, Locking Alleviation & Dynamic Relaxation](11_biomechanical_continua_and_dynamic_relaxation.md)
 - Incompressibility regime in soft parenchymal tissues ($\nu \to 0.5$, $K/\mu \approx 500$).
 - Volumetric locking alleviation via Flory multiplicative split ($\bar{\boldsymbol{F}} = (\bar{J}/J)^{1/3} \boldsymbol{F}$).
-- Average Nodal Dilatation: non-local nodal volume smoothing eliminating volumetric over-constraint.
-- Total Lagrangian formulation with consistent material and geometric tangent stiffness matrices $\boldsymbol{K}_T$.
+- Average Nodal Dilatation: non-local nodal volume smoothing that relieves the volumetric over-constraint (at $\nu = 0.499$: 78 % of the Tet10 deflection, against 18 % for plain Tet4).
+- F-bar as a potential $\Pi = \sum_e V_e \Psi(\bar{\boldsymbol{F}}_e)$: force and tangent are its exact gradient and Hessian, including the nodal $\bar{J}$ coupling.
 - Implementation map: [`Tet4Fbar`](../src/psierra/element/tet4_fbar.py).
 
 ### 12. [Contact Mechanics v2: Barrier and Penalty Potentials, Incremental-Potential Solver, Reduced Contact](12_contact_mechanics_contracts_and_baselines.md)

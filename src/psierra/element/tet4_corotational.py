@@ -22,7 +22,25 @@ class Tet4Corotational(Tet4Base):
       - Local deformational displacement: u_l = p - X
       - Local elastic forces: f_l = K_0 @ u_l
       - Global internal force: f_int = diag(R, R, R, R) @ f_l
-      - Global tangent stiffness: K_tan = diag(R, R, R, R) @ K_0 @ diag(R, R, R, R)^T
+        (evaluated as f_a = V (R sigma) H_a, the same quantity without
+        cancellation of the rigid translation)
+
+    Energy and consistent tangent (isotropic C):
+      Pi_e = V/2 (U - I) : C : (U - I),   P = dPi/dF / V = R sigma,  sigma = C : (U - I)
+      dP = R (Omega sigma + C : dU),  with the polar-decomposition variation
+        A = R^T dF,  Omega = R^T dR = [omega]_x,
+        omega = (tr(U) I - U)^{-1} axial(A - A^T),  dU = A - Omega U.
+      The term R Omega sigma is the variation of the rotation; dropping it gives the
+      "warped" stiffness R_blk K_0 R_blk^T, which is only an approximation of the
+      tangent (Newton then converges linearly under large rotation).
+      The consistent tangent is symmetric (Hessian of Pi_e) but not positive
+      semi-definite in general (compressive sigma).
+
+    References: Felippa & Haugen (2005), A unified formulation of small-strain
+    corotational finite elements, CMAME 194; Crisfield, Non-linear Finite Element
+    Analysis of Solids and Structures, Vol. 2, ch. 17; polar-decomposition
+    derivative: Chen & Wheeler (1993), Derivatives of the stretch and rotation
+    tensors, J. Elasticity 32.
     """
 
     def __init__(self, material: Material) -> None:
@@ -117,49 +135,67 @@ class Tet4Corotational(Tet4Base):
         Returns:
         --------
         k_tan : np.ndarray of shape (12, 12)
-            Warped corotational tangent stiffness matrix: R_blk @ K_0 @ R_blk^T.
+            Consistent tangent d f_int / d u (see class docstring).
         f_int : np.ndarray of shape (12,)
             Internal nodal force vector in global coordinates.
         """
         V, H = self.compute_volume_and_gradients(node_coords)
 
-        # Deformed coordinates: x = X + u
-        x = node_coords + u_nodes
-
-        # Deformation gradient: F = x^T @ H (strictly constant across Tet4)
-        F = x.T @ H
+        # Deformation gradient from u (not x = X + u): no translation of size |X| to cancel
+        F = np.eye(3) + u_nodes.T @ H
         J = np.linalg.det(F)
         if J <= 0.0:
             raise ValueError(f"Element inversion detected in Tet4Corotational: det(F) = {J:.4e} <= 0.")
 
-        # Extract pure rigid rotation R in SO(3)
-        R, _ = self.compute_polar_decomposition(F)
+        # Extract pure rigid rotation R in SO(3) and stretch U
+        R, U = self.compute_polar_decomposition(F)
 
-        # Unrotated local coordinates: p_i = R^T @ x_i  =>  p = x @ R
-        p = x @ R
+        # f_(a,i) = V (R sigma)_iJ H_aJ, sigma = C : (U - I). Equals R_blk K_0 u_l
+        # (u_l = x R - X) in exact arithmetic, without the cancellation of |X|.
+        _, sigma = self._compute_local_strain_and_stress(U)
+        f_int = V * (H @ (R @ sigma).T).ravel()
 
-        # Purely deformational displacement in local frame: u_l = p - X
-        u_l = (p - node_coords).reshape(-1)
-
-        # Reference linear elastic stiffness matrix: K_0 = (B^T C B) * V
-        K0 = self.compute_linear_stiffness_matrix(node_coords)
-
-        # Local internal force: f_l = K_0 @ u_l
-        f_l = K0 @ u_l
-
-        # Construct 12x12 block diagonal rotation operator R_blk = diag(R, R, R, R)
-        R_blk = np.zeros((12, 12), dtype=np.float64)
-        for i in range(4):
-            R_blk[i * 3 : (i + 1) * 3, i * 3 : (i + 1) * 3] = R
-
-        # Global internal force: f_int = R_blk @ f_l
-        f_int = R_blk @ f_l
-
-        # Global tangent stiffness matrix: K_tan = R_blk @ K_0 @ R_blk^T
-        # This warped stiffness is unconditionally symmetric and positive semi-definite
-        k_tan = R_blk @ K0 @ R_blk.T
-
+        k_tan = self._compute_consistent_tangent(V, H, R, U)
         return k_tan, f_int
+
+    def _compute_consistent_tangent(
+        self, V: float, H: np.ndarray, R: np.ndarray, U: np.ndarray
+    ) -> np.ndarray:
+        """
+        k_tan[(a,i),(b,k)] = V sum_{J,L} H_aJ A_iJkL H_bL,  A_iJkL = dP_iJ / dF_kL.
+
+        A is built column by column from the nine unit variations dF = e_k e_L^T
+        using dP = R (Omega sigma + C : dU) (class docstring). Vectorized over the
+        nine variations with einsum; symmetrized to remove roundoff.
+        """
+        C = self._material.compute_constitutive_matrix()  # 6x6, engineering shear strains
+        I3 = np.eye(3)
+        eps = U - I3
+        eps_v = np.array([eps[0, 0], eps[1, 1], eps[2, 2], 2 * eps[0, 1], 2 * eps[1, 2], 2 * eps[2, 0]])
+        sv = C @ eps_v
+        sigma = np.array([[sv[0], sv[3], sv[5]], [sv[3], sv[1], sv[4]], [sv[5], sv[4], sv[2]]])
+
+        dF = np.einsum("kp,Lq->kLpq", I3, I3).reshape(9, 3, 3)  # unit variations e_k e_L^T
+        A = np.einsum("ji,njk->nik", R, dF)  # R^T dF
+        W = A - np.transpose(A, (0, 2, 1))
+        w = np.stack([W[:, 2, 1], W[:, 0, 2], W[:, 1, 0]], axis=1)  # axial(A - A^T)
+        omega = np.linalg.solve(np.trace(U) * I3 - U, w.T).T  # (9, 3)
+        Om = np.zeros((9, 3, 3))
+        Om[:, 0, 1], Om[:, 0, 2], Om[:, 1, 2] = -omega[:, 2], omega[:, 1], -omega[:, 0]
+        Om -= np.transpose(Om, (0, 2, 1))
+        dU = A - Om @ U
+        dU = 0.5 * (dU + np.transpose(dU, (0, 2, 1)))  # symmetric up to roundoff
+        de_v = np.stack(
+            [dU[:, 0, 0], dU[:, 1, 1], dU[:, 2, 2], 2 * dU[:, 0, 1], 2 * dU[:, 1, 2], 2 * dU[:, 2, 0]], axis=1
+        )
+        ds = de_v @ C.T
+        dsigma = np.stack(
+            [ds[:, [0, 3, 5]], ds[:, [3, 1, 4]], ds[:, [5, 4, 2]]], axis=1
+        )
+        dP = np.einsum("ij,njk->nik", R, Om @ sigma + dsigma)  # (9 = kL, 3, 3 = iJ)
+        A4 = dP.reshape(3, 3, 3, 3).transpose(2, 3, 0, 1)  # A[i, J, k, L]
+        k = V * np.einsum("aJ,iJkL,bL->aibk", H, A4, H).reshape(12, 12)
+        return 0.5 * (k + k.T)
 
     # =========================================================================
     # Corotational Stresses
@@ -237,14 +273,24 @@ class Tet4Corotational(Tet4Base):
         self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
     ) -> float:
         """
-        Pi_e = (1/2) u_l^T K_0 u_l [F*L], u_l = x R - X.
+        Pi_e = V/2 (U - I) : C : (U - I) [F*L], from the polar stretch U.
 
-        f_int = R_blk K_0 u_l is its exact gradient for an isotropic C: with the
-        polar R, R^T F = U is symmetric, the local stress is coaxial with U, and
-        the variation of R (delta R = W R, W skew) contributes sigma:(W U) = 0.
+        Equal to (1/2) u_l^T K_0 u_l (u_l = x R - X) in exact arithmetic, but
+        computed from U - I so that no rigid translation of size |X| has to cancel
+        (that form loses accuracy as eps |K_0| |X|^2 for meshes far from the origin).
         """
-        _, H = self.compute_volume_and_gradients(node_coords)
-        x = node_coords + u_nodes
-        R, _ = self.compute_polar_decomposition(x.T @ H)
-        u_l = (x @ R - node_coords).reshape(-1)
-        return 0.5 * float(u_l @ self.compute_linear_stiffness_matrix(node_coords) @ u_l)
+        V, H = self.compute_volume_and_gradients(node_coords)
+        F = np.eye(3) + u_nodes.T @ H
+        if np.linalg.det(F) <= 0.0:
+            raise ValueError("Element inversion detected in Tet4Corotational.")
+        _, U = self.compute_polar_decomposition(F)
+        eps_v, sigma = self._compute_local_strain_and_stress(U)
+        return 0.5 * V * float(eps_v @ self._material.compute_constitutive_matrix() @ eps_v)
+
+    def _compute_local_strain_and_stress(self, U: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Voigt strain of eps = U - I (engineering shear) and sigma = C : eps (3x3)."""
+        eps = U - np.eye(3)
+        eps_v = np.array([eps[0, 0], eps[1, 1], eps[2, 2], 2 * eps[0, 1], 2 * eps[1, 2], 2 * eps[2, 0]])
+        sv = self._material.compute_constitutive_matrix() @ eps_v
+        sigma = np.array([[sv[0], sv[3], sv[5]], [sv[3], sv[1], sv[4]], [sv[5], sv[4], sv[2]]])
+        return eps_v, sigma

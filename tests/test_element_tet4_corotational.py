@@ -152,28 +152,62 @@ class TestTet4Corotational:
     def test_tangent_stiffness_symmetry_and_kernel(
         self, unit_tet_coords: np.ndarray, hookean_material: Hookean
     ) -> None:
-        """Verifies that warped tangent stiffness is symmetric with 6 zero eigenvalues."""
+        """Consistent tangent: symmetric, translations are zero modes, and along an
+        infinitesimal rigid rotation w = Omega x the curvature is w^T K w = -f . (Omega^2 x).
+
+        The last identity follows from rotation invariance, Pi(R(t) x) = Pi(x): its
+        second t-derivative is w^T K w + f . (Omega^2 x) = 0. For a stressed element
+        (f != 0) the rotation modes are therefore not zero modes of the consistent
+        tangent (the former warped stiffness R K_0 R^T had six).
+        """
         elem = Tet4Corotational(hookean_material)
 
         # Arbitrary rotation and stretch
         rot = Rotation.from_euler("xyz", [20.0, -35.0, 50.0], degrees=True)
         R = rot.as_matrix()
         u_def = (unit_tet_coords * 1.05) @ R.T - unit_tet_coords
+        x = unit_tet_coords + u_def
 
-        k_tan, _ = elem.compute_nonlinear_force_and_tangent_stiffness(
+        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
             unit_tet_coords, u_def
         )
 
-        # 1. Exact Symmetry
+        # 1. Exact symmetry
         np.testing.assert_allclose(k_tan, k_tan.T, atol=1e-12)
 
-        # 2. Kernel dimension (rigid body modes)
-        eigenvalues = np.linalg.eigvalsh(k_tan)
-        zero_modes = np.sum(np.abs(eigenvalues) < 1e-8)
-        positive_modes = np.sum(eigenvalues >= 1e-8)
+        # 2. Rigid translations are zero modes
+        scale = np.abs(k_tan).max()
+        for k in range(3):
+            t = np.zeros((4, 3))
+            t[:, k] = 1.0
+            assert np.linalg.norm(k_tan @ t.ravel()) < 1e-10 * scale
 
-        assert zero_modes == 6, f"Expected 6 rigid body modes, found {zero_modes}"
-        assert positive_modes == 6, f"Expected 6 elastic modes, found {positive_modes}"
+        # 3. Rotation curvature identity
+        for axis in np.eye(3):
+            Om = np.cross(np.eye(3), axis)  # skew matrix of the axis
+            w = (x @ Om.T).ravel()
+            ww = (x @ (Om @ Om).T).ravel()
+            np.testing.assert_allclose(w @ k_tan @ w, -f_int @ ww, rtol=1e-10, atol=1e-10 * scale)
+
+    def test_tangent_matches_finite_differences(
+        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
+    ) -> None:
+        """k_tan = d f_int / d u by central differences under large rotation."""
+        elem = Tet4Corotational(hookean_material)
+        rng = np.random.default_rng(4)
+        R = Rotation.from_rotvec([0.9, -0.4, 1.2]).as_matrix()
+        Fd = np.eye(3) + 0.15 * rng.standard_normal((3, 3))
+        u = unit_tet_coords @ Fd.T @ R.T - unit_tet_coords
+        k_tan, _ = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u)
+        h = 1e-6
+        k_fd = np.zeros((12, 12))
+        for i in range(12):
+            du = np.zeros(12)
+            du[i] = h
+            _, fp = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u + du.reshape(4, 3))
+            _, fm = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u - du.reshape(4, 3))
+            k_fd[:, i] = (fp - fm) / (2.0 * h)
+        assert np.linalg.norm(k_tan - k_fd) / np.linalg.norm(k_fd) < 1e-6
 
     def test_inversion_detection(
         self, unit_tet_coords: np.ndarray, hookean_material: Hookean
