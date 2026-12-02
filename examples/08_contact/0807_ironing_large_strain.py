@@ -19,8 +19,8 @@ Verification (printed per step and summarised):
 - Coulomb law in full slip: the resultant contact force on the slider has
   |F_x| / F_z ≈ μ. It is not exactly μ: the contact normals are tilted on the
   curved, deformed interface (ploughing). Measured at the defaults: mean
-  0.243–0.247 for μ = 0.25 in two runs (the generated meshes differ between
-  runs), single sliding steps 0.23–0.27. ``ContactDiagnostics.total_friction_force /
+  0.238 for μ = 0.25, single sliding steps 0.19–0.28 (structured meshes, so
+  the result is the same on every run). ``ContactDiagnostics.total_friction_force /
   total_normal_force`` is not used: for ``SurfaceContact`` the normal total is
   a signed sum (improved-max correction terms count negatively), while the
   friction total sums magnitudes, so their ratio is not a Coulomb check.
@@ -59,7 +59,6 @@ from psierra.element import Tet4TotalLagrangian
 from psierra.exchange.writer import SimulationWriter
 from psierra.material import IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
-from psierra.mesher.tetrahedral import TetrahedralMesher
 from psierra.multibody import MultiBodySystem
 
 
@@ -75,9 +74,39 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def box_mesh(bounds: tuple[float, float, float, float, float, float], cells: tuple[int, int, int]) -> VolumetricMesh:
+    """Tet4 mesh of an axis-aligned box: structured hexahedra split into tetrahedra."""
+    x0, x1, y0, y1, z0, z1 = bounds
+    spacing = ((x1 - x0) / cells[0], (y1 - y0) / cells[1], (z1 - z0) / cells[2])
+    grid = pv.ImageData(dimensions=tuple(c + 1 for c in cells), spacing=spacing, origin=(x0, y0, z0))
+    ugrid = pv.UnstructuredGrid(grid.triangulate())
+    ugrid.points = np.asarray(ugrid.points, dtype=np.float64)
+    return VolumetricMesh(ugrid)
+
+
+def cylinder_mesh(
+    center: tuple[float, float, float], radius: float, length: float, cross_cells: int, length_cells: int
+) -> VolumetricMesh:
+    """Tet4 mesh of a cylinder with axis along y: a structured square grid mapped onto the disc.
+
+    The elliptical square-to-disc map x = u √(1 − v²/2), z = v √(1 − u²/2) for
+    (u, v) ∈ [−1, 1]² is smooth and has no degenerate cells at the axis.
+    """
+    box = box_mesh((-1.0, 1.0, -0.5, 0.5, -1.0, 1.0), (cross_cells, length_cells, cross_cells))
+    u, y, v = box.nodes[:, 0], box.nodes[:, 1], box.nodes[:, 2]
+    pts = np.column_stack([
+        center[0] + radius * u * np.sqrt(1.0 - 0.5 * v**2),
+        center[1] + length * y,
+        center[2] + radius * v * np.sqrt(1.0 - 0.5 * u**2),
+    ])
+    ugrid = box.ugrid.copy()
+    ugrid.points = pts
+    return VolumetricMesh(ugrid)
+
+
 def make_solid(mesh: VolumetricMesh, youngs_modulus: float) -> SolidDomain:
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=youngs_modulus, poissons_ratio=0.35, mass_density=1e-6)
+    params.set_from_youngs_poisson(youngs_modulus=youngs_modulus, poissons_ratio=0.35, mass_density=1100e-6)  # g/mm³ (unused: static)
     material = NeoHookean(params)
     return SolidDomain(mesh, material, Tet4TotalLagrangian(material))
 
@@ -102,19 +131,18 @@ def main() -> None:
 
     # 1. Meshes
     console.print("\n[bold yellow][1/6] Loading Mesh Geometry[/bold yellow]")
-    R, E_slab, E_slider = 3.5, 1.0, 5.0  # [mm], [N/mm²], [N/mm²]
-    slab_mesh = TetrahedralMesher(order=1, edge_length_fac=0.20, quiet=True).generate(
-        pv.Box(bounds=(0.0, 30.0, -4.0, 4.0, -5.0, 0.0)).triangulate()
-    )
-    cylinder = pv.Cylinder(center=(6.0, 0.0, R + args.gap), direction=(0.0, 1.0, 0.0), radius=R, height=5.0, resolution=24)
-    slider_mesh = TetrahedralMesher(order=1, edge_length_fac=0.25, quiet=True).generate(cylinder.triangulate())
+    R, E_slab, E_slider = 3.5, 1.0e6, 5.0e6  # [mm], [Pa], [Pa] (units mm–g–s: force µN, work nJ)
+    # Structured, deterministic meshes (fTetWild / TetrahedralMesher gives a different mesh every
+    # run, which made convergence of this example run-dependent).
+    slab_mesh = box_mesh((0.0, 30.0, -4.0, 4.0, -5.0, 0.0), cells=(24, 6, 4))
+    slider_mesh = cylinder_mesh(center=(6.0, 0.0, R + args.gap), radius=R, length=5.0, cross_cells=8, length_cells=4)
     console.print(f"  • Slab   : {slab_mesh.n_nodes} nodes, {slab_mesh.n_elements} Tet4")
     console.print(f"  • Slider : {slider_mesh.n_nodes} nodes, {slider_mesh.n_elements} Tet4, start gap {args.gap} mm")
 
     # 2–3. Materials, domains, contact
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     slider, slab = make_solid(slider_mesh, E_slider), make_solid(slab_mesh, E_slab)
-    console.print(f"  • NeoHookean slider E = {E_slider} N/mm², slab E = {E_slab} N/mm², ν = 0.35, Tet4TotalLagrangian")
+    console.print(f"  • NeoHookean slider E = {E_slider:g} Pa, slab E = {E_slab:g} Pa, ν = 0.35, Tet4TotalLagrangian")
     console.print("\n[bold yellow][3/6] Setting Up Physical Domain & Contact[/bold yellow]")
     system = MultiBodySystem({"Slider": slider, "Slab": slab})
     o_slider = system.get_body_dof_slice("Slider").start
@@ -154,7 +182,7 @@ def main() -> None:
     writer = SimulationWriter(output_path=out_dir / "ironing.pvd", mesh=system.mesh, format="pvd")
     slider_dofs = slice(o_slider, o_slider + slider.n_dofs)
     table = Table(title="Ironing: per-step contact response (forces on the slider)", border_style="cyan")
-    for col in ("Step", "u_x [mm]", "u_z [mm]", "F_z [N]", "F_x [N]", "|F_x|/F_z", "W_fric [mJ]", "Min dist [mm]", "Newton"):
+    for col in ("Step", "u_x [mm]", "u_z [mm]", "F_z [µN]", "F_x [µN]", "|F_x|/F_z", "W_fric [nJ]", "Min dist [mm]", "Newton"):
         table.add_column(col.replace("[", "\\["), justify="right")
     records, prev_ux, work, converged = [], 0.0, 0.0, True
     t0 = time.perf_counter()
@@ -198,7 +226,7 @@ def main() -> None:
         c = np.array([r["ratio"] for r in steady])
         summary.add_row("|F_x| / F_z while sliding (mean, min–max)", f"{c.mean():.4f} ({c.min():.4f}–{c.max():.4f})", f"≈ μ = {mu}")
     summary.add_row("Friction work every sliding step < 0", f"{all(r['dW'] < 0 for r in sliding)}", "True")
-    summary.add_row("Total friction work on slider \\[mJ]", f"{work:.4g}", "< 0")
+    summary.add_row("Total friction work on slider \\[nJ]", f"{work:.4g}", "< 0")
     summary.add_row("Min distance over all steps \\[mm]", f"{min(r['min_d'] for r in records):.3g}" if records else "-", "> 0")
     summary.add_row("Wall time \\[s]", f"{runtime:.1f}", "")
     console.print(summary)

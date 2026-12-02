@@ -71,6 +71,24 @@ All agents writing or modifying code in this repository MUST strictly adhere to 
 - **Mathematical Kernel Exception**:
   - Inside computational kernels, numerical integration routines, tensor/matrix assembly loops, and reduced-order projection algebra, single-letter variable names matching standard continuum mechanics notation (e.g., $K, M, C, F, B, D, u, v, a, V, \Phi, \Sigma$) are explicitly permitted and encouraged to keep mathematical expressions concise and aligned with textbook formulations. Add inline comments documenting their physical definitions.
 
+### 2.2a Unit System (mm–g–s)
+All examples, data, and library defaults use one consistent unit system, **mm–g–s**:
+
+| Quantity | Unit | Typical values |
+| :--- | :--- | :--- |
+| Length | mm | |
+| Mass | g | |
+| Time | s | |
+| Force | g·mm/s² = µN | |
+| Stress, Young's modulus | g/(mm·s²) = Pa | brain 2500–3000, silicone 21000, aluminium 70e9 |
+| Density | g/mm³ | tissue 1040e-6, silicone 1100e-6, water/CSF 1000e-6 |
+| Gravity | mm/s² | 9810 |
+| Energy | g·mm²/s² = nJ | |
+
+- Library code is unit-agnostic (it only needs consistency); any absolute default that depends on units must be given in mm–g–s and documented as such (e.g. `fluid_density = 1000e-6`). Prefer dimensionless defaults (contact: ρ_d, κ̂).
+- Do not mix in N–mm–MPa–tonne (E = 0.0025, ρ = 1.04e-9): the tiny numbers hide factor-1000 errors.
+- Print forces in µN (or convert explicitly, e.g. `* 1e-6` to N, and label it).
+
 ### 2.3 "Lego-Brick" Composability & Canonical Example Workflow Blueprint
 The ultimate design goal of `pSierra` is to provide an **intuitive, elegant, and straightforward code flow** for both internal development and end-user simulation scripts. 
 

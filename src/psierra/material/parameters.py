@@ -849,7 +849,7 @@ class OgdenParameters:
 
     @property
     def mu(self) -> tuple[float, ...]:
-        """Ogden shear coefficients mu_p (Pa or MPa)."""
+        """Ogden shear coefficients mu_p (Pa in the project's mm–g–s units)."""
         self._check_initialized()
         return self._mu  # type: ignore[return-value]
 
@@ -861,19 +861,19 @@ class OgdenParameters:
 
     @property
     def bulk_modulus(self) -> float:
-        """Bulk modulus K (Pa or MPa)."""
+        """Bulk modulus K (Pa in the project's mm–g–s units)."""
         self._check_initialized()
         return self._bulk_modulus  # type: ignore[return-value]
 
     @property
     def shear_modulus(self) -> float:
-        """Infinitesimal shear modulus mu_0 = 0.5 * sum(mu_p * alpha_p) (Pa or MPa)."""
+        """Infinitesimal shear modulus mu_0 = 0.5 * sum(mu_p * alpha_p) (Pa in the project's mm–g–s units)."""
         self._check_initialized()
         return 0.5 * sum(m * a for m, a in zip(self._mu, self._alpha))  # type: ignore[arg-type]
 
     @property
     def youngs_modulus(self) -> float:
-        """Equivalent infinitesimal Young's modulus E (Pa or MPa)."""
+        """Equivalent infinitesimal Young's modulus E (Pa in the project's mm–g–s units)."""
         k = self.bulk_modulus
         mu = self.shear_modulus
         return (9.0 * k * mu) / (3.0 * k + mu)
@@ -887,17 +887,17 @@ class OgdenParameters:
 
     @property
     def lame_parameter_1(self) -> float:
-        """First Lamé parameter lambda (Pa or MPa)."""
+        """First Lamé parameter lambda (Pa in the project's mm–g–s units)."""
         return self.bulk_modulus - (2.0 / 3.0) * self.shear_modulus
 
     @property
     def lame_parameter_2(self) -> float:
-        """Second Lamé parameter mu (Pa or MPa)."""
+        """Second Lamé parameter mu (Pa in the project's mm–g–s units)."""
         return self.shear_modulus
 
     @property
     def mass_density(self) -> float:
-        """Mass density (kg/m^3 or tonne/mm^3)."""
+        """Mass density (g/mm^3 in the project's mm–g–s units)."""
         self._check_initialized()
         return self._mass_density  # type: ignore[return-value]
 
@@ -1200,13 +1200,13 @@ class HGOParameters:
 
     @property
     def c(self) -> float:
-        """Ground matrix shear parameter c (Pa or MPa)."""
+        """Ground matrix shear parameter c (Pa in the project's mm–g–s units)."""
         self._check_initialized()
         return self._c  # type: ignore[return-value]
 
     @property
     def k1(self) -> float:
-        """Fiber stress scaling parameter k1 (Pa or MPa)."""
+        """Fiber stress scaling parameter k1 (Pa in the project's mm–g–s units)."""
         self._check_initialized()
         return self._k1  # type: ignore[return-value]
 
@@ -1235,18 +1235,18 @@ class HGOParameters:
 
     @property
     def bulk_modulus(self) -> float:
-        """Bulk modulus K (Pa or MPa)."""
+        """Bulk modulus K (Pa in the project's mm–g–s units)."""
         self._check_initialized()
         return self._bulk_modulus  # type: ignore[return-value]
 
     @property
     def shear_modulus(self) -> float:
-        """Infinitesimal matrix shear modulus mu_0 = c (Pa or MPa)."""
+        """Infinitesimal matrix shear modulus mu_0 = c (Pa in the project's mm–g–s units)."""
         return self.c
 
     @property
     def youngs_modulus(self) -> float:
-        """Equivalent initial ground matrix Young's modulus E (Pa or MPa)."""
+        """Equivalent initial ground matrix Young's modulus E (Pa in the project's mm–g–s units)."""
         k = self.bulk_modulus
         mu = self.shear_modulus
         return (9.0 * k * mu) / (3.0 * k + mu)
@@ -1260,17 +1260,17 @@ class HGOParameters:
 
     @property
     def lame_parameter_1(self) -> float:
-        """First Lamé parameter lambda (Pa or MPa)."""
+        """First Lamé parameter lambda (Pa in the project's mm–g–s units)."""
         return self.bulk_modulus - (2.0 / 3.0) * self.shear_modulus
 
     @property
     def lame_parameter_2(self) -> float:
-        """Second Lamé parameter mu (Pa or MPa)."""
+        """Second Lamé parameter mu (Pa in the project's mm–g–s units)."""
         return self.shear_modulus
 
     @property
     def mass_density(self) -> float:
-        """Mass density (kg/m^3 or tonne/mm^3)."""
+        """Mass density (g/mm^3 in the project's mm–g–s units)."""
         self._check_initialized()
         return self._mass_density  # type: ignore[return-value]
 

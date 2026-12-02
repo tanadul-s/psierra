@@ -106,9 +106,9 @@ def main() -> None:
     )
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
-        youngs_modulus=3.0e-3,  # 3.0 kPa in MPa
+        youngs_modulus=3000.0,  # 3.0 kPa in Pa = g/(mm·s²) (mm–g–s)
         poissons_ratio=0.45,
-        mass_density=1040.0 * 1e-12,  # tonne/mm³
+        mass_density=1040e-6,  # 1040 kg/m³ in g/mm³
     )
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)

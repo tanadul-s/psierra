@@ -375,8 +375,7 @@ def run_probe_gate(
     ctbrain1), so a stopped run resumes. The probe is displacement driven,
     so u does not depend on the stress unit and F scales with E: the cache
     stores u and F / E_brain, keyed by the positions, depths, E_shell / E_brain
-    and both Poisson ratios, so examples in different unit systems (0906: Pa,
-    1102: MPa) share it.
+    and both Poisson ratios, so it does not depend on the stress unit.
     """
     probe = SphereObstacle([0.0, 0.0, 0.0], PROBE_RADIUS)
     contact = ObstacleContact(surface, [probe], youngs_modulus=surface_modulus(coupled_domain),
@@ -614,7 +613,7 @@ def main() -> None:
         """Assembles net load combining Gravity + Archimedean Buoyancy + Hydrostatic Intracranial Pressure."""
         f_g = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(M_global)
         # Buoyant lift opposing gravity
-        b_ratio = csf.buoyancy_factor * (1.00e-9 / 1.04e-9)
+        b_ratio = csf.buoyancy_factor * (1000e-6 / 1040e-6)  # ρ_CSF / ρ_brain
         f_b = -b_ratio * f_g
 
         # Hydrostatic ICP on surface skin

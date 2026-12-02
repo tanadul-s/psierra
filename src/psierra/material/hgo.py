@@ -83,7 +83,7 @@ class HGO(Material):
 
     @property
     def mass_density(self) -> float:
-        """Mass density (kg/m^3 or tonne/mm^3)."""
+        """Mass density (g/mm^3 in the project's mm–g–s units)."""
         return self._parameters.mass_density
 
     def compute_constitutive_matrix(self) -> np.ndarray:

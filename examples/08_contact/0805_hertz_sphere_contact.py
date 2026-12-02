@@ -72,7 +72,7 @@ C_GEO_TET10 = 0.966
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Example 0805: Hertz sphere-on-block contact (contact v2 barrier)")
     parser.add_argument("--radius", type=float, default=10.0, help="Sphere radius R \\[mm] (default: 10)")
-    parser.add_argument("--modulus", type=float, default=0.021, help="Young's modulus E \\[N/mm²] (default: 0.021 = 21 kPa)")
+    parser.add_argument("--modulus", type=float, default=21000.0, help="Young's modulus E \\[Pa] (default: 21000 = 21 kPa; units mm–g–s)")
     parser.add_argument("--poisson", type=float, default=0.3, help="Poisson's ratio ν (default: 0.3)")
     parser.add_argument("--order", type=int, choices=[1, 2], default=2, help="1 = Tet4 (fast, ~25%% stiff), 2 = Tet10 (default)")
     parser.add_argument(
@@ -106,7 +106,7 @@ def main() -> None:
     console.print(
         Panel.fit(
             "[bold cyan]Example 0805: Hertz Contact — Rigid Sphere on Elastic Block[/bold cyan]\n"
-            f"[dim]R = {args.radius} mm | E = {args.modulus} N/mm² | ν = {args.poisson} | "
+            f"[dim]R = {args.radius} mm | E = {args.modulus:g} Pa | ν = {args.poisson} | "
             f"{'Tet10' if args.order == 2 else 'Tet4'} | ρ_d = {args.dhat_ratio}[/dim]",
             title="[bold blue]project-sierra — Contact v2 Verification[/bold blue]",
             border_style="cyan",
@@ -137,10 +137,10 @@ def main() -> None:
     # 2. Material & element (small strain: Hertz theory is linear elastic)
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=E, poissons_ratio=nu, mass_density=1.0e-6)
+    params.set_from_youngs_poisson(youngs_modulus=E, poissons_ratio=nu, mass_density=1100e-6)  # silicone, g/mm³ (unused: static)
     material = Hookean(params)
     element = Tet10Linear(material) if args.order == 2 else Tet4Linear(material)
-    console.print(f"  • Material : [cyan]Hookean[/cyan] (E = {E:g} N/mm², ν = {nu:g})")
+    console.print(f"  • Material : [cyan]Hookean[/cyan] (E = {E:g} Pa, ν = {nu:g})")
     console.print(f"  • Element  : [cyan]{type(element).__name__}[/cyan]")
 
     # 3. Domain and contact
@@ -155,7 +155,7 @@ def main() -> None:
     console.print(f"  • Contact surface : {surface.n_vertices} vertices, mean edge h̄ = {surface.mean_edge_length:.4g} mm")
     console.print(
         f"  • Barrier         : d̂ = {contact.activation_distance:.3g} mm "
-        f"(= {contact.activation_distance / delta:.3g} δ), κ = {contact.stiffness:.3g} N/mm³"
+        f"(= {contact.activation_distance / delta:.3g} δ), κ = {contact.stiffness:.3g} µN/mm³"
     )
 
     # 4. Boundary conditions: bottom pushed up, symmetry planes
@@ -219,7 +219,7 @@ def main() -> None:
     table.add_column("FE", justify="right", style="cyan")
     table.add_column("Hertz", justify="right")
     table.add_column("Error", justify="right", style="bold yellow")
-    table.add_row("Force F \\[N] (from δ)", f"{F_fe:.5g}", f"{F_h:.5g}", rel(F_fe, F_h))
+    table.add_row("Force F \\[µN] (from δ)", f"{F_fe:.5g}", f"{F_h:.5g}", rel(F_fe, F_h))
     table.add_row("Contact radius a \\[mm] (from δ)", f"{a_fe:.5g}", f"{a_h:.5g}", rel(a_fe, a_h))
     table.add_row("Contact radius a \\[mm] (from F_FE)", f"{a_fe:.5g}", f"{a_of_F:.5g}", rel(a_fe, a_of_F))
     table.add_section()

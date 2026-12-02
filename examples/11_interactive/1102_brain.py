@@ -564,8 +564,7 @@ def run_probe_gate(
     ctbrain1), so a stopped run resumes. The probe is displacement driven,
     so u does not depend on the stress unit and F scales with E: the cache
     stores u and F / E_brain, keyed by the positions, depths, E_shell / E_brain
-    and both Poisson ratios, so examples in different unit systems (0906: Pa,
-    1102: MPa) share it.
+    and both Poisson ratios, so it does not depend on the stress unit.
     """
     probe = SphereObstacle([0.0, 0.0, 0.0], PROBE_RADIUS)
     contact = ObstacleContact(surface, [probe], youngs_modulus=surface_modulus(coupled_domain),
@@ -729,7 +728,7 @@ def physics_worker_loop(
         g_loc = r_head.as_matrix().T @ g_world
 
         _, buoy_factor, _ = csf_modes[inputs["csf_mode_idx"] % len(csf_modes)]
-        b_ratio = buoy_factor * (1.00e-9 / 1.04e-9)
+        b_ratio = buoy_factor * (1000e-6 / 1040e-6)  # ρ_CSF / ρ_brain
         f_r_grav = (1.0 - b_ratio) * (
             g_loc[0] * m_r_x + g_loc[1] * m_r_y + g_loc[2] * m_r_z
         )
@@ -870,23 +869,24 @@ def main() -> None:
     console.print(
         "\n[bold yellow][2/6] Configuring Solid-Shell Biomechanics (Tet4 + Shell3)...[/bold yellow]"
     )
-    # Brain: E = 2.5 kPa = 0.0025 MPa, rho = 1040 kg/m^3 = 1.04e-9 tonne/mm^3
+    # Units mm–g–s (project convention): stress in Pa = g/(mm·s²), density in g/mm³, force in µN.
+    # Brain: E = 2.5 kPa = 2500 Pa, rho = 1040 kg/m^3 = 1040e-6 g/mm³
     p_solid = IsotropicElasticParameters()
     p_solid.set_from_youngs_poisson(
-        youngs_modulus=args.brain_youngs * 1e-3,
+        youngs_modulus=args.brain_youngs * 1000.0,
         poissons_ratio=0.45,
-        mass_density=1.04e-9,
+        mass_density=1040e-6,
     )
     mat_solid = NeoHookean(p_solid)
     elem_solid = Tet4TotalLagrangian(mat_solid)
     solid_domain = SolidDomain(mesh, mat_solid, elem_solid)
 
-    # Meninges: E = 0.50 MPa = 500 kPa (compliant pia-arachnoid membrane), nu = 0.45, h = 0.15 mm
+    # Meninges: E = 0.50 MPa = 5e5 Pa (compliant pia-arachnoid membrane), nu = 0.45, h = 0.15 mm
     p_shell = IsotropicElasticParameters()
     p_shell.set_from_youngs_poisson(
-        youngs_modulus=args.shell_youngs,
+        youngs_modulus=args.shell_youngs * 1.0e6,
         poissons_ratio=0.45,
-        mass_density=1.10e-9,
+        mass_density=1100e-6,
     )
     mat_shell = NeoHookean(p_shell)
     elem_shell = Shell3Corotational(mat_shell, thickness=args.shell_thickness)
@@ -939,7 +939,7 @@ def main() -> None:
     f_grav_initial = GravityLoad(acceleration=tuple(initial_g)).compute_force_vector(
         M_global
     )
-    total_weight = abs(float(f_grav_initial[1::3].sum()))
+    total_weight = abs(float(f_grav_initial[1::3].sum())) * 1e-6  # µN → N
     console.print(f"  • Full Gravitational Weight: [green]{total_weight:.2f} N[/green]")
 
     def compute_net_external_load(
@@ -947,7 +947,7 @@ def main() -> None:
     ) -> np.ndarray:
         """Assembles net load combining Gravity + Archimedean Buoyancy."""
         f_g = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(M_global)
-        b_ratio = csf.buoyancy_factor * (1.00e-9 / 1.04e-9)
+        b_ratio = csf.buoyancy_factor * (1000e-6 / 1040e-6)  # ρ_CSF / ρ_brain
         return (1.0 - b_ratio) * f_g
 
     f_ext_initial = compute_net_external_load(initial_g, csf_state)
@@ -1408,7 +1408,7 @@ def main() -> None:
         summary_table.add_row("Max Gravitational Sag", f"{max_sag:.2f} mm")
         summary_table.add_row("Lesion Target Drift", f"{l_mag:.2f} mm")
         summary_table.add_row(
-            "Max Contact Normal Force", f"{max(contact_force_history):.4g} N (skull + probe)"
+            "Max Contact Normal Force", f"{max(contact_force_history):.4g} µN (skull + probe)"
         )
         summary_table.add_row(
             "Exported Time-Series", ", ".join(f.name for f in writer.exported_files)

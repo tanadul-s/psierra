@@ -108,7 +108,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
 
     def __init__(
         self,
-        fluid_density: float = 1.0e-9,  # 1000 kg/m^3 in tonne/mm^3
+        fluid_density: float = 1000e-6,  # water/CSF, 1000 kg/m^3 in g/mm^3 (project units mm–g–s)
         acceleration: Sequence[float] | np.ndarray = (0.0, 0.0, -9810.0),
         fluid_level: float | None = None,
         up_direction: Sequence[float] | np.ndarray | None = None,
@@ -118,8 +118,9 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         """
         Parameters:
         -----------
-        fluid_density : float, default=1.0e-9
-            Fluid mass density in consistent units (tonne/mm^3, e.g. 1.0e-9 for water/CSF).
+        fluid_density : float, default=1000e-6
+            Fluid mass density in the model's consistent units; the default is water/CSF in
+            mm–g–s (1000e-6 g/mm^3). Pass it explicitly in any other unit system.
         acceleration : Sequence[float] or np.ndarray of shape (3,), default=(0, 0, -9810)
             Gravitational acceleration vector [gx, gy, gz] in mm/s^2.
         fluid_level : float, optional
@@ -299,7 +300,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         current_configuration: bool = False,
     ) -> np.ndarray:
         """
-        Evaluates the average hydrostatic pressure (in MPa) at the centroid of each facet.
+        Evaluates the average hydrostatic pressure (model stress units, Pa in mm–g–s) at the centroid of each facet.
 
         Returns:
         --------
@@ -360,7 +361,7 @@ class BuoyancyLoad(NeumannBoundaryCondition):
 
     def __init__(
         self,
-        fluid_density: float = 1.0e-9,  # 1000 kg/m^3 in tonne/mm^3
+        fluid_density: float = 1000e-6,  # water/CSF, 1000 kg/m^3 in g/mm^3 (project units mm–g–s)
         acceleration: Sequence[float] | np.ndarray = (0.0, 0.0, -9810.0),
         fluid_level: float | None = None,
         up_direction: Sequence[float] | np.ndarray | None = None,
@@ -369,8 +370,9 @@ class BuoyancyLoad(NeumannBoundaryCondition):
         """
         Parameters:
         -----------
-        fluid_density : float, default=1.0e-9
-            Fluid mass density in consistent units (tonne/mm^3).
+        fluid_density : float, default=1000e-6
+            Fluid mass density in the model's consistent units; the default is water/CSF in
+            mm–g–s (1000e-6 g/mm^3). Pass it explicitly in any other unit system.
         acceleration : Sequence[float] or np.ndarray of shape (3,), default=(0, 0, -9810)
             Gravitational acceleration vector [gx, gy, gz] in mm/s^2.
         fluid_level : float, optional
