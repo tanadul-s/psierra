@@ -61,69 +61,80 @@ The smoothed Jacobian $\bar{J}_e$ is constructed from nodal volume patches to en
    For element $e$ connecting vertices $(a_0, a_1, a_2, a_3)$:
    $$\bar{J}_e = \frac{1}{4} \sum_{i=0}^3 J_{a_i}$$
 
-Because the volumetric constraint is now averaged at the nodes, the maximum number of volumetric constraints is reduced from $N_{\text{elem}}$ down to $N_{\text{node}} \ll 3 N_{\text{node}}$, completely removing the over-constraint and unlocking the mesh.
+Because the volumetric constraint is averaged at the nodes, the number of volumetric constraints drops from $N_{\text{elem}}$ (about $5N_{\text{node}}$ in a tetrahedral mesh) to about $N_{\text{node}}$, against $3N_{\text{node}}$ displacement unknowns. This relieves the over-constraint that locks linear tetrahedra (§5 measures how much).
 
 ---
 
-## 3. Total Lagrangian Kinematics and Stress Tensors
+## 3. The F-bar Potential
 
-### 3.1 Constitutive Stress and Tangent
-The hyperelastic constitutive law is evaluated at the smoothed state $\bar{\boldsymbol{F}}_e$:
-$$(\bar{\boldsymbol{C}}_e, \bar{\boldsymbol{S}}_e) = \text{material.compute\_stress\_and\_tangent}(\bar{\boldsymbol{F}}_e)$$
-where $\bar{\boldsymbol{S}}_e$ is the Second Piola-Kirchhoff (2nd PK) stress and $\bar{\boldsymbol{C}}_e$ is the 4th-order material elasticity tensor in Voigt representation.
+Since 2026-12-02 [`Tet4Fbar`](../src/psierra/element/tet4_fbar.py) is defined by a potential energy. The internal force and the tangent are its exact first and second derivatives. (The earlier version built the force from a modified $\bar{\boldsymbol{B}}$ matrix and the tangent from a small-strain bulk split. Neither was the derivative of the other, Newton did not converge on the `0401` beam, and the solver had to fall back to a residual line search.)
 
-### 3.2 Modified Strain-Displacement Matrix $\bar{\boldsymbol{B}}$
-The standard Total Lagrangian strain-displacement matrix is:
-$$\boldsymbol{B}_e(\boldsymbol{u}) = \boldsymbol{B}_{L, e} + \boldsymbol{B}_{NL, e}(\boldsymbol{u})$$
-The volumetric strain operator row is:
-$$\boldsymbol{b}_{\text{vol}, e} = \frac{1}{3} (\boldsymbol{B}_{0, e} + \boldsymbol{B}_{1, e} + \boldsymbol{B}_{2, e})$$
-The deviatoric strain operator is:
-$$\boldsymbol{B}_{\text{dev}, e} = \boldsymbol{B}_e - \boldsymbol{m}_{\text{voigt}} \otimes \boldsymbol{b}_{\text{vol}, e}$$
-where $\boldsymbol{m}_{\text{voigt}} = [1, 1, 1, 0, 0, 0]^T$.
+$$\Pi_{\text{int}}(\boldsymbol{u}) = \sum_{e=1}^{N_{\text{elem}}} \psi_e(\boldsymbol{F}_e, \bar{J}_e), \qquad \psi_e(\boldsymbol{F}, \bar{J}) = V_e\, \Psi\big(r\boldsymbol{F}\big), \qquad r = (\bar{J}/J)^{1/3},\; J = \det\boldsymbol{F}$$
 
-The consistent modified B-matrix $\bar{\boldsymbol{B}}_e$ is:
-$$\bar{\boldsymbol{B}}_e = \left(\frac{\bar{J}_e}{J_e}\right)^{2/3} \boldsymbol{B}_{\text{dev}, e} + \boldsymbol{m}_{\text{voigt}} \otimes \boldsymbol{b}_{\text{vol}, e}$$
+Here $\Psi$ is the material's strain energy density (`material.compute_strain_energy`). The averaging of §2.2 is linear in the element Jacobians, so it can be written as a sparse matrix:
 
-### 3.3 Internal Force Vector
-The element internal force vector is:
-$$\boldsymbol{f}_{\text{int}, e} = \left(\bar{\boldsymbol{B}}_e^T \bar{\boldsymbol{S}}_{\text{voigt}, e}\right) V_e$$
-Global internal forces $\boldsymbol{f}_{\text{int}}$ are assembled via standard DOF indexing:
-$$\boldsymbol{f}_{\text{int}} = \sum_{e=1}^{N_{\text{elem}}} \boldsymbol{A}_e^T \boldsymbol{f}_{\text{int}, e}$$
+$$\bar{\boldsymbol{J}} = \boldsymbol{M}\boldsymbol{J}, \qquad \boldsymbol{M} = \boldsymbol{C}\boldsymbol{W}, \quad W_{ae} = \frac{V_e}{4 V_{0,a}}, \quad C_{ea} = \tfrac{1}{4}\;(a \in e)$$
 
----
+### 3.1 Derivatives of $\psi$ in $\boldsymbol{z} = (\boldsymbol{F}, \bar{J})$
 
-## 4. Consistent Global Tangent Stiffness Matrix
+Let $\bar{\boldsymbol{P}} = \bar{\boldsymbol{F}}\bar{\boldsymbol{S}}$ be the first Piola–Kirchhoff stress at $\bar{\boldsymbol{F}} = r\boldsymbol{F}$, and $\bar{\mathbb{A}}_{iJkL} = \delta_{ik}\bar{S}_{JL} + \bar{F}_{iI}\bar{C}_{IJKL}\bar{F}_{kK}$ its derivative. Both come from `material.compute_stress_and_tangent`. With $s = \ln r$:
 
-Achieving quadratic Newton-Raphson convergence requires the exact directional derivative:
-$$\boldsymbol{K}_T = \frac{\partial \boldsymbol{f}_{\text{int}}}{\partial \boldsymbol{u}} = \boldsymbol{K}_{\text{dev}} + \boldsymbol{K}_{\text{vol}}$$
+$$\nabla r = \Big(-\tfrac{r}{3}\boldsymbol{F}^{-T},\; \tfrac{r}{3\bar{J}}\Big), \qquad \nabla^2 r = r\,(\nabla s\,\nabla s^T + \nabla^2 s), \quad \frac{\partial^2 s}{\partial F_{iJ}\partial F_{kL}} = \tfrac13 F^{-1}_{Jk}F^{-1}_{Li}, \quad \frac{\partial^2 s}{\partial \bar{J}^2} = -\frac{1}{3\bar{J}^2}$$
 
-### 4.1 Deviatoric Tangent Stiffness
-The deviatoric constitutive tensor is:
-$$\boldsymbol{C}_{\text{dev}, e} = \bar{\boldsymbol{C}}_e - K_{\text{bulk}} (\boldsymbol{m}_{\text{voigt}} \otimes \boldsymbol{m}_{\text{voigt}})$$
+$$D\boldsymbol{\phi} = [\,r\boldsymbol{I}_9,\; \boldsymbol{0}\,] + \operatorname{vec}\boldsymbol{F}\otimes\nabla r, \qquad \nabla\psi = V_e\, D\boldsymbol{\phi}^T\operatorname{vec}\bar{\boldsymbol{P}}$$
 
-For each element, the deviatoric material and geometric stiffness matrices are:
-$$\boldsymbol{k}_{\text{mat}, e}^{\text{dev}} = \left(\bar{\boldsymbol{B}}_{\text{dev}, e}^T \boldsymbol{C}_{\text{dev}, e} \bar{\boldsymbol{B}}_{\text{dev}, e}\right) V_e$$
-$$\boldsymbol{k}_{\text{geo}, e} = \left(\boldsymbol{G}_e^T (\boldsymbol{I}_3 \otimes \bar{\boldsymbol{S}}_e) \boldsymbol{G}_e\right) V_e$$
-$$\boldsymbol{K}_{\text{dev}} = \sum_{e=1}^{N_{\text{elem}}} \boldsymbol{A}_e^T \left(\boldsymbol{k}_{\text{mat}, e}^{\text{dev}} + \boldsymbol{k}_{\text{geo}, e}\right) \boldsymbol{A}_e$$
+$$\nabla^2\psi = V_e\Big[D\boldsymbol{\phi}^T\bar{\mathbb{A}}\,D\boldsymbol{\phi} + (\bar{\boldsymbol{P}}:\boldsymbol{F})\,\nabla^2 r + \boldsymbol{p}\otimes\nabla r + \nabla r\otimes\boldsymbol{p}\Big], \qquad \boldsymbol{p} = (\operatorname{vec}\bar{\boldsymbol{P}}, 0)$$
 
-### 4.2 Nodal Volumetric Tangent Coupling
-Because $\bar{J}_e$ couples all neighboring elements through node $a$, differentiating the volumetric dilatation yields a nodal dyadic product:
-$$\boldsymbol{K}_{\text{vol}} = \sum_{a=1}^{N_{\text{node}}} V_{0, a} K_{\text{bulk}} \boldsymbol{g}_a^T \boldsymbol{g}_a$$
-where $\boldsymbol{g}_a$ is the global gradient of nodal volume ratio:
-$$\boldsymbol{g}_a = \frac{1}{V_{0, a}} \sum_{e \in \mathcal{E}_a} \frac{1}{4} V_e J_e (\boldsymbol{B}_{0, e} + \boldsymbol{B}_{1, e} + \boldsymbol{B}_{2, e})$$
+This is `Tet4Fbar._compute_point_derivatives`.
 
-This closed-form global decomposition avoids expensive numerical differentiation, satisfies symmetry, and guarantees quadratic Newton convergence in 3 to 5 iterations.
+### 3.2 Internal force
+
+With $\boldsymbol{D}_e$ the map $\boldsymbol{u}_e \mapsto \delta\boldsymbol{F}_e$ ($\delta F_{iJ} = \delta u_{ai}H_{aJ}$) and $\boldsymbol{L}$ the sparse matrix whose row $e$ is $\partial J_e/\partial\boldsymbol{u} = J_e\boldsymbol{F}_e^{-T}:\boldsymbol{D}_e$:
+
+$$\boldsymbol{f}_{\text{int}} = \sum_e \boldsymbol{D}_e^T\,\psi_{\boldsymbol{F},e} + \boldsymbol{L}^T\boldsymbol{\mu}, \qquad \boldsymbol{\mu} = \boldsymbol{M}^T\boldsymbol{\psi}_{\bar{J}}$$
+
+Both terms are element-local once $\boldsymbol{\mu}$ is known ([`assemble_internal_forces`](../src/psierra/element/tet4_fbar.py)).
+
+### 3.3 Consistent tangent
+
+$$\boldsymbol{K} = \sum_e \boldsymbol{D}_e^T\big(\psi_{\boldsymbol{FF},e} + \mu_e\,\partial^2 J_e/\partial\boldsymbol{F}^2\big)\boldsymbol{D}_e + \boldsymbol{P}\boldsymbol{Y} + (\boldsymbol{P}\boldsymbol{Y})^T + \boldsymbol{Y}^T\operatorname{diag}(\boldsymbol{\psi}_{\bar{J}\bar{J}})\,\boldsymbol{Y}$$
+
+Here $\boldsymbol{Y} = \boldsymbol{M}\boldsymbol{L}$ (row $e$: $\partial\bar{J}_e/\partial\boldsymbol{u}$), column $e$ of $\boldsymbol{P}$ is $\boldsymbol{D}_e^T\psi_{\boldsymbol{F}\bar{J},e}$, and $\partial^2 J/\partial F_{iJ}\partial F_{kL} = J(F^{-1}_{Ji}F^{-1}_{Lk} - F^{-1}_{Jk}F^{-1}_{Li})$. The first sum is a standard element assembly. The coupling terms are sparse matrix products (scipy CSR), and they connect each element to the 2-ring of its nodes ([`assemble_tangent_stiffness_matrix`](../src/psierra/element/tet4_fbar.py)).
+
+**Verified** (`test_fbar_energy_gradient_and_hessian` in [`tests/test_contact_v2_strain_energy.py`](../tests/test_contact_v2_strain_energy.py)):
+
+- the force equals the central-difference gradient of $\Pi_{\text{int}}$ (relative error < 1e-6; measured ~5e-10);
+- the tangent equals the central-difference derivative of the force (< 1e-5; measured ~4e-10);
+- the tangent is symmetric.
+
+The tangent is not positive definite in general. The solver handles indefinite steps as described in [06. Solvers](06_solvers_and_analysis_pipelines.md).
+
+A single element called on its own (`compute_nonlinear_force_and_tangent_stiffness` without `J_bar` and before any domain evaluation) is its own nodal patch, so $\bar J = J$, $\bar{\boldsymbol F} = \boldsymbol F$, and it returns the Total Lagrangian force and tangent. With `J_bar` given, it returns the partial derivatives at fixed $\bar J$.
 
 ---
 
-## 5. Verification & Showcase Benchmark
+## 4. Numerical Notes
 
-The implementation was verified in the former `1101_tet4fbar_incompressibility.py` (removed in the examples restructure; the F-bar element is now selected with [`0401_beam.py`](../examples/04_nonlinear_static/0401_beam.py) `--fbar`; figures below are from the old script) on an unstructured tetrahedral mesh with $\nu = 0.499$ ($K / \mu \approx 500$) subjected to 1.0G gravitational self-weight:
+- Element kinematics ($\boldsymbol{F}_e$, $J_e$, $\partial J_e/\partial\boldsymbol{u}$, the element blocks) are vectorized with `einsum`. The material is evaluated in a Python loop over elements, as in `Tet4TotalLagrangian`.
+- The averaging operator $\boldsymbol{M}$ is built once per mesh. The sparsity of $\boldsymbol{Y}^T\operatorname{diag}(\cdot)\boldsymbol{Y}$ (2-ring coupling) makes the tangent denser than a standard Tet4 matrix, which raises factorization cost on large meshes.
+- Materials without a stored energy (e.g. `Viscoelastic`) still get a force and tangent from the same chain rule. Only the energy raises `NotImplementedError`, and the solver then uses residual backtracking.
 
-| Formulation | Poisson's Ratio $\nu$ | $K / \mu$ | 1G Gravity Sag ($|Z|$) | Locking Alleviation |
-| :--- | :---: | :---: | :---: | :---: |
-| **Standard Tet4** (`Tet4TotalLagrangian`) | 0.499 | 500x | $2.3951 \times 10^{-4}$ mm | Baseline (Locked) |
-| **Tet4Fbar** (`Tet4Fbar`) | 0.499 | 500x | $6.7153 \times 10^{-4}$ mm | **$2.80\times$ more compliant** |
+---
+
+## 5. Verification: Locking
+
+Linear-regime gravity sag (1e-3 g, so the response is linear) of the `beam1` cantilever (§1 of [07](07_simulation_tutorials_and_verification.md)), Neo-Hookean, $E = 21$ kPa. The 10-node element on the same mesh is the reference. Measured 2026-12-02:
+
+| $\nu$ | Tet4 (TL) | Tet4Fbar | Tet10 | Tet4 / Tet10 | Tet4Fbar / Tet10 |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| 0.35 | 0.417 mm | 0.507 mm | 0.606 mm | 0.69 | 0.84 |
+| 0.45 | 0.351 mm | 0.473 mm | 0.586 mm | 0.60 | 0.81 |
+| 0.49 | 0.228 mm | 0.448 mm | 0.569 mm | 0.40 | 0.79 |
+| 0.499 | 0.097 mm | 0.432 mm | 0.551 mm | 0.18 | 0.78 |
+
+Plain Tet4 locks as $\nu \to 0.5$: it is 5.7× too stiff at $\nu = 0.499$. F-bar stays at about 80 % of Tet10 for every $\nu$. The remaining gap is the bending stiffness of linear tetrahedra, which F-bar does not address; it only treats the volumetric part.
+
+At large deformation (`0401 --fbar`, $\nu = 0.35$, full gravity) F-bar converges in 20/20 load steps with 3–7 Newton iterations each. Its tip sag is 217.9 mm, against 210.6 mm for Tet4 and 224.8 mm for Tet10.
 
 ---
 
@@ -140,9 +151,9 @@ from psierra.analysis import NonlinearStaticAnalysis
 # 1. Nearly-incompressible soft tissue parameters
 params = IsotropicElasticParameters()
 params.set_from_youngs_poisson(
-    youngs_modulus=3000.0,   # 3.0 kPa
+    youngs_modulus=3000.0,   # Pa (3.0 kPa)
     poissons_ratio=0.499,    # nu -> 0.5
-    mass_density=1.04e-9,    # Ton/mm^3 (1040 kg/m^3)
+    mass_density=1040e-6,    # g/mm^3 (1040 kg/m^3), mm-g-s units
 )
 material = NeoHookean(params)
 

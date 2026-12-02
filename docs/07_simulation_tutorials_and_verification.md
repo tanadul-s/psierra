@@ -116,18 +116,23 @@ The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from
 | Total Lagrangian | Tet4, Neo-Hookean | converged 20/20 | 210.6 mm | 228.0 mm | 12 s |
 | Updated Lagrangian | Tet4, Neo-Hookean | converged 20/20 | 210.6 mm | 228.0 mm | 14 s |
 | Total Lagrangian | Tet10, Neo-Hookean | converged 20/20 | 224.8 mm | 250.5 mm | 71 s |
-| Corotational | Tet4, Neo-Hookean | **7/20** (no convergence in 25 iterations) | (122.1 at step 7) | | 9 s |
-| SVK (TL + Hookean) | Tet4 | **14/20** (line search fails at step 15) | (183.7 at step 14) | | 15 s |
-| F-bar (TL) | Tet4, Neo-Hookean | **0/20** (no convergence in step 1) | — | — | 8 s |
+| Corotational | Tet4, linear-elastic $C$ in the rotated frame | converged 20/20 | 202.2 mm | 218.9 mm | 15 s |
+| F-bar (TL) | Tet4, Neo-Hookean | converged 20/20 | 217.9 mm | 239.3 mm | 11 s |
+| SVK (TL + Hookean) | Tet4 | **14/20**: limit point near 74 % load | (183.7 at step 14) | | 13 s |
 
 **What this shows.**
 
 - **TL and UL agree to all printed digits.** They are two descriptions of the same continuum problem (reference vs current configuration), so this is a strong consistency check of both element kernels ([02. Tet4](02_solid_continua_linear_tet4.md)).
 - **Large deformation halves the sag.** As the beam bends, its weight acts at a shorter lever arm and the clamp region stiffens; the linear model ignores both and predicts 417 mm.
 - **Tet10 is 7 % softer than Tet4** (224.8 vs 210.6 mm), the same discretization stiffness as in `0201`, now in the nonlinear regime.
-- **SVK** (Hookean law in Green–Lagrange strain) is known to lose stability in compression: its stress does not grow without bound as $J \to 0$. The line search finds no acceptable step at load step 15.
+- **F-bar is 3.5 % softer than plain Tet4** (217.9 vs 210.6 mm), moving towards Tet10: the nodal averaging of $J$ removes part of the volumetric stiffness of linear tetrahedra even at $\nu = 0.35$.
+- **Corotational** uses linear elasticity in the element's rotated frame (energy $\tfrac{V}{2}(U-I):C:(U-I)$), a different material law from Neo-Hookean, so its 202.2 mm is not expected to equal TL.
+- **SVK stops at a limit point; this is the material, not the solver.** The Saint Venant–Kirchhoff stress in uniaxial compression peaks at stretch $1/\sqrt{3} \approx 0.58$ and falls to zero beyond it. At 70 % load, 8 elements at the compressed clamp corner are already past that stretch (smallest principal stretch 0.20; Neo-Hookean: 0.68), and the smallest eigenvalue of $K_{ff}$ is falling towards zero (100 vs 241 for Neo-Hookean). Newton converges in 3–4 iterations right up to the limit, which is at the same load with 20 steps (15/20) and 80 steps (59/80, 73.8 %). A load-controlled solver cannot pass a limit point; the example prints this explanation. Use Neo-Hookean for loads of this size.
 
-**Open issues (found 2026-12-02, not fixed).** The corotational, SVK and F-bar cases do not reach full load. They failed the same way before the contact v2 solver change (at commit `31de109`: corotational 2/20, SVK 14/20, F-bar 0/20), so the new solver did not cause them. F-bar failing in the first increment points at its tangent; its internal force is not the gradient of an energy ([`Tet4Fbar.compute_strain_energy`](../src/psierra/element/tet4_fbar.py) raises `NotImplementedError`), so the solver falls back to a residual line search. Do not use these three formulations for production results until this is resolved.
+**Fixed 2026-12-02.** Corotational (previously 7/20) and F-bar (0/20) did not reach full load, also before the contact v2 solver change (commit `31de109`). Both were element bugs:
+
+- [`Tet4Corotational`](../src/psierra/element/tet4_corotational.py) used the "warped" stiffness $R K_0 R^T$, which omits the variation of the rotation $R$. It was 2–11 % off the finite-difference derivative of its own force, so Newton converged only linearly. The tangent is now the consistent one, $dP = R(\Omega\sigma + C:dU)$ with the polar-decomposition derivative (class docstring); it matches finite differences to $10^{-9}$.
+- [`Tet4Fbar`](../src/psierra/element/tet4_fbar.py) had an internal force that was not the gradient of any energy and a tangent built from a small-strain volumetric split. It is now the energy $\Pi = \sum_e V_e \Psi(\bar F_e)$ with the same nodal averaging of $J$; the force and tangent are its exact gradient and Hessian, including the coupling through $\bar J$, and the solver uses the energy line search. Test: `test_fbar_energy_gradient_and_hessian` in [`tests/test_contact_v2_strain_energy.py`](../tests/test_contact_v2_strain_energy.py).
 
 ### 2.7 `0402` Nonlinear static brain shift
 
@@ -146,7 +151,7 @@ The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | TL, Neo-Hookean | generalized-α (0.8) | 50/50 | 229.95 mm | 200.51 mm | 30 s |
 | UL, Neo-Hookean | generalized-α (0.8) | 50/50 | 229.95 mm | 200.51 mm | 35 s |
-| CR, Neo-Hookean | generalized-α (0.8) | 50/50 | 225.77 mm | 193.95 mm | 22 s |
+| CR, Neo-Hookean | generalized-α (0.8) | 50/50 | 225.77 mm | 193.95 mm | 34 s |
 | SVK | generalized-α (0.8) | **47/50** | 211.71 mm | 182.90 mm | 24 s |
 | TL, Neo-Hookean | Newmark (1.0) | 50/50 | 229.95 mm | 200.51 mm | 30 s |
 | TL, Neo-Hookean | HHT (0.5) | 50/50 | 229.91 mm | 200.48 mm | 30 s |
@@ -154,7 +159,7 @@ The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from
 | TL, viscoelastic | generalized-α (0.8) | 50/50 | 238.77 mm | 213.00 mm | 32 s |
 | TL, Neo-Hookean, buoyancy | generalized-α (0.8) | 50/50 | 141.35 mm | 132.33 mm | 30 s |
 
-**What this shows.** TL and UL again agree. The three integrators differ by < 0.05 mm: at this step size the response is dominated by low-frequency bending, which none of them damps much. The Ogden case uses one term with $\alpha = 2$, which is exactly the Neo-Hookean model, so identical numbers are the expected check. The viscoelastic beam is softer (its long-term modulus is lower). `--buoyancy` uses a fluid of half the beam's density (`BuoyancyLoad`, 50 % relief of the weight); the sag at $t = 0.25$ s drops 34 %, less than 50 % because the response is geometrically nonlinear and the beam is still moving. SVK stops at step 47 (same compressive instability as in `0401`). CR converges here although it fails in `0401`; a likely reason (not verified) is that dynamics adds the mass term to the Newton matrix, which regularizes the iteration.
+**What this shows.** TL and UL again agree. The three integrators differ by < 0.05 mm: at this step size the response is dominated by low-frequency bending, which none of them damps much. The Ogden case uses one term with $\alpha = 2$, which is exactly the Neo-Hookean model, so identical numbers are the expected check. The viscoelastic beam is softer (its long-term modulus is lower). `--buoyancy` uses a fluid of half the beam's density (`BuoyancyLoad`, 50 % relief of the weight); the sag at $t = 0.25$ s drops 34 %, less than 50 % because the response is geometrically nonlinear and the beam is still moving. SVK stops at step 47 (same compressive material instability as in `0401`). CR converged here even with its former approximate tangent, because the mass term in the Newton matrix dominates at this time step; with the consistent tangent (2026-12-02) the results are unchanged (the equilibrium is the same) and the run is 34 s instead of 22 s, since each element tangent now costs about as much as a Total Lagrangian one (90 vs 70 µs).
 
 ### 2.9 `0502` Nonlinear dynamic brain shift
 
@@ -215,7 +220,7 @@ The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from
 | `0203` | `0203_beam_shell.py` | linear static, solid + shell | sag 150.8 → 25.3 mm with skin | runs |
 | `0301` | `0301_beam.py` | linear dynamic | peak 663.6 mm, amplification 1.57 | 100/100 steps |
 | `0302` | `0302_brain.py` | linear dynamic, brain | peak 57.1 mm | 100/100 steps |
-| `0401` | `0401_beam.py --all` | nonlinear static | TL = UL = 210.6 mm; Tet10 224.8 mm | CR 7/20, SVK 14/20, F-bar 0/20 |
+| `0401` | `0401_beam.py --all` | nonlinear static | TL = UL = 210.6 mm; Tet10 224.8 mm; F-bar 217.9 mm; CR 202.2 mm | SVK limit point at ~74 % load (material) |
 | `0402` | `0402_brain.py` | nonlinear static, brain | sag 10.7 mm | 10/10 steps |
 | `0501` | `0501_beam.py --all` | nonlinear dynamic | TL = UL; integrators agree < 0.05 mm | SVK 47/50 |
 | `0502` | `0502_brain.py --steps 20` | nonlinear dynamic, brain | 17.0 mm at 0.1 s (overshoot of static 10.7 mm) | 20/20 steps; default 200 steps ≈ 1.5 h |
@@ -232,11 +237,11 @@ Fixed:
 - `0201 --load tip` crashed (`NodalForce` called with arguments it does not have, since the examples restructure of 2026-11-15).
 - `0401 --element tet10` crashed: the example passed the 4-node mesh to a 10-node element. It now calls `mesh.to_quadratic()`.
 - `0401 --all` crashed on the SVK case: `Tet4TotalLagrangian.compute_strain_energy` (and the UL variants) returned a finite energy for an inverted element while the internal force raised, so the energy line search accepted an inverted iterate. The energies now reject the same states as the forces (test: [`tests/test_element_energy_admissibility.py`](../tests/test_element_energy_admissibility.py)).
+- `0401` corotational and F-bar did not reach full load: inconsistent element tangents (§2.6).
 - `0601` printed "equilibrium achieved" after stopping at `--max-steps`; `0602` did not report whether DR converged; `0202`/`0203` printed wrong unit labels (kPa/mJ). All corrected.
 
 Open:
 
-- Corotational, SVK and F-bar static runs in `0401` do not reach full load (§2.6).
 - `beam1_fine.vtk` is a link to the coarse mesh, so `0201 --fine` is not a refinement (§1).
 - `1101`'s default linear kinematics are not physical on this soft beam (§2.14).
 
