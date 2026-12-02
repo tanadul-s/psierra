@@ -71,7 +71,7 @@ The staged repair of the old contact stack (Milestones 1.0–1.5: penalty/augmen
 - [x] **Phase 3**: `IncrementalPotentialSolver` (energy line search, CCD-limited step), backward Euler dynamics, `MultiBodySystem.add_contact`.
 - [x] **Phase 4**: examples 0801, 0803–0807 ported (Hertz 0805, ironing 0807 with structured meshes); improved-max per-point PSD projection; old modules deleted.
 - [x] **Phase 5**: `ReducedObstacleContact` (penalty), Hertz-patch training, 10 % full-order gate passed by 0905, 0906, 1102, 1104; project units unified to mm–g–s.
-- [ ] **Phase 6**: docs/12 rewrite, docs/05, 06, 11, README; OPINION/PLAN (this update).
+- [x] **Phase 6**: docs/12 rewritten, docs/05, 06, 07, 11, README updated; OPINION/PLAN/CLAUDE.md updated; stale docstrings fixed (signed off 2026-12-02).
 
 ### 2.3 Phase 2: Unimplemented Loop 2 Carry-Overs & Grand Showcase
 

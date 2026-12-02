@@ -1,6 +1,6 @@
 # Contract: Contact Mechanics v2 (clean rewrite)
 
-Status: **APPROVED** (Phases 1–5 signed off: 3 and 4 on 2026-11-30, 5 on 2026-12-02; Phase 6 in progress)
+Status: **COMPLETE** (Phases 1–6 signed off: 3 and 4 on 2026-11-30, 5 and 6 on 2026-12-02)
 Branch: `contact-rewrite` (no commits unless the user asks)
 Backward compatibility: **none**. Old classes, flags, tests, and docs are deleted, not aliased.
 
