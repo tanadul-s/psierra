@@ -216,8 +216,8 @@ Node-to-segment contact, mortar contact, vertex pseudonormal smoothing, the elas
 | Coupled Domain Container | Monolithic Solid + Shell Coupling | [`coupled.py`](../src/psierra/domain/coupled.py) | `CoupledSolidShellDomain.assemble_stiffness_matrix()` |
 | Dirichlet Management | $\mathcal{F}, \mathcal{P}, \boldsymbol{u}_p$ | [`dirichlet.py`](../src/psierra/boundary/dirichlet.py) | `DirichletManager` |
 | Node Selection (Bounds/Planes) | Spatial Bounding Query | [`selector.py`](../src/psierra/boundary/selector.py) | `select_nodes_by_bounds()`, `select_nodes_by_plane()` |
-| Nodal Load Assembly | $\boldsymbol{f}_{ext} \in \mathbb{R}^{N_{\text{dofs}}}$ | [`loads.py`](../src/psierra/boundary/loads.py) | `NodalForce.compute_force_vector()` |
-| Consistent Gravity Load | $\boldsymbol{f}_{ext} = \boldsymbol{M} \bar{\boldsymbol{g}}$ | [`loads.py`](../src/psierra/boundary/loads.py) | `GravityLoad.compute_force_vector()` |
+| Nodal Load Assembly | $\boldsymbol{f}_{ext} \in \mathbb{R}^{N_{\text{dofs}}}$ | [`load.py`](../src/psierra/boundary/load.py) | `NodalForce.compute_force_vector()` |
+| Consistent Gravity Load | $\boldsymbol{f}_{ext} = \boldsymbol{M} \bar{\boldsymbol{g}}$ | [`load.py`](../src/psierra/boundary/load.py) | `GravityLoad.compute_force_vector()` |
 | Contact Surface on Global DOFs | Surface triangulation, $A_v$, $A_e$, $\bar h$, `vertex_dofs` | [`surface.py`](../src/psierra/contact/surface.py) | `ContactSurface.from_domain` |
 | Deformable / Self-Contact | Barrier energy $E_c$, improved max approximator | [`model.py`](../src/psierra/contact/model.py) | `SurfaceContact.compute_gradient()`, `SurfaceContact.compute_hessian()` |
 | Rigid Obstacle Contact | Barrier or penalty on signed distance $\phi$ | [`model.py`](../src/psierra/contact/model.py) | `ObstacleContact.compute_gradient()`, `ObstacleContact.compute_hessian()` |

@@ -203,11 +203,11 @@ This guarantees exact total element mass $\sum_{a,b} m_{e,ab} = \rho V_e \boldsy
 
 | Component | Source File | Key Methods / Functions |
 | :--- | :--- | :--- |
-| **Quadrature Infrastructure** | [`psierra/element/quadrature.py`](../src/psierra/element/quadrature.py) | `TetrahedronQuadrature`, `TriangleQuadrature` |
-| **Tet10 Formulation** | [`psierra/element/tet10.py`](../src/psierra/element/tet10.py) | `compute_shape_functions`, `compute_linear_stiffness_matrix`, `compute_mass_matrix`, `compute_internal_force_and_tangent` |
+| **Quadrature Infrastructure** | [`psierra/element/quadrature.py`](../src/psierra/element/quadrature.py) | `get_tetrahedral_quadrature`, `get_triangle_quadrature` |
+| **Tet10 Formulation** | [`psierra/element/tet10_base.py`](../src/psierra/element/tet10_base.py), [`tet10_total_lagrangian.py`](../src/psierra/element/tet10_total_lagrangian.py) | `Tet10Base.evaluate_shape_functions`, `Tet10Base.compute_linear_stiffness_matrix`, `Tet10Base.compute_mass_matrix`, `Tet10TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness` (also `Tet10Linear`, `Tet10UpdatedLagrangian`) |
 | **Mesh Refinement** | [`psierra/mesh/volumetric.py`](../src/psierra/mesh/volumetric.py) | `VolumetricMesh.to_quadratic()` |
-| **Test Suite** | [`tests/test_element_tet10.py`](../tests/test_element_tet10.py) | 13 automated tests (partition of unity, B-matrix, patch test $< 10^{-14}$, tangent derivative consistency $< 10^{-9}$) |
-| **Simulation Benchmark** | [`examples/05_simulation/sim08_tet10_vs_tet4_cantilever.py`](../examples/05_simulation/sim08_tet10_vs_tet4_cantilever.py) | $1.87\times$ flexibility recovery over Tet4 in bending |
+| **Test Suite** | [`test_element_tet10_linear.py`](../tests/test_element_tet10_linear.py), [`test_element_tet10_total_lagrangian.py`](../tests/test_element_tet10_total_lagrangian.py), [`test_element_tet10_updated_lagrangian.py`](../tests/test_element_tet10_updated_lagrangian.py) | 21 tests (11 linear, 5 TL, 5 UL) |
+| **Simulation Benchmark** | [`examples/04_nonlinear_static/0401_beam.py`](../examples/04_nonlinear_static/0401_beam.py) (`--element tet4` / `--element tet10`) | $1.87\times$ flexibility recovery over Tet4 in bending (measured with the earlier `sim08` script; not re-run with 0401) |
 
 ---
 

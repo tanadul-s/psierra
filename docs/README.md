@@ -77,7 +77,7 @@ flowchart TD
 - Principle of Virtual Displacements (weak form).
 - Implementation map: [`Hookean`](../src/psierra/material/hookean.py) and [`NeoHookean`](../src/psierra/material/neohookean.py).
 
-### 2. [Solid Continua I: Linear Tetrahedral Elements (`Tet4`, `CorotationalTet4`)](02_solid_continua_linear_tet4.md)
+### 2. [Solid Continua I: Linear Tetrahedral Elements (`Tet4`, `Tet4Corotational`)](02_solid_continua_linear_tet4.md)
 - Variational principle of virtual work and isoparametric mapping.
 - 4-node constant-strain tetrahedron (`Tet4`): volume evaluation, linear shape functions $N_a(\boldsymbol{X})$, and gradient matrix $\boldsymbol{H}$.
 - Small-strain formulation: linear strain-displacement matrix $\boldsymbol{B}_L$, element stiffness $\boldsymbol{k}_e = (\boldsymbol{B}_L^T \boldsymbol{C} \boldsymbol{B}_L) V_e$, and consistent mass matrix $\boldsymbol{m}_e$.
@@ -86,11 +86,11 @@ flowchart TD
   - Material tangent stiffness $\boldsymbol{k}_{mat} = (\boldsymbol{B}^T \boldsymbol{C} \boldsymbol{B}) V_e$.
   - Geometric initial-stress stiffness $\boldsymbol{k}_{geo} = (\boldsymbol{G}^T \hat{\boldsymbol{S}} \boldsymbol{G}) V_e$.
   - Internal force vector $\boldsymbol{f}_{int} = (\boldsymbol{B}^T \boldsymbol{S}_{voigt}) V_e$.
-- **Corotational Formulation (`CorotationalTet4`)**:
+- **Corotational Formulation (`Tet4Corotational`)**:
   - Elimination of artificial volume expansion (ballooning) under large rigid-body rotations.
   - SVD polar decomposition $\boldsymbol{F} = \boldsymbol{R} \boldsymbol{U}$, unrotated local displacement $\boldsymbol{u}_l = \boldsymbol{R}^T \boldsymbol{x} - \boldsymbol{X}$.
   - Warped tangent stiffness $\boldsymbol{K}_{tan} = \boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{\mathcal{R}}^T$ with unconditional symmetry and positive semi-definiteness.
-- Implementation map: [`Tet4`](../src/psierra/element/tet4.py), [`CorotationalTet4`](../src/psierra/element/corotational_tet4.py).
+- Implementation map: [`Tet4Base`](../src/psierra/element/tet4_base.py) (`Tet4Linear`, [`Tet4TotalLagrangian`](../src/psierra/element/tet4_total_lagrangian.py), `Tet4UpdatedLagrangian`), [`Tet4Corotational`](../src/psierra/element/tet4_corotational.py).
 
 ### 3. [Solid Continua II: Higher-Order Elements & Simplex Quadrature (`Tet10`)](03_solid_continua_quadratic_tet10_and_quadrature.md)
 - Mechanics of artificial shear locking and volumetric locking in linear simplex elements.
@@ -98,9 +98,9 @@ flowchart TD
 - Numerical quadrature infrastructure over master simplices: 4-point Keast/Hammer and 5-point Hammer cubature rules.
 - Total Lagrangian tangent stiffness formulation ($\boldsymbol{k}_{mat} + \boldsymbol{k}_{geo}$) integrated via numerical Gauss rules.
 - Exact analytical consistent mass matrix integration using Eisenhower/Hammer closed-form volume formulas.
-- Implementation map: [`Tet10`](../src/psierra/element/tet10.py), [`TetrahedronQuadrature`](../src/psierra/element/quadrature.py).
+- Implementation map: [`Tet10Base`](../src/psierra/element/tet10_base.py) (`Tet10Linear`, `Tet10TotalLagrangian`, `Tet10UpdatedLagrangian`), [`get_tetrahedral_quadrature`](../src/psierra/element/quadrature.py).
 
-### 4. [Structural Continua: Thin & Moderately Thick Shell Elements (`Shell3`, `CorotationalShell3`, `Shell6`)](04_structural_shells_thin_and_thick.md)
+### 4. [Structural Continua: Thin & Moderately Thick Shell Elements (`Shell3`, `Shell3Corotational`, `Shell6`)](04_structural_shells_thin_and_thick.md)
 - Biomechanical dimensional reduction ($3D \to 2D$) for thin anatomical membranes (dura mater, pericardium, organ capsules).
 - 6 degrees of freedom per node $[u, v, w, \theta_x, \theta_y, \theta_z]$ and local surface coordinate triad $(\boldsymbol{t}_1, \boldsymbol{t}_2, \boldsymbol{n})$.
 - Membrane action: Constant Strain Triangle (CST) and Linear Strain Triangle (LST).
@@ -108,10 +108,10 @@ flowchart TD
   - Discrete Kirchhoff Triangle (`DKT` in `Shell3`): thin-plate bending with discrete Kirchhoff constraints, free of shear locking.
   - Reissner-Mindlin plate bending (`Shell6`): shear deformable formulation with shear correction factor $\kappa = 5/6$.
 - Hughes-Brezzi artificial drilling DOF stabilization ($\alpha_{drill} G t A$).
-- **Corotational Formulation (`CorotationalShell3`)**:
+- **Corotational Formulation (`Shell3Corotational`)**:
   - Filters out finite rigid-body rotations via local corotating frame $\boldsymbol{R} \in \mathrm{SO}(3)$.
   - Eliminates geometric distortion, preserving 6 zero eigenvalues for rigid body modes and unconditional tangent symmetry.
-- Implementation map: [`Shell3`](../src/psierra/element/shell3.py), [`CorotationalShell3`](../src/psierra/element/corotational_shell3.py), [`Shell6`](../src/psierra/element/shell6.py), [`ShellDomain`](../src/psierra/domain/shell.py).
+- Implementation map: [`Shell3Linear`](../src/psierra/element/shell3_linear.py), [`Shell3Corotational`](../src/psierra/element/shell3_corotational.py), [`Shell6Linear`](../src/psierra/element/shell6_linear.py), [`ShellDomain`](../src/psierra/domain/shell.py).
 
 ### 5. [System Assembly, Boundary Conditions & Monolithic Domain Coupling](05_system_assembly_boundaries_and_domain_coupling.md)
 - Triplet Coordinate (COO) assembly strategy for global stiffness $\boldsymbol{K}$ and mass $\boldsymbol{M}$.
@@ -134,19 +134,17 @@ flowchart TD
 - **Master Map of All Analysis Cases (Section 8)**: complete synthesis mapping problem physics, governing equations, discrete algebra, solver strategy, code classes, and canonical examples across all analysis pipelines.
 - Implementation map: [`LinearStaticAnalysis`](../src/psierra/analysis/linear_static.py), [`LinearDynamicAnalysis`](../src/psierra/analysis/linear_dynamic.py), [`NonlinearStaticAnalysis`](../src/psierra/analysis/nonlinear_static.py), [`NonlinearDynamicAnalysis`](../src/psierra/analysis/nonlinear_dynamic.py), [`InteractiveDynamicSimulation`](../src/psierra/analysis/interactive_dynamic.py), [`PvdWriter`](../src/psierra/exchange/pvd.py).
 
-### 7. [Simulation Tutorials, Analytical Verification & Benchmarks](07_simulation_tutorials_and_verification.md)
-- Verification against Euler-Bernoulli & Timoshenko beam theory and Navier analytical thin-plate series.
-- Comprehensive walkthroughs across all categorized examples:
-  - `01_basics` (`0101`, `0102`): element-level unit checks and constitutive response.
-  - `02_linear_static` (`0201`–`0204`): tip shear bending, consistent mass gravity, DKT/Reissner plate bending, and monolithic solid-shell coupling.
-  - `03_linear_dynamic` (`0301`, `0302`): transient gravity step oscillation and impulse wave propagation.
-  - `04_nonlinear_static` (`0401`–`0404`): Saint Venant-Kirchhoff, Total Lagrangian Neo-Hookean, Corotational finite rotation, and Updated Lagrangian.
-  - `05_nonlinear_dynamic` (`0501`–`0504`): finite-strain transient dynamics with Generalized-$\alpha$ noise filtering.
-  - `06_interactive` (`0601`, `0602`): real-time online cantilever impulse and pure torsional twisting pipelines.
-  - `07_benchmarks` (`0701`–`0706`): shear locking alleviation, 4-way kinematic formulation equivalence, 4-way hyperelastic constitutive comparison, spectral radius $\rho_\infty$ filtering, severe $180^\circ$ axial torsion (Poynting effect & cross-sectional warping), and quadratic Tet10 bending compliance.
-  - `08_contact` (`0801`, `0803`–`0807`): barrier contact of a beam on a rigid or deformable floor, cuboid and Stanford Bunny self-contact, Hertz sphere on a block, frictional stick-slip, and two-body ironing with friction.
-  - `09_mor` (`0901`–`0906`): POD-Galerkin beam and brain, ECSW hyper-reduction, and hyper-reduced probe contact on a beam (`0905`) and a brain (`0906`).
-- Post-processing and ParaView 3D visualization workflows with `.vtu` (static single and variant) and `.pvd` (dynamic time-series) standards.
+### 7. [Simulation Tutorials & Verification](07_simulation_tutorials_and_verification.md)
+- The test cantilever (50 × 50 × 200 mm on a compliant root block) against Euler–Bernoulli and Timoshenko; Navier series for the shell plate.
+- Walkthroughs with results measured on 2026-12-02 (mm–g–s units):
+  - `02_linear_static` (`0201`–`0203`): linear cantilever (Tet4 vs Tet10 vs Timoshenko), Shell3/Shell6 plate, solid beam with a shell skin.
+  - `03_linear_dynamic` (`0301`, `0302`): sudden gravity on the beam and the MRI brain.
+  - `04_nonlinear_static` (`0401`, `0402`): kinematic formulations (TL = UL; open issues with CR, SVK, F-bar) and static brain shift.
+  - `05_nonlinear_dynamic` (`0501`, `0502`): formulations, integrators and materials; dynamic brain shift.
+  - `06_dynamic_relaxation` (`0601`, `0602`) and `07_quasi_static` (`0701`, `0702`): DR vs Newton, burr-hole brain shift, viscoelastic creep.
+  - `1101`: interactive cantilever (linear engine > 1 kHz; nonlinear 8 Hz).
+- Contact (`08`), MOR (`09`), inverse (`10`) and interactive brain (`1102`–`1104`) examples are documented in chapters 12, 08–09, 10 and 11–12.
+- ParaView workflow for `.vtu`, `.xdmf` and `.pvd` outputs.
 
 ### 8. [Model Order Reduction & POD-Galerkin Dynamics](08_model_order_reduction_pod_galerkin.md)
 - **Mathematical Foundations**:

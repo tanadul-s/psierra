@@ -118,7 +118,7 @@ This closed-form global decomposition avoids expensive numerical differentiation
 
 ## 5. Verification & Showcase Benchmark
 
-The implementation is verified in `examples/11_advanced_continua/1101_tet4fbar_incompressibility.py` on an unstructured tetrahedral mesh with $\nu = 0.499$ ($K / \mu \approx 500$) subjected to 1.0G gravitational self-weight:
+The implementation was verified in the former `1101_tet4fbar_incompressibility.py` (removed in the examples restructure; the F-bar element is now selected with [`0401_beam.py`](../examples/04_nonlinear_static/0401_beam.py) `--fbar`; figures below are from the old script) on an unstructured tetrahedral mesh with $\nu = 0.499$ ($K / \mu \approx 500$) subjected to 1.0G gravitational self-weight:
 
 | Formulation | Poisson's Ratio $\nu$ | $K / \mu$ | 1G Gravity Sag ($|Z|$) | Locking Alleviation |
 | :--- | :---: | :---: | :---: | :---: |
@@ -286,8 +286,8 @@ f_net = f_gravity + f_buoyancy
 ```
 
 ### 8.5 Verification Examples
-- **[`1106_hydrostatic_buoyancy_beam.py`](../examples/11_advanced_continua/1106_hydrostatic_buoyancy_beam.py)**: Cantilever beam under gravity and water buoyancy across all 4 analyses (Linear Static, Linear Dynamic, TL Static, TL Dynamic), demonstrating a 50% buoyant sag reduction.
-- **[`1107_hydrostatic_buoyancy_brain.py`](../examples/11_advanced_continua/1107_hydrostatic_buoyancy_brain.py)**: Patient-specific MRI brain shift under gravity and CSF buoyancy across all 4 analyses, demonstrating $96.2\%$ buoyant gravitational relief and subcortical tumor drift telemetry.
+- **[`0501_beam.py`](../examples/05_nonlinear_dynamic/0501_beam.py) (`--buoyancy`)**: Cantilever beam under gravity and water buoyancy across all 4 analyses (Linear Static, Linear Dynamic, TL Static, TL Dynamic), demonstrating a 50% buoyant sag reduction.
+- **[`0502_brain.py`](../examples/05_nonlinear_dynamic/0502_brain.py) (`--buoyancy`)**: Patient-specific MRI brain shift under gravity and CSF buoyancy across all 4 analyses, demonstrating $96.2\%$ buoyant gravitational relief and subcortical tumor drift telemetry.
 
 ---
 
@@ -306,8 +306,8 @@ During cranial burr hole surgery (e.g. chronic subdural hematoma drainage, stere
    - *Mechanics*: Dural incision allows CSF to drain out rapidly while air enters the subdural space. Draining CSF destroys Archimedean buoyancy ($96.2\%$ gravitational relief lost). Under the unbuoyed downward pull of gravity ($14.5\text{ N}$), the cerebral hemisphere sags down into the occipital skull base, dropping $5 - 12\text{ mm}$ away from the burr hole opening.
    - *Clinical Risk*: Stereotactic targeting error (2–4 mm shift in deep brain nuclei), cortical bridging vein tension, and acute subdural hemorrhage.
 
-### 9.2 Implementation & Verification (`1108_burr_hole_brain_shift.py`)
-Simulation 1108 provides an end-to-end clinical digital twin:
+### 9.2 Implementation & Verification ([`0602_brain.py`](../examples/06_dynamic_relaxation/0602_brain.py), formerly `1108_burr_hole_brain_shift.py`)
+Example 0602 provides an end-to-end clinical digital twin:
 - **Kocher's Point Burr Hole**: Right frontal convexity ($X=26.5, Y=40.0, Z=43.0\text{ mm}$, radius $R=8.0\text{ mm}$, diameter $16.0\text{ mm}$).
 - **Exported 3D Aperture Geometry**:
   - `burr_hole_bone_collar.vtp`: 3D annular cranial bone table collar showing the exact skull perforation thickness ($5.0\text{ mm}$).

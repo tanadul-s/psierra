@@ -106,7 +106,7 @@ Because each evaluation only touches $p$ elements ($p \ll N_e$), physics update 
 
 ---
 
-## 4. Verification & Demonstration (`0903_hyperreduced_nonlinear_beam.py`)
+## 4. Verification & Demonstration ([`0903_beam_hyperreduced.py`](../examples/09_mor/0903_beam_hyperreduced.py))
 
 * **Mesh**: 3D continuum cantilever beam (`beam1.vtk`, $257$ nodes, $791$ Tet4 elements).
 * **Constitutive Model**: Finite-strain hyperelasticity (`NeoHookean`, $E = 21{,}000\text{ Pa}$, $\nu = 0.45$, $\rho = 1100\times 10^{-6}\text{ g/mm}^3$).

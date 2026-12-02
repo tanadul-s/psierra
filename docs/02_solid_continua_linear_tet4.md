@@ -173,9 +173,9 @@ $$\boldsymbol{f}_{int} = \int_{\Omega_e} \boldsymbol{B}^T \boldsymbol{S}_{voigt}
 
 ---
 
-## 6. The Corotational Formulation (`CorotationalTet4`)
+## 6. The Corotational Formulation (`Tet4Corotational`)
 
-While the **Total Lagrangian** formulation integrates non-linear Green-Lagrange strains $\boldsymbol{E}$ and Second Piola-Kirchhoff stresses $\boldsymbol{S}$, `pSierra` also provides an alternative, high-performance kinematic engine for geometric non-linearities: **The Corotational (CR) Formulation** implemented in [`CorotationalTet4`](../src/psierra/element/corotational_tet4.py).
+While the **Total Lagrangian** formulation integrates non-linear Green-Lagrange strains $\boldsymbol{E}$ and Second Piola-Kirchhoff stresses $\boldsymbol{S}$, `pSierra` also provides an alternative, high-performance kinematic engine for geometric non-linearities: **The Corotational (CR) Formulation** implemented in [`Tet4Corotational`](../src/psierra/element/tet4_corotational.py).
 
 ```mermaid
 flowchart LR
@@ -205,7 +205,7 @@ The corotational formulation resolves this by **decoupling rigid-body rotation f
 
 ### 6.2 Comparison: Linear vs. Corotational vs. Total Lagrangian
 
-| Feature | Linear Hookean (`Tet4`) | Corotational Hookean (`CorotationalTet4`) | Total Lagrangian (`Tet4` + `NeoHookean`) |
+| Feature | Linear Hookean (`Tet4`) | Corotational Hookean (`Tet4Corotational`) | Total Lagrangian (`Tet4` + `NeoHookean`) |
 |---|---|---|---|
 | **Rigid Rotation Invariance** | ❌ Fails (artificial dilation) | ✅ **Exact machine zero** ($< 10^{-11}$ N) | ✅ Exact machine zero |
 | **Local Strains Handled** | Infinitesimal ($< 5\%$) | Moderate ($\le 15\%$) | Arbitrary Large Strains ($> 100\%$) |
@@ -218,17 +218,17 @@ The corotational formulation resolves this by **decoupling rigid-body rotation f
 
 | Mathematical Quantity | Formula | Source File | Method |
 |---|---|---|---|
-| Volume & Gradients | $V_e = \frac{\det(\boldsymbol{A})}{6}, \boldsymbol{H}$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_volume_and_gradients()` |
-| Linear $\boldsymbol{B}_L$ Matrix | $\boldsymbol{B}_L \in \mathbb{R}^{6 \times 12}$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_linear_B_matrix()` |
-| Non-linear $\boldsymbol{B}(\boldsymbol{u})$ | $\boldsymbol{B}_L + \boldsymbol{B}_{NL}(\boldsymbol{u})$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_nonlinear_B_matrix()` |
-| Geometric Matrix $\boldsymbol{G}$ | $\boldsymbol{G} \in \mathbb{R}^{9 \times 12}$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_geometric_matrix()` |
-| Linear Stiffness $\boldsymbol{k}_e$ | $(\boldsymbol{B}_L^T \boldsymbol{C} \boldsymbol{B}_L) V_e$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_linear_stiffness_matrix()` |
-| Consistent Mass $\boldsymbol{m}_e$ | $\frac{\rho V_e}{20} [\dots]$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_mass_matrix()` |
-| TL Tangent Stiffness $\boldsymbol{k}_{tan}$ | $\boldsymbol{k}_{mat} + \boldsymbol{k}_{geo}$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_nonlinear_force_and_tangent_stiffness()` |
-| TL Internal Force $\boldsymbol{f}_{int}$ | $(\boldsymbol{B}^T \boldsymbol{S}_{voigt}) V_e$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_nonlinear_force_and_tangent_stiffness()` |
-| Polar Decomposition | $\boldsymbol{F} = \boldsymbol{R} \boldsymbol{U}$ | [`corotational_tet4.py`](../src/psierra/element/corotational_tet4.py) | `CorotationalTet4.compute_polar_decomposition()` |
-| Corotational $\boldsymbol{f}_{int}, \boldsymbol{K}_{tan}$ | $\boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{u}_l, \boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{\mathcal{R}}^T$ | [`corotational_tet4.py`](../src/psierra/element/corotational_tet4.py) | `CorotationalTet4.compute_nonlinear_force_and_tangent_stiffness()` |
-| Corotational Cauchy Stress | $\boldsymbol{\sigma} = \boldsymbol{R} \boldsymbol{\sigma}_l \boldsymbol{R}^T$ | [`corotational_tet4.py`](../src/psierra/element/corotational_tet4.py) | `CorotationalTet4.compute_corotational_stress()` |
+| Volume & Gradients | $V_e = \frac{\det(\boldsymbol{A})}{6}, \boldsymbol{H}$ | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_volume_and_gradients()` |
+| Linear $\boldsymbol{B}_L$ Matrix | $\boldsymbol{B}_L \in \mathbb{R}^{6 \times 12}$ | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_linear_B_matrix()` |
+| Non-linear $\boldsymbol{B}(\boldsymbol{u})$ | $\boldsymbol{B}_L + \boldsymbol{B}_{NL}(\boldsymbol{u})$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_B_matrix()` |
+| Geometric Matrix $\boldsymbol{G}$ | $\boldsymbol{G} \in \mathbb{R}^{9 \times 12}$ | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_geometric_matrix()` |
+| Linear Stiffness $\boldsymbol{k}_e$ | $(\boldsymbol{B}_L^T \boldsymbol{C} \boldsymbol{B}_L) V_e$ | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_linear_stiffness_matrix()` |
+| Consistent Mass $\boldsymbol{m}_e$ | $\frac{\rho V_e}{20} [\dots]$ | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_mass_matrix()` |
+| TL Tangent Stiffness $\boldsymbol{k}_{tan}$ | $\boldsymbol{k}_{mat} + \boldsymbol{k}_{geo}$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness()` |
+| TL Internal Force $\boldsymbol{f}_{int}$ | $(\boldsymbol{B}^T \boldsymbol{S}_{voigt}) V_e$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness()` |
+| Polar Decomposition | $\boldsymbol{F} = \boldsymbol{R} \boldsymbol{U}$ | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_polar_decomposition()` |
+| Corotational $\boldsymbol{f}_{int}, \boldsymbol{K}_{tan}$ | $\boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{u}_l, \boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{\mathcal{R}}^T$ | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_nonlinear_force_and_tangent_stiffness()` |
+| Corotational Cauchy Stress | $\boldsymbol{\sigma} = \boldsymbol{R} \boldsymbol{\sigma}_l \boldsymbol{R}^T$ | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_corotational_stress()` |
 
 ---
 

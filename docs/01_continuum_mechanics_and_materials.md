@@ -180,7 +180,7 @@ $$\Psi(\boldsymbol{C}) = \Psi_{iso}(\bar{\boldsymbol{C}}) + \Psi_{vol}(J)$$
 |---|---|---|---|
 | Elastic Parameters | $E, \nu, \lambda, \mu, K$ | [`parameters.py`](../src/psierra/material/parameters.py) | `IsotropicElasticParameters.set_from_youngs_poisson()` |
 | Linear Elasticity Matrix | $\boldsymbol{C} \in \mathbb{R}^{6 \times 6}$ | [`hookean.py`](../src/psierra/material/hookean.py) | `Hookean.compute_constitutive_matrix()` |
-| Deformation Gradient | $\boldsymbol{F} = \boldsymbol{x}^T \boldsymbol{H}$ | [`tet4.py`](../src/psierra/element/tet4.py) | `Tet4.compute_nonlinear_force_and_tangent_stiffness()` |
+| Deformation Gradient | $\boldsymbol{F} = \boldsymbol{x}^T \boldsymbol{H}$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness()` |
 | 2nd PK Stress $\boldsymbol{S}$ | $\boldsymbol{S} = \boldsymbol{S}_{iso} + \boldsymbol{S}_{vol}$ | [`neohookean.py`](../src/psierra/material/neohookean.py) | `NeoHookean.compute_stress_and_tangent()` |
 | 4th-Order Tangent $\mathbb{C}$ | $\mathbb{C} = 2 \frac{\partial \boldsymbol{S}}{\partial \boldsymbol{C}}$ | [`neohookean.py`](../src/psierra/material/neohookean.py) | `NeoHookean.compute_stress_and_tangent()` |
 | Voigt Stress Mapping | $\boldsymbol{S} \to \boldsymbol{S}_{voigt}$ | [`tensor.py`](../src/psierra/utility/tensor.py) | `tensor_to_voigt_stress()` |

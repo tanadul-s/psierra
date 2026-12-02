@@ -163,7 +163,7 @@ The architecture enforces strict decoupling between high-cost offline preparatio
 
 ## 4. Demonstration Examples
 
-### 4.1 Cantilever Beam Dynamic Verification (`0901_reduced_dynamic_beam.py`)
+### 4.1 Cantilever Beam Dynamic Verification ([`0901_beam_reduced.py`](../examples/09_mor/0901_beam_reduced.py))
 
 * **Mesh**: 3D continuum cantilever beam (`beam1.vtk`, $771$ DOFs, $791$ elements).
 * **Physics**: Gravitational dynamic deflection under Rayleigh damping ($\alpha=0.5, \beta=0.001$).
@@ -172,7 +172,7 @@ The architecture enforces strict decoupling between high-cost offline preparatio
   * Relative displacement trajectory error: **$0.07\%$** ($< 2\%$ target).
   * Physics rate: **$> 45{,}000\text{ Hz}$** ($0.02\text{ ms/step}$), yielding a **$> 200\times$ speedup** over full-order sparse solves.
 
-### 4.2 Neurosurgical Brain Shift Telemetry (`0902_reduced_brain_shift.py`)
+### 4.2 Neurosurgical Brain Shift Telemetry ([`0902_brain_reduced.py`](../examples/09_mor/0902_brain_reduced.py))
 
 * **Anatomy**: Parenchyma mesh with $55{,}191$ DOFs ($18{,}397$ nodes, $90{,}586$ elements) clamped at the skull base ($Y < -30\text{ mm}$), embedded with deep tumor lesion ($270$ nodes).
 * **Physics**: Intraoperative gravity sag and surgical probe indentation ($0.5\text{ N}$).
