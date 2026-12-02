@@ -6,11 +6,7 @@ The project rules live in `AGENTS.md` (shared with other agent tools). Follow th
 
 Shared memory and roadmap: `.agents/OPINION.md` (lessons and decisions) and `.agents/PLAN.md` (active roadmap). Read them when starting a milestone and update them afterwards. They are not imported here because they are long.
 
-**Caution about `.agents/OPINION.md` §9 (contact, Milestones 1.0–1.5):** several claims there were checked in Nov 2026 and found false. Do not treat them as established:
-- Mortar momentum balance "< 1e-12": the master receives 7–122% of the slave force on partial facet overlaps (`boundary/mortar.py`, slave forces use `D_active`, master forces use `D_diag`).
-- Smoothed normals "fixed": `TriangleContactGeometry.evaluate` with `vertex_normals` still has ~8% gradient error against finite differences (`collision/triangle.py`).
-- Friction with augmented Lagrangian: committing `λ_T = f_T` without moving the anchor doubles the stick force each augmentation (`analysis/augmentation.py` + `boundary/friction.py`).
-- Thickness buffer, rebound relaxation, multiplier capping, orientation filtering, and the residual-growth line search are workarounds that mask instability, not fixes.
+**Contact:** the old contact stack (penalty/augmented-Lagrangian node-to-surface, mortar, `psierra.collision`) was replaced by contact v2 (contract `.agents/contracts/contact_v2.md`, theory `docs/12`). Several claims in its old milestone log were found false; OPINION §9 lists them. Do not reintroduce the workarounds named there (thickness buffer, rebound relaxation, multiplier capping, orientation filtering, residual-growth line search).
 
 ---
 
@@ -23,15 +19,15 @@ Shared memory and roadmap: `.agents/OPINION.md` (lessons and decisions) and `.ag
 - Never install with bare `pip`; add dependencies to `pyproject.toml` and use `uv`.
 
 ### Package map (actual layout under `src/psierra/`)
-`analysis/` (static, dynamic, quasi-static, dynamic relaxation, line search, AL augmentation) ·
-`boundary/` (Dirichlet, loads, `contact.py`, `mortar.py`, `friction.py`) ·
-`collision/` (shapes, detector, triangle closest-point, ray tracing, CCD, mortar clipping) ·
-`contact/` (geometry providers, normal law, assembler, penalty scaling, Hertz) ·
+`analysis/` (static, dynamic, quasi-static, dynamic relaxation, `newton.py` with `IncrementalPotentialSolver`) ·
+`boundary/` (Dirichlet, loads incl. `HertzPatchLoad`, selectors) ·
+`contact/` (contact v2: `surface`, `distance`, `barrier`, `broadphase`, `ccd`, `friction`, `obstacle`, `model` with `SurfaceContact` / `ObstacleContact`) ·
+`verification/` (Hertz analytical solutions) ·
 `domain/` · `element/` · `material/` · `mesh/` · `mesher/` · `multibody/` ·
 `reduction/` (POD) · `hyperreduction/` (DEIM, ECSW, reduced contact) · `inverse/` (iFEM) ·
 `solver/` · `damping/` · `exchange/` (VTK/XDMF output) · `utility/`.
 
-AGENTS.md and the role playbooks mention `psierra/mor/` and `psierra/contact/` for everything contact-related; the real locations are the ones above.
+AGENTS.md and the role playbooks mention `psierra/mor/`; the real MOR locations are `reduction/` and `hyperreduction/` (reduced contact: `hyperreduction/contact.py`, `contact_ecsw.py`).
 
 ### Reference example
 The canonical 6-stage example is `examples/02_linear_static/0201_beam.py`.

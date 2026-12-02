@@ -1,6 +1,6 @@
 # Contract: Contact Mechanics v2 (clean rewrite)
 
-Status: **APPROVED** (Phases 1–4 signed off, Phases 3 and 4 on 2026-11-30; Phase 5 in progress)
+Status: **APPROVED** (Phases 1–5 signed off: 3 and 4 on 2026-11-30, 5 on 2026-12-02; Phase 6 in progress)
 Branch: `contact-rewrite` (no commits unless the user asks)
 Backward compatibility: **none**. Old classes, flags, tests, and docs are deleted, not aliased.
 
@@ -119,7 +119,7 @@ Lagged, smoothed Coulomb friction (variational):
 E_f(x) = μ Σ_k λ_k f₀(‖T_kᵀ (x − x^n)‖)
 
 - λ_k = normal force magnitude of pair k and T_k = its tangent basis, both **frozen** (lagged) from the start of the lagging iteration.
-- f₀ is the C¹ smoothed integral of the Coulomb law: f₁(y) = 2y/ε_u − y²/ε_u² for y < ε_u, else 1; f₀' = f₁.
+- f₀ is the C² smoothed integral of the Coulomb law (f₂ = f₁' is continuous at ε_u): f₁(y) = 2y/ε_u − y²/ε_u² for y < ε_u, else 1; f₀' = f₁.
 - Statics/quasi-statics: ε_u = ρ_f · h̄ with ρ_f = 10⁻³ (dimensionless) by default. Dynamics (user decision 2026-11-29, as IPC): ε_u = ε_v · Δt with the slip-rate threshold ε_v [L/T] given by the user (`friction_smoothing_velocity`, required for frictional dynamics; no absolute default per rule 4). Measured: incline sliding a = 1.6077 / 1.6272 at Δt = 2e-3 / 1e-3 over t ∈ [0.05, 0.2] (was 1.650 / 2.065 with ε_u = ρ_f h̄); the remaining Δt dependence at small Δt comes from contact chatter (normal force 0–2.8 mg cos θ at Δt = 5e-4), not from the smoothing.
 - Outer loop: solve with fixed λ, T; update λ, T; repeat until ‖Δλ‖/‖λ‖ < tol_f (default 10⁻³) or max 5 iterations. No stick/slip state machine, no anchors.
 
@@ -233,12 +233,12 @@ Per iteration:
 Friction lagging wraps the Newton solve (§1.6).
 
 ### 3.3 Dynamics (decision D2, revised 2026-11-29: backward Euler incremental potential)
-Contact dynamics use Newmark β = 1/4, γ = 1/2 as a minimization:
+Contact dynamics use the backward Euler incremental potential (implemented in `NonlinearDynamicAnalysis.solve`):
 
-Π_n(x) = 1/(2βΔt²) (x − x̃)ᵀ M (x − x̃) + Π_int(x) − f_extᵀ x + E_c(x) + E_f(x),
-x̃ = x_n + Δt v_n + Δt² (½ − β) a_n.
+Π_n(u) = 1/(2Δt²) (u − ũ)ᵀ M (u − ũ) + 1/(2Δt) (u − u_n)ᵀ C (u − u_n) + Π_int(u) − f_extᵀ u + E_c(x(u)) + E_f(x(u)),
+ũ = u_n + Δt v_n,   v_{n+1} = (u − u_n)/Δt,   a_{n+1} = (v_{n+1} − v_n)/Δt.
 
-`NonlinearDynamicAnalysis` keeps generalized-α for problems **without** contact; with contact it requires β = 1/4, γ = 1/2 and raises `ValueError` otherwise. Contact velocity damping (`c_damping`) is removed; physical damping comes from Rayleigh damping.
+(The original Newmark β = 1/4 form was rejected because it gains energy at stiff barrier impacts; see the Phase 3 decision.) `NonlinearDynamicAnalysis` keeps generalized-α for problems **without** contact. Contact velocity damping (`c_damping`) is removed; physical damping comes from Rayleigh damping.
 
 ### 3.4 Dynamic relaxation
 Uses −∇E_c as the contact force. Each pseudo-step is capped by `compute_max_step`. The fictitious mass uses a Gerschgorin bound on K_int + ∇²E_c, recomputed when the candidate set changes.

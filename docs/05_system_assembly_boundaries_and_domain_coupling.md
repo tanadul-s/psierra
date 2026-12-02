@@ -179,213 +179,30 @@ Instead of forcing users to export and manage separate solid and shell `.vtu` fi
 
 ---
 
-## 5. Deformable and Self-Contact Mechanics with Spatial Regularization
+## 5. Contact in the Assembled System (Contact v2)
 
-`pSierra` provides high-performance, conservative node-to-segment contact formulations for multi-body interactions (`DeformableContact`) and single-body folds/self-collisions (`SelfContact`).
+Contact is not assembled from per-pair "contact elements". It is a **potential** $E_c(\boldsymbol{x})$ of the stacked current nodal coordinates (shape `(n_nodes_total, 3)`), whose gradient and Hessian are scattered into the global force vector and stiffness matrix with the same COO machinery as in Section 1:
 
-### 5.1 The Facet-Edge Chattering Problem in Discrete Contact
-In conventional piecewise-planar faceted boundary meshes, each master triangle facet $A$ possesses a constant outward unit normal $\boldsymbol{n}_A$. When a slave node slides across a shared boundary edge between adjacent facets $A$ and $B$, the contact normal vector experiences an instantaneous directional discontinuity:
-$$\Delta \boldsymbol{n} = \boldsymbol{n}_B - \boldsymbol{n}_A \neq \boldsymbol{0}$$
-For typical mesh curvatures, this jump can exceed $20^\circ$ to $45^\circ$, producing:
-1. **Severe Force Chattering**: The contact force $\boldsymbol{f}_c = p \boldsymbol{n}$ abruptly jumps in 3D direction, creating non-physical high-frequency shocks.
-2. **Loss of Quadratic Convergence**: Newton-Raphson descent directions oscillate across the facet boundary, causing line-search step cutbacks, stagnation, or catastrophic divergence.
+$$\boldsymbol{f}_c = -\nabla E_c, \qquad \boldsymbol{K}_c = \nabla^2 E_c \;(\text{projected to positive semi-definite blocks}), \qquad \boldsymbol{K} = \boldsymbol{K}_{\text{int}} + \boldsymbol{K}_c .$$
 
-### 5.2 Pillar 2: $C^1$-Continuous Surface Normal Smoothing
-To eliminate directional jumps across facet boundaries, `pSierra` implements spatial regularization via **Vertex Pseudonormals** (Pillar 2 of Loop 2 contact mechanics).
+The chapter [12. Contact Mechanics v2](12_contact_mechanics_contracts_and_baselines.md) derives the barrier and penalty potentials, the improved max approximator, friction, CCD and the solver; this section only records how contact plugs into the assembly of this chapter.
 
-#### Vertex Pseudonormal Assembly
-At each master surface node $v$, incident facet normals $\boldsymbol{n}_f$ are assembled using configurable area or corner-angle weighting:
-$$\bar{\boldsymbol{n}}_v = \sum_{f \in \mathcal{F}(v)} w_{f, v} \, \boldsymbol{n}_f, \qquad \hat{\boldsymbol{n}}_v = \frac{\bar{\boldsymbol{n}}_v}{\|\bar{\boldsymbol{n}}_v\|}$$
-- **Angle Weighting (`smoothing_weight="angle"`, default)**: Weight $w_{f, v} = \theta_{f, v}$ is the interior angle subtended at node $v$ by the triangle facet. This prevents obtuse triangles from biasing the surface normal.
-- **Area Weighting (`smoothing_weight="area"`)**: Weight $w_{f, v} = \frac{1}{3} A_f$ is one-third of the facet surface area.
+### 5.1 Global DOF and node offsets
 
-#### Facet Normal Interpolation
-For any slave node projecting onto master facet $f$ with barycentric feature coordinates $\boldsymbol{\xi} = [\xi_0, \xi_1, \xi_2]^T$ ($\sum_{i=0}^2 \xi_i = 1$):
-$$\tilde{\boldsymbol{n}}(\boldsymbol{\xi}) = \sum_{i=0}^2 \xi_i \, \hat{\boldsymbol{n}}_{v_i}, \qquad \boldsymbol{n}(\boldsymbol{\xi}) = \frac{\tilde{\boldsymbol{n}}(\boldsymbol{\xi})}{\|\tilde{\boldsymbol{n}}(\boldsymbol{\xi})\|}$$
+For a multi-body system the DOF offset of body $i$ is the cumulative sum of the previous bodies' `n_dofs` (Section 4.2 for the coupled domain). A contact surface carries the global numbering explicitly:
 
-Along any shared edge $e = (v_1, v_2)$ between adjacent facets $A$ and $B$, $\xi_0 = 0$ and $\boldsymbol{\xi} = [0, 1-t, t]^T$:
-$$\tilde{\boldsymbol{n}}_A(t) = (1-t) \hat{\boldsymbol{n}}_{v_1} + t \hat{\boldsymbol{n}}_{v_2} \equiv \tilde{\boldsymbol{n}}_B(t)$$
-Both facets evaluate to **identically equal contact normal vectors** across the shared edge, guaranteeing:
-$$\lim_{\epsilon \to 0} \|\boldsymbol{n}_B(+\epsilon) - \boldsymbol{n}_A(-\epsilon)\| = 0$$
-This eliminates edge chattering, yielding smooth $C^1$ effective geometry and restoring quadratic Newton descent.
+- `vertex_nodes`: rows of the stacked coordinate array $\boldsymbol{x}$;
+- `vertex_dofs`: the three translational DOFs of each surface vertex (a shell node has six DOFs; contact acts on its translations only).
 
-### 5.3 Mathematical Invariants & Exact Conservation Laws
-The smoothed contact formulation preserves all rigorous physical invariants:
+[`ContactSurface.from_domain`](../src/psierra/contact/surface.py#L172)`(domain, body_index, dof_offset, node_offset)` builds this mapping for a `SolidDomain` boundary or a `ShellDomain` mid-surface; [`SurfaceContact`](../src/psierra/contact/model.py#L192) (deformable-deformable and self-contact) and [`ObstacleContact`](../src/psierra/contact/model.py#L792) (rigid obstacles) take the surfaces plus `n_dofs`, the total number of global DOFs, because shells have 6 DOFs per node and it cannot be inferred from $\boldsymbol{x}$.
 
-1. **Exact Newtonian Action-Reaction Balance**:
-   The contact directional gradient vector is $\boldsymbol{b} = \boldsymbol{w} \otimes \boldsymbol{n}(\boldsymbol{\xi})$ where $\boldsymbol{w} = [1, -\xi_0, -\xi_1, -\xi_2]^T$. Because $\sum_{i=0}^3 w_i = 1 - \sum_{j=0}^2 \xi_j = 0$:
-   $$\sum \boldsymbol{f}_c = \boldsymbol{f}_{\text{slave}} + \sum_{j=0}^2 \boldsymbol{f}_{\text{master}, j} = p \boldsymbol{n} - p \left(\sum_{j=0}^2 \xi_j\right) \boldsymbol{n} = \boldsymbol{0}$$
-   Linear momentum is conserved to machine precision ($< 10^{-12} \text{ N}$).
+### 5.2 Registering contact in a `MultiBodySystem`
 
-2. **Exact Tangent Stiffness Symmetry**:
-   The conservative contact tangent operator is:
-   $$\boldsymbol{K}_c = k_p \boldsymbol{b} \boldsymbol{b}^T - p \boldsymbol{H}$$
-   where $\boldsymbol{H} = \frac{1}{2}\left(\frac{\partial \boldsymbol{b}}{\partial \boldsymbol{q}} + \left(\frac{\partial \boldsymbol{b}}{\partial \boldsymbol{q}}\right)^T\right)$ is the exact symmetrized curvature operator including barycentric and normal variation. Exact symmetry $\boldsymbol{K}_c = \boldsymbol{K}_c^T$ holds to machine precision ($< 10^{-12}$).
+[`MultiBodySystem.add_contact`](../src/psierra/multibody/system.py#L228) accepts a built `SurfaceContact` or `ObstacleContact` and raises `ValueError` if its `n_dofs` differs from the system's. Analyses use `system.contacts` when no `contact=` argument is passed. A single `SurfaceContact` over several surfaces replaces the old pair registry: pair exclusion is topological (a vertex never pairs with its own faces or edges), so no master/slave roles, normal thresholds or exclusion rings exist.
 
-3. **Rigid Body Translation Invariance**:
-   For any uniform spatial translation $\boldsymbol{u}_{\text{trans}} = \mathbf{1} \otimes \boldsymbol{d}$:
-   $$\boldsymbol{K}_c \, \boldsymbol{u}_{\text{trans}} = \boldsymbol{0}$$
-   Rigid translations generate zero spurious interface stresses.
+### 5.3 What changed with respect to earlier versions of this chapter
 
-### 5.4 Enabling Smoothed Normals
-Both `DeformableContact` and `SelfContact` support smoothed normals through optional keyword arguments, defaulting to `smoothed_normals=False` for strict backward compatibility:
-
-```python
-# MultiBodySystem contact pair with C^1 normal smoothing
-system.add_contact_pair(
-    slave="Brain",
-    master="Skull",
-    k_penalty=5e3,
-    smoothed_normals=True,
-    smoothing_weight="angle",  # or "area"
-)
-
-# Self-contact with C^1 normal smoothing
-system.add_self_contact(
-    body="Brain",
-    k_penalty=2e3,
-    smoothed_normals=True,
-    smoothing_weight="angle",
-)
-```
-
----
-
-## 5.6 Segment-to-Segment Mortar Contact
-
-In traditional node-to-segment contact, point-wise non-penetration constraints can lead to **contact stress oscillations**, mesh dependency, and artificial locking when discretizing non-conforming mesh interfaces. The **Mortar Contact Method** overcomes these limitations by enforcing the non-penetration condition in a **weak (variational) sense** across overlapping surface segments:
-
-$$\int_{\Gamma_c} \delta \lambda_N \bar{g}_N d\Gamma = 0$$
-
-where $\bar{g}_N = (\boldsymbol{x}_s - \boldsymbol{x}_m) \cdot \boldsymbol{n}_m$ is the normal gap, and $\delta \lambda_N$ is the variation of the interface Lagrange multiplier field.
-
-### 1. Wohlmuth Biorthogonal Dual Shape Functions
-To decouple the Lagrange multiplier unknowns and yield an efficient algebraic system, `pSierra` employs **Wohlmuth dual shape functions** $\Phi_i(\boldsymbol{\xi})$ on linear triangular slave facets $\tau$:
-
-$$\Phi_i(\boldsymbol{\xi}) = 4\xi_i - 1, \quad i \in \{0, 1, 2\}$$
-
-These dual functions satisfy the strict biorthogonality condition with standard linear Lagrange shape functions $N_j(\boldsymbol{\xi}) = \xi_j$:
-
-$$\int_\tau \Phi_i(\boldsymbol{\xi}) N_j(\boldsymbol{\xi}) d\Gamma = \frac{A_\tau}{3} \delta_{ij}$$
-
-Consequently, the slave mortar mass matrix $\boldsymbol{D}$ is **strictly diagonal**:
-
-$$D_{ii} = \int_{\Gamma_c} \Phi_i N_i d\Gamma = \sum_{\tau \ni i} \frac{A_\tau}{3}$$
-
-This diagonal property enables explicit condensation and direct nodal evaluation of the contact pressures without solving an auxiliary linear system at the contact interface.
-
-### 2. Geometric Clipping and Dunavant Quadrature
-For non-conforming, mismatched meshes, slave facets and master facets do not coincide. `pSierra` evaluates the cross-mortar matrix $\boldsymbol{M}$ via exact geometric intersection:
-1. **Sutherland-Hodgman Polygon Clipping**: Master facets are projected onto the local 2D tangent plane of the candidate slave facet and clipped against the slave triangle boundaries to determine the exact polygon of overlap.
-2. **Triangulation**: Overlap polygons with $n \ge 3$ vertices are partitioned into a fan of non-overlapping sub-triangles.
-3. **Dunavant Numerical Quadrature**: Each sub-triangle is integrated using a symmetric 3-point Dunavant Gauss quadrature rule:
-   $$\boldsymbol{M}_{ik} = \int_{\tau_s \cap \tau_m} \Phi_i(\boldsymbol{\xi}_s) N_k(\boldsymbol{\xi}_m) d\Gamma$$
-   $$\tilde{g}_i = \int_{\tau_s \cap \tau_m} \Phi_i(\boldsymbol{\xi}_s) g_N(\boldsymbol{x}) d\Gamma$$
-
-The weighted average gap at slave node $i$ is:
-$$\bar{g}_i = \frac{\tilde{g}_i}{D_{ii}^{\text{contact}}}, \quad D_{ii}^{\text{contact}} = \sum_k M_{ik}$$
-
-### 3. Exact Momentum Balance and Symmetric Tangent Stiffness
-The Mortar contact formulation in `pSierra` guarantees:
-- **Exact Action-Reaction Balance**: Linear momentum is strictly conserved across the interface:
-  $$\sum_i \boldsymbol{f}_{s, i} + \sum_k \boldsymbol{f}_{m, k} = \boldsymbol{0}$$
-- **Conservative Tangent Stiffness Symmetry**: The two-way coupled tangent stiffness matrix is symmetric positive semi-definite:
-  $$\boldsymbol{K}_c = \begin{bmatrix} \boldsymbol{K}_{ss} & \boldsymbol{K}_{sm} \\ \boldsymbol{K}_{ms} & \boldsymbol{K}_{mm} \end{bmatrix} = \boldsymbol{K}_c^T$$
-- **Contact Patch Test Consistency**: Passes the contact patch test exactly, transmitting uniform contact pressures ($p_0 = \text{const}$) across arbitrarily non-conforming interface meshes without artificial stress concentrations.
-
-### 4. API Usage in MultiBodySystem
-```python
-# Direct instantiation via MultiBodySystem
-contact = system.add_mortar_contact(
-    slave="UpperBody",
-    master="LowerFoundation",
-    k_penalty=5e4,
-    c_damping=10.0,
-    formulation="augmented_lagrangian",  # or "penalty"
-    search_radius=10.0,
-)
-
-# Or via add_contact_pair with method="mortar"
-contact = system.add_contact_pair(
-    slave="UpperBody",
-    master="LowerFoundation",
-    k_penalty=5e4,
-    method="mortar",
-)
-```
-
----
-
-## 5.7 Exact Active-Set Coulomb Stick-Slip Friction Mechanics
-
-Frictional interfaces are governed by non-smooth Coulomb friction laws exhibiting distinct **Stick** (elastic micro-slip with zero relative velocity) and **Slip** (dissipative sliding collinear with tangential traction) regimes. `pSierra` formulates 3D Coulomb friction via an exact **elastoplastic radial return mapping algorithm** with consistent algorithmic tangents across all contact formulations (`RigidContact`, `DeformableContact`, `SelfContact`, `MortarContact`).
-
-### 1. Elastoplastic Analogy & Active-Set Yield Function
-In computational contact mechanics, Coulomb friction mirrors non-associated perfect plasticity:
-- **Normal Pressure**: $p_N = \max(0, \lambda_N - k_N g_N)$ [force/area or nodal force].
-- **Coulomb Cone Yield Function**:
-  $$\Phi(\boldsymbol{f}_T, p_N) = \|\boldsymbol{f}_T^{\text{trial}}\| - \mu p_N \le 0$$
-- **Tangential Trial Force**:
-  $$\boldsymbol{f}_T^{\text{trial}} = \boldsymbol{\lambda}_T - k_T \Delta \boldsymbol{g}_T, \qquad \Delta \boldsymbol{g}_T = \boldsymbol{P}_T (\boldsymbol{x} - \boldsymbol{x}_{\text{anchor}})$$
-  where $\boldsymbol{P}_T = \boldsymbol{I} - \boldsymbol{n} \otimes \boldsymbol{n}$ projects relative displacement onto the interface tangent plane, $k_T$ is the tangential stick penalty stiffness, and $\boldsymbol{\lambda}_T$ is the tangential Augmented Lagrangian multiplier.
-
-Depending on the active-set yield condition:
-1. **Stick Regime ($\Phi \le 0$)**:
-   $$\boldsymbol{f}_T = \boldsymbol{f}_T^{\text{trial}}, \qquad \Delta \boldsymbol{g}_T^{\text{slip}} = \mathbf{0}$$
-   The interface behaves as an elastic spring resisting relative motion with zero slip.
-2. **Slip Regime ($\Phi > 0$)**:
-   $$\boldsymbol{f}_T = \mu p_N \boldsymbol{s}, \qquad \boldsymbol{s} = \frac{\boldsymbol{f}_T^{\text{trial}}}{\|\boldsymbol{f}_T^{\text{trial}}\|}$$
-   Frictional traction is collinear with sliding direction $\boldsymbol{s}$ and clamped at the Coulomb threshold $\mu p_N$.
-
-### 2. Algorithmic Consistent Tangent Operator
-To preserve the quadratic asymptotic convergence rate of the Newton-Raphson solver, the consistent algorithmic tangent operator $\boldsymbol{K}_T = -\frac{\partial \boldsymbol{f}_T}{\partial \Delta \boldsymbol{u}}$ is differentiated directly from the discrete return mapping:
-
-$$\boldsymbol{K}_{TT} = -\frac{\partial \boldsymbol{f}_T}{\partial \Delta \boldsymbol{g}_T} = \begin{cases} k_T \boldsymbol{P}_T & (\text{Stick}) \\ \frac{\mu p_N k_T}{\|\boldsymbol{f}_T^{\text{trial}}\|} (\boldsymbol{P}_T - \boldsymbol{s} \otimes \boldsymbol{s}) & (\text{Slip}) \end{cases}$$
-
-Crucially, in the slip regime, the operator satisfies the **plastic flow condition**:
-$$\boldsymbol{K}_{TT} \boldsymbol{s} = \frac{\mu p_N k_T}{\|\boldsymbol{f}_T^{\text{trial}}\|} (\boldsymbol{s} - \boldsymbol{s} (\boldsymbol{s} \cdot \boldsymbol{s})) = \mathbf{0}$$
-Zero tangent stiffness is transmitted along the sliding direction, ensuring no spurious elastic locking during steady-state sliding.
-
-The normal-tangential cross-coupling term arises from normal pressure variation:
-$$\boldsymbol{K}_{TN} = -\frac{\partial \boldsymbol{f}_T}{\partial g_N} = \mu k_N (\boldsymbol{s} \otimes \boldsymbol{n})$$
-Because $\boldsymbol{K}_{TN}$ is intrinsically unsymmetric in slip, `pSierra` leverages SuperLU sparse LU factorizations in `DirectSolver` to retain full quadratic Newton convergence. An optional `symmetric_tangent=True` mode is provided for symmetric iterative solvers (e.g. Conjugate Gradient).
-
-### 3. Action-Reaction Momentum Conservation
-Friction forces strictly conserve global linear momentum across all discretization schemes:
-- **Node-to-Segment (`DeformableContact` & `SelfContact`)**: Tangential forces scatter to 4-node contact stencils via partition-of-unity weights $\boldsymbol{w} = [1, -\xi_0, -\xi_1, -\xi_2]^T$:
-  $$\boldsymbol{f}_{T, \text{local}} = \boldsymbol{w} \otimes \boldsymbol{f}_T \implies \sum_{i=0}^3 \boldsymbol{f}_{T, i} = \mathbf{0}$$
-- **Mortar Segment-to-Segment (`MortarContact`)**: Master nodal friction forces are mapped through the transposed dual mortar projection:
-  $$\boldsymbol{f}_{T, m} = -(\boldsymbol{D}^{-1} \boldsymbol{M})^T \boldsymbol{f}_{T, s}$$
-  Because $\sum_j M_{ij} = D_{ii}$, $\sum \boldsymbol{f}_{T, s} + \sum \boldsymbol{f}_{T, m} = \mathbf{0}$ to machine precision ($< 10^{-11} \text{ N}$).
-
-### 4. History Tracking & Augmented Lagrangian Dual Updates
-- **Anchor History Tracking**: To capture physical hysteretic loops under cyclic motion reversals, stick anchors are transactional:
-  $$\boldsymbol{x}_{\text{anchor}} \leftarrow \boldsymbol{x}_{\text{curr}} - \Delta \boldsymbol{u}_{\text{elastic}}, \qquad \Delta \boldsymbol{u}_{\text{elastic}} = -\frac{\mu p_N}{k_T} \boldsymbol{s}$$
-  Committed only upon load/time step convergence (`commit_step()`), this guarantees pure quadratic Newton convergence during equilibrium solves without anchor jitter.
-- **Augmented Lagrangian Updates**: In Augmented Lagrangian mode, the tangential multiplier is projected onto the Coulomb limit:
-  $$\boldsymbol{\lambda}_T \leftarrow \operatorname{proj}_{\mu p_N}(\boldsymbol{f}_T)$$
-  driving penetration and slip constraint defects to zero without penalty ill-conditioning.
-
-### 5. API Usage in Project Sierra
-```python
-# Frictional rigid obstacle contact
-rigid_contact = RigidContact(
-    slave=domain,
-    master=floor,
-    k_penalty=1e4,
-    friction=0.35,
-    formulation="augmented_lagrangian",  # or "penalty"
-)
-
-# Frictional multi-body contact pair
-pair_contact = system.add_contact_pair(
-    slave="Slider",
-    master="Base",
-    k_penalty=5e4,
-    friction=0.3,
-    method="node_to_segment",  # or "mortar"
-)
-```
+Node-to-segment contact, mortar contact, vertex pseudonormal smoothing, the elastoplastic stick-slip return map and Augmented Lagrangian multipliers were removed together with the modules that implemented them. Friction is now the lagged smoothed-Coulomb potential of Chapter 12 (Section 6), solved inside a lagging loop of the Newton solver instead of a state machine with history.
 
 ---
 
@@ -401,24 +218,18 @@ pair_contact = system.add_contact_pair(
 | Node Selection (Bounds/Planes) | Spatial Bounding Query | [`selector.py`](../src/psierra/boundary/selector.py) | `select_nodes_by_bounds()`, `select_nodes_by_plane()` |
 | Nodal Load Assembly | $\boldsymbol{f}_{ext} \in \mathbb{R}^{N_{\text{dofs}}}$ | [`loads.py`](../src/psierra/boundary/loads.py) | `NodalForce.compute_force_vector()` |
 | Consistent Gravity Load | $\boldsymbol{f}_{ext} = \boldsymbol{M} \bar{\boldsymbol{g}}$ | [`loads.py`](../src/psierra/boundary/loads.py) | `GravityLoad.compute_force_vector()` |
-| Coulomb Stick-Slip Friction | Elastoplastic Return Mapping & Consistent Tangent | [`friction.py`](../src/psierra/boundary/friction.py) | `CoulombFrictionModel.return_mapping()`, `CoulombFrictionState` |
-| Deformable Contact Mechanics | Multi-Body Node-to-Segment + Coulomb Friction | [`contact.py`](../src/psierra/boundary/contact.py) | `DeformableContact.evaluate_forces()`, `.evaluate_stiffness()` |
-| Self-Contact Mechanics | Single-Body Node-to-Segment Fold + Coulomb Friction | [`contact.py`](../src/psierra/boundary/contact.py) | `SelfContact.evaluate_forces()`, `.evaluate_stiffness()` |
-| C^1 Normal Smoothing Kernel | Triangle Pseudonormal Barycentrics | [`triangle.py`](../src/psierra/collision/triangle.py) | `TriangleContactGeometry.evaluate(vertex_normals=...)` |
-| Segment-to-Segment Mortar Contact | Dual Biorthogonal Mortar + Dual Friction Transfer | [`mortar.py`](../src/psierra/boundary/mortar.py) | `MortarContact.evaluate_forces()`, `.evaluate_stiffness()` |
-| Mortar Intersection & Quadrature | Sutherland-Hodgman & Dunavant Integration | [`mortar.py`](../src/psierra/collision/mortar.py) | `MortarInterfaceIntegrator.integrate()` |
+| Contact Surface on Global DOFs | Surface triangulation, $A_v$, $A_e$, $\bar h$, `vertex_dofs` | [`surface.py`](../src/psierra/contact/surface.py) | `ContactSurface.from_domain` |
+| Deformable / Self-Contact | Barrier energy $E_c$, improved max approximator | [`model.py`](../src/psierra/contact/model.py) | `SurfaceContact.compute_gradient()`, `SurfaceContact.compute_hessian()` |
+| Rigid Obstacle Contact | Barrier or penalty on signed distance $\phi$ | [`model.py`](../src/psierra/contact/model.py) | `ObstacleContact.compute_gradient()`, `ObstacleContact.compute_hessian()` |
+| Contact Registration | Global `n_dofs` check | [`system.py`](../src/psierra/multibody/system.py) | `MultiBodySystem.add_contact()` |
 
 ---
 
 ## 7. References & Further Reading
 
-- **P. Alart & A. Curnier**, *A mixed formulation for frictional contact problems prone to Newton like solution methods*, Computer Methods in Applied Mechanics and Engineering, 92(3):353-375, 1991.
 - **T.A. Laursen**, *Computational Contact and Impact Mechanics: Fundamentals of Modeling Interface Phenomena in Nonlinear Finite Element Analysis*, Springer, 2002.
 - **P. Wriggers**, *Computational Contact Mechanics*, 2nd Edition, Springer, 2006.
-- **B.I. Wohlmuth**, *A Mortar Finite Element Method Using Dual Spaces for the Lagrange Multiplier*, SIAM Journal on Numerical Analysis, 38(3):989-1012, 2000.
-- **M.A. Puso & T.A. Laursen**, *A mortar segment-to-segment contact method for large deformation solid mechanics*, CMAME, 193(6-8):601-629, 2004.
-- **M.A. Puso & T.A. Laursen**, *A formulation for frictionless contact problems using a continuum based surface smoothing technique*, Computer Methods in Applied Mechanics and Engineering, 191(27-28):3097-3119, 2002.
-- **P. Wriggers, L. Krstulovic-Opara, J. Korelc**, *Smooth $C^1$-interpolations for contact problems*, CMAME, 190(31):4079-4091, 2001.
+- **M. Li et al.**, *Incremental Potential Contact*, ACM TOG 39(4), 2020 (contact potentials; see [Chapter 12](12_contact_mechanics_contracts_and_baselines.md)).
 - **K.J. Bathe**, *Finite Element Procedures*, Chapter 4: Formulation and Calculation of Isoparametric Finite Element Matrices.
 - **Y. Saad**, *Iterative Methods for Sparse Linear Systems*, SIAM, 2nd Edition, 2003.
 

@@ -106,7 +106,7 @@ $$\rho_\infty = \max_{i} |\lambda_i(\boldsymbol{A}_\infty)|$$
 | **$\rho_\infty = 1.0$** | **Undamped Newmark / Midpoint Rule** | $(0.5, 0.5, 0.5, 0.25)$ | **Zero Numerical Dissipation**: Total mechanical energy is preserved indefinitely. Best for ideal linear vibration tests, acoustic resonances, and celestial mechanics. |
 | **$\rho_\infty = 0.8$** | **Optimal Generalized-$\alpha$ (Default)** | $(0.333, 0.444, 0.611, 0.309)$ | **Optimal High-Frequency Damping**: Selectively filters out spurious mesh discretization chatter ($\omega_h \sim c/h_{elem}$) while leaving gross physical structural motion undamped. Standard in Abaqus, FEBio, and COMSOL. |
 | **$\rho_\infty = 0.5$** | **HHT-$\alpha$** (Hilber-Hughes-Taylor) | $(0.0, 0.333, 0.833, 0.444)$ | **Moderate Damping**: Reconstructs HHT-$\alpha$ with $\alpha_{HHT} = -1/3$. Effective for stiff structural frames under sudden shock loads. |
-| **$\rho_\infty = 0.0$** | **Asymptotic Annihilation** | $(-1.0, 0.0, 1.5, 1.0)$ | **Maximum Damping**: Completely annihilates the highest frequency mode in 1 step. Essential for suppressing contact impact chatter and boundary constraint shock. |
+| **$\rho_\infty = 0.0$** | **Asymptotic Annihilation** | $(-1.0, 0.0, 1.5, 1.0)$ | **Maximum Damping**: Completely annihilates the highest frequency mode in 1 step. Useful for suppressing boundary constraint shock (contact problems use the backward-Euler incremental potential of Section 4.4 instead). |
 
 ### 2.5 Integration Constants & Effective Dynamic Matrix
 
@@ -154,63 +154,25 @@ $$\frac{\|\boldsymbol{R}_{free}\|}{\max(\|\boldsymbol{f}_{ext, free}\|, 1.0)} < 
 - **The Out-of-Balance Residual $\boldsymbol{R}$**: Physically represents the **unbalanced net external force** acting on each free node. If $\boldsymbol{R} \neq \boldsymbol{0}$, the internal stresses do not yet balance the applied load, causing a virtual acceleration. Newton-Raphson iteratively adjusts the deformed shape until the internal elastic restoring force perfectly counterbalances the applied load.
 - **Physical Necessity of Load Stepping ($\lambda = 0.1 \dots 1.0$)**: In non-linear mechanics, applying 100% of the load in a single step often causes convergence failure because the initial tangent $\boldsymbol{K}_0$ points in the wrong direction for large rotations. Incrementally ramping up $\lambda$ traces the quasi-static equilibrium path step-by-step, capturing large non-linear geometric changes (like beam axial pull-in and progressive bending).
 
-### 3.2 Robust Backtracking Line Search & Inversion Guard
+### 3.2 Newton Directions with a Merit-Function Line Search & Inversion Guard
 
-During finite-strain loading increments or localized shear bands, an unconstrained full Newton step $\Delta \boldsymbol{u}$ may push tetrahedral elements beyond physical admissibility, triggering inverted volumes ($\det(\boldsymbol{F}) \le 0$) or non-physical residual spikes.
+During finite-strain loading increments or localized shear bands, an unconstrained full Newton step $\Delta \boldsymbol{u}$ may push tetrahedral elements beyond physical admissibility (inverted volumes, $\det(\boldsymbol{F}) \le 0$) or increase the residual. `NonlinearStaticAnalysis` therefore minimizes an **incremental potential** with [`IncrementalPotentialSolver`](../src/psierra/analysis/newton.py) (the same solver is used with and without contact):
 
-To guarantee robust convergence in finite elasticity and contact without stalling asymptotic quadratic convergence, `pSierra` employs a multi-criterion backtracking line search:
+$$\Pi(\boldsymbol{u}) = \Pi_{\text{int}}(\boldsymbol{u}) - \lambda\,\boldsymbol{f}_{\text{ext}}^T\boldsymbol{u} + \sum_c E_c(\boldsymbol{x}(\boldsymbol{u})), \qquad \boldsymbol{g} = \nabla\Pi = \boldsymbol{f}_{\text{int}} - \lambda\boldsymbol{f}_{\text{ext}} + \sum_c \nabla E_c = -\boldsymbol{R}, \qquad \boldsymbol{K} = \boldsymbol{K}_{\text{tan}} + \sum_c \nabla^2 E_c ,$$
 
-```python
-alpha = 1.0
-best_u_candidate = None
-best_candidate_norm = np.inf
+where $\Pi_{\text{int}}$ is `Domain.compute_strain_energy()` and $E_c$ the contact potentials of [Chapter 12](12_contact_mechanics_contracts_and_baselines.md) (none for a contact-free problem). Per iteration ([`IncrementalPotentialSolver.solve`](../src/psierra/analysis/newton.py)):
 
-for trial in range(16):
-    u_candidate = u_current.copy()
-    u_candidate[free_dofs] += alpha * du_free
-    self.domain.update_state(u=u_candidate)
-    try:
-        self.domain.assemble_internal_forces()
-        R_trial = lambda_k * f_ext - self.domain.internal_force
-        candidate_norm = np.linalg.norm(R_trial[free_dofs])
-    except (ValueError, FloatingPointError):
-        # Element inversion guard: det(F) <= 0 rejected immediately
-        candidate_norm = np.inf
+1. Solve $\boldsymbol{K}_{ff}\,\boldsymbol{d}_f = -\boldsymbol{g}_f - \boldsymbol{K}_{fp}\boldsymbol{d}_p$ (with $\boldsymbol{d}_p$ the prescribed increment still to apply). If $\boldsymbol{g}^T\boldsymbol{d} \ge 0$ (indefinite tangent), regularize $\boldsymbol{K}_{ff} + \tau\boldsymbol{I}$ ($\tau$ ×10, up to 5 tries) before failing.
+2. With contact: update the candidate pairs over the step and cap $\alpha_0$ by the continuous-collision step bound; without contact $\alpha_0 = 1$.
+3. Backtrack $\alpha \leftarrow \tfrac12\alpha$ from $\alpha_0$ until the **Armijo condition on the potential** holds, $\Pi(\boldsymbol{u}+\alpha\boldsymbol{d}) \le \Pi(\boldsymbol{u}) + c_1 \alpha\,\boldsymbol{g}^T\boldsymbol{d}$, $c_1 = 10^{-4}$. Trial states that cannot be evaluated (element inversion, inadmissible material state: `ValueError`) count as rejections, which is the **inversion guard**.
+4. Domains without a strain energy (`Tet4Fbar`, `Shell3Corotational`, `Viscoelastic`) fall back to residual backtracking, $\|\boldsymbol{g}_f(\boldsymbol{u}+\alpha\boldsymbol{d})\| \le (1 - c_1\alpha)\,\|\boldsymbol{g}_f(\boldsymbol{u})\|$, which never accepts residual growth.
 
-    if np.isfinite(candidate_norm):
-        if candidate_norm < best_candidate_norm:
-            best_candidate_norm = candidate_norm
-            best_u_candidate = u_candidate
-
-        # Multi-criterion acceptance:
-        # 1. Absolute tolerance achieved: candidate_norm <= tol
-        # 2. Strict monotonic decrease: candidate_norm <= residual_norm
-        # 3. Armijo condition: candidate_norm^2 <= (1 - 2e-4 * alpha) * residual_norm^2
-        # 4. Full Newton step bounded: alpha == 1.0 and candidate_norm < 1.5 * residual_norm
-        if (
-            candidate_norm <= inner_tolerance
-            or candidate_norm <= residual_norm
-            or candidate_norm**2 <= (1.0 - 2.0e-4 * alpha) * residual_norm**2
-            or (alpha == 1.0 and candidate_norm < 1.5 * residual_norm)
-        ):
-            u_current = u_candidate
-            line_search_success = True
-            break
-
-    alpha *= 0.5  # Halve step size when trial diverges or inverts
-
-# Fallback mechanism: if all 16 backtracking trials fail to strictly decrease residual,
-# advance along the best candidate if its residual remains bounded (< 5.0 * residual_norm)
-if not line_search_success and best_u_candidate is not None:
-    if best_candidate_norm < 5.0 * residual_norm:
-        u_current = best_u_candidate
-        line_search_success = True
-```
+In energy mode acceptance is the decrease of $\Pi$ alone, so an accepted step may raise $\|\boldsymbol{g}_f\|$ while $\Pi$ decreases; this documented exception (measured up to 1.13×–1.89× in contact benchmarks) is discussed in [Chapter 12, Section 7.2](12_contact_mechanics_contracts_and_baselines.md). If no admissible step exists the step fails, the last accepted state is restored and the analysis may cut back. Source: [`IncrementalPotentialSolver._line_search`](../src/psierra/analysis/newton.py).
 
 #### Physical & Mathematical Principles of the Line Search:
 1. **Geometric Inversion Guard ($\det(\boldsymbol{F}) > 0$)**: Prevents non-physical topological element collapse where a tetrahedron turns inside out.
-2. **Preservation of Quadratic Asymptotic Convergence ($\alpha = 1.0$)**: Standard Armijo criteria often falsely reject full Newton steps due to microscopic numerical non-monotonicity. Allowing bounded full Newton steps ($\|R_{\text{cand}}\| < 1.5 \|R_{\text{prev}}\|$ at $\alpha=1.0$) enables rapid quadratic convergence in 3–5 iterations.
-3. **Safe Best-Candidate Fallback**: Prevents unnecessary solver abortion on stiff contact updates or high geometric curvature by keeping the best state and allowing subsequent iterations to recover equilibrium.
+2. **A merit function with meaning**: Newton's residual norm is not monotone for a nonconvex potential, whereas $\Pi$ is exactly the quantity whose stationary point is equilibrium; the Armijo test on $\Pi$ is therefore a sufficient-decrease condition with a theoretical basis (Nocedal & Wright, §3.1).
+3. **No fallback acceptance**: there is no "accept the best candidate if its residual is below 5× the initial residual" rule; a step that cannot decrease $\Pi$ (or the residual in the fallback mode) is a failed step.
 
 ---
 
@@ -241,7 +203,7 @@ $$\boldsymbol{u}_{f, n+1}^{(k+1)} = \boldsymbol{u}_{f, n+1}^{(k)} + \delta \bold
 - **Energy-Conserving vs. Chatter-Suppressed Dynamics**:
   - Setting `spectral_radius=1.0` preserves total mechanical energy in undamped systems.
   - Setting `spectral_radius=0.8` (default) introduces optimal algorithmic dissipation specifically targeted at the highest spatial discretization frequencies of the tetrahedral mesh without attenuating gross low-frequency structural deformation.
-  - In contact mechanics (Phase 3), slave node impacts and contact constraint transitions generate sharp high-frequency momentum shocks. Generalized-$\alpha$ damps out these non-physical impact oscillations, preventing Newton-Raphson diverged iterations while preserving strict 2nd-order accuracy $\mathcal{O}(\Delta t^2)$.
+  - **With contact**, `NonlinearDynamicAnalysis` does *not* use generalized-$\alpha$: each step minimizes a backward-Euler incremental potential (Section 4.4; the spectral radius is not used). Generalized-$\alpha$ remains the scheme for contact-free problems.
 
 ### 4.3 Temporal Regularization: Adaptive Substepping & Automatic Cutback (Pillar 1)
 
@@ -251,11 +213,10 @@ During violent dynamic impact, high-speed contact transitions, or extreme soft-t
 flowchart TD
     StartStep["Start Substep (t_n -> t_n + Δt)"] --> Predictor["Assemble K_eff, R_mid<br/>Solve K_eff δu = R_mid"]
     Predictor --> LineSearch{"Newton Iterations &<br/>Armijo Line Search"}
-    LineSearch -- "Converged (Iter <= Target)" --> CheckAL{"AL Contact Check"}
+    LineSearch -- "Converged (Iter <= Target)" --> CommitStep
     LineSearch -- "Stall / Diverged" --> CutbackCheck{"Can Cutback?<br/>(dt * γ_cut >= dt_min)"}
-    CheckAL -- "AL Multipliers Passing" --> CommitStep["Commit State (u, v, a)<br/>Commit Viscoelastic History Q_m<br/>Record Success & Growth Streak"]
-    CheckAL -- "AL Tolerance Failed" --> CutbackCheck
-    CutbackCheck -- Yes --> Rollback["<b>Transactional Rollback</b><br/>Restore u_n, v_n, a_n<br/>Revert Viscoelastic History Q_m<br/>Restore Contact Multipliers λ_n"]
+    CommitStep["Commit State (u, v, a)<br/>Commit Viscoelastic History Q_m<br/>Record Success & Growth Streak"]
+    CutbackCheck -- Yes --> Rollback["<b>Transactional Rollback</b><br/>Restore u_n, v_n, a_n<br/>Revert Viscoelastic History Q_m"]
     Rollback --> ReduceDt["<b>Cutback:</b> Δt ← max(dt_min, γ_cut * Δt)<br/>Recompute a_0 ... a_5<br/>Update Domain Time Step"]
     ReduceDt --> StartStep
     CutbackCheck -- No --> Abort["Fail Step Gracefully (converged=False)"]
@@ -266,7 +227,7 @@ flowchart TD
 ```
 
 #### Mathematical Principles
-1. **Transactional Rollback**: When a substep is rejected, the complete dynamic kinematic state $(\boldsymbol{u}_n, \boldsymbol{v}_n, \boldsymbol{a}_n)$, active contact multipliers $\boldsymbol{\lambda}_n$, and internal Maxwell history variables $\boldsymbol{Q}_{m, n}$ are restored without corruption.
+1. **Transactional Rollback**: When a substep is rejected, the complete dynamic kinematic state $(\boldsymbol{u}_n, \boldsymbol{v}_n, \boldsymbol{a}_n)$, and internal Maxwell history variables (contact friction data are rebuilt from the accepted state at the start of each step) $\boldsymbol{Q}_{m, n}$ are restored without corruption.
 2. **Step Cutback**:
    $$\Delta t \leftarrow \max\left(\Delta t_{\min},\, \gamma_{\text{cut}} \Delta t\right), \quad 0 < \gamma_{\text{cut}} < 1$$
    The Generalized-$\alpha$ constants $a_0, a_1, a_2, a_5$ and viscoelastic algorithmic scaling $\beta_m(\Delta t) = \frac{\tau_m}{\Delta t} (1 - e^{-\Delta t / \tau_m})$ are updated instantaneously.
@@ -274,60 +235,20 @@ flowchart TD
    $$\Delta t \leftarrow \min\left(\Delta t_{\max},\, \gamma_{\text{grow}} \Delta t\right), \quad \gamma_{\text{grow}} > 1$$
    automatically recovering computational efficiency once the non-smooth transient event has resolved.
 
-### 4.4 Algorithmic Regularization: Contact-Aware Line Search & Dual Rebound Relaxation (Pillar 3)
+### 4.4 Dynamics with Contact: Backward-Euler Incremental Potential
 
-Non-smooth contact boundaries introduce sharp kinks and directional non-differentiability into Newton-Raphson residuals. During contact activation, separation, or facet edge transitions, standard Armijo backtracking line search algorithms often fail catastrophically: they misinterpret non-smooth contact force variations as divergence, contracting trial step sizes ($\alpha \to 0$) until step collapse occurs.
+Contact makes the equations of motion stiff and non-smooth in time. With contact potentials present (`contact=` argument or `domain.contacts`), `NonlinearDynamicAnalysis` replaces generalized-$\alpha$ by a **backward-Euler incremental potential**, minimized at every step with the Newton solver of Section 3.2:
 
-Furthermore, standard Augmented Lagrangian formulations retain positive normal multipliers ($\lambda > 0$) from penetration states. When physical dynamics accelerate a node into rebound ($g > 0$), these stale multipliers exert non-physical tensile forces ($p = \max(0, \lambda - k_p g) > 0$), artificially adhering separating surfaces ("sticky contact") and destabilizing the dynamic trajectory.
+$$\Pi_n(\boldsymbol{u}) = \frac{1}{2\Delta t^2}(\boldsymbol{u}-\tilde{\boldsymbol{u}})^T\boldsymbol{M}(\boldsymbol{u}-\tilde{\boldsymbol{u}}) + \frac{1}{2\Delta t}(\boldsymbol{u}-\boldsymbol{u}_n)^T\boldsymbol{C}(\boldsymbol{u}-\boldsymbol{u}_n) + \Pi_{\text{int}}(\boldsymbol{u}) - \boldsymbol{f}_{\text{ext}}^T\boldsymbol{u} + E_c + E_f, \qquad \tilde{\boldsymbol{u}} = \boldsymbol{u}_n + \Delta t\,\boldsymbol{v}_n .$$
 
-`pSierra` addresses these phenomena through **Pillar 3 Algorithmic Regularization**:
+Stationarity gives $\boldsymbol{M}\boldsymbol{a}_{n+1} + \boldsymbol{C}\boldsymbol{v}_{n+1} + \boldsymbol{f}_{\text{int}} = \boldsymbol{f}_{\text{ext}} + \boldsymbol{f}_c$ with $\boldsymbol{v}_{n+1} = (\boldsymbol{u}-\boldsymbol{u}_n)/\Delta t$ and $\boldsymbol{a}_{n+1} = (\boldsymbol{v}_{n+1}-\boldsymbol{v}_n)/\Delta t$. In the code the constant quadratic term is $\boldsymbol{A} = \boldsymbol{M}/\Delta t^2 + \boldsymbol{C}/\Delta t$ and the linear term is $\boldsymbol{f}_{\text{ext}} + \boldsymbol{M}\tilde{\boldsymbol{u}}/\Delta t^2 + \boldsymbol{C}\boldsymbol{u}_n/\Delta t$ (see [`NonlinearDynamicAnalysis.solve`](../src/psierra/analysis/nonlinear_dynamic.py) and [`IncrementalPotential`](../src/psierra/analysis/newton.py)).
 
-```mermaid
-flowchart TD
-    Trial["Trial Step: u_trial = u_current + α δu"] --> CheckInversion{"Constitutive Inversion?<br/>(det(F) <= 0 or range overflow)"}
-    CheckInversion -- "Yes: Physical Breakdown" --> InversionBacktrack["<b>Element Inversion Guard</b><br/>Strictly Reject Trial<br/>Mandate Step Backtrack (α ← 0.5 α)"]
-    CheckInversion -- "No: Valid Continuum" --> EvalR["Evaluate Residual Norm: ||R(u_trial)||"]
-    EvalR --> CheckArmijo{"Armijo Descent or<br/>Monotonic Reduction?"}
-    CheckArmijo -- Yes --> AcceptStep["Accept Trial Step (u ← u_trial)"]
-    CheckArmijo -- No --> CheckFullContact{"Full Step (α = 1.0) &<br/>Contact Active &<br/>||R|| < 1.5 ||R_0||?"}
-    CheckFullContact -- Yes --> AcceptContact["Accept Full Newton Step<br/>(Establish New Contact Set)"]
-    CheckFullContact -- No --> BacktrackTrial{"Backtrack Limit<br/>Reached?"}
-    BacktrackTrial -- No --> ReduceAlpha["α ← 0.5 α"] --> Trial
-    BacktrackTrial -- Yes --> CheckFallback{"Best Candidate Valid &<br/>||R_best|| < 5.0 ||R_0||?"}
-    CheckFallback -- Yes --> FallbackAccept["Accept Safe Contact Fallback<br/>(Prevents False Line Search Stall)"]
-    CheckFallback -- No --> LSFail["Line Search Divergence"]
-```
+- **Why not Newmark / generalized-$\alpha$ with contact:** a block dropped on a plane gained energy at impact with Newmark $\beta=\tfrac14$ (drift 14–970 % depending on $\Delta t$; no drift without contact), the known trapezoidal-rule instability with stiff contact.
+- **Cost:** backward Euler never gains energy in the drop test (`test_drop_on_plane_energy_never_increases`) but is numerically dissipative: impacts lose energy and the loss shrinks with $\Delta t$. Energy-consistent contact integrators (Laursen–Love velocity update, discrete-gradient barrier) are not implemented.
+- **Friction** uses lagged smoothed Coulomb with $\epsilon_u = \epsilon_v\Delta t$; `NonlinearDynamicAnalysis` sets it through `set_time_step` every step and frictional dynamics need a user-supplied slip-rate threshold $\epsilon_v$.
+- **No contact velocity damping, no rebound relaxation:** the barrier force is zero beyond $\hat d$, so separating surfaces exert no force; physical dissipation comes from Rayleigh damping.
 
-#### 1. Constitutive Element Inversion Guard vs. Contact Non-Smoothness
-The line search solver [`ContactAwareLineSearch`](../src/psierra/analysis/line_search.py) strictly differentiates between two failure classes:
-- **Constitutive Element Inversion ($\det \boldsymbol{F} \le 0$)**: Physical continuum breakdown where tetrahedral elements invert or stress invariants violate physical domains. These trials are rejected unconditionally and flagged (`element_inversion_encountered = True`), strictly forbidding fallback acceptance and forcing step halving.
-- **Contact Active-Set Transitions**: When all tetrahedral elements remain topologically sound ($\det \boldsymbol{F} > 0$), non-monotonic residual bumps are handled with:
-  1. *Bounded Full Newton Step*: At $\alpha = 1.0$ with active contact, trials with $\|\boldsymbol{R}\| < 1.5 \|\boldsymbol{R}_0\|$ are accepted, allowing Newton-Raphson to stabilize the active contact set.
-  2. *Safe Contact Fallback*: If Armijo descent is not reached across all backtracking trials, the solver advances along the best trial candidate provided $\|\boldsymbol{R}_{\text{best}}\| < 5.0 \|\boldsymbol{R}_0\|$, avoiding false solver stalls on facet edge crossings.
-
-#### 2. Dual Rebound Relaxation (Elimination of Artificial Sticky Adhesion)
-In dynamic contact-impact rebound, separating nodes must immediately decouple from the contact interface. Under Augmented Lagrangian updates, the normal contact pressure is:
-$$p_n = \max(0, \lambda_n - k_p g_n)$$
-
-When a node transitions from penetration ($g_n < 0$) to positive clearance ($g_{n+1} > 0$), a positive retained multiplier $\lambda_n > 0$ generates a non-zero adhesive tensile traction until $\lambda_n$ is cleared in the next augmentation cycle.
-
-To eliminate this artificial adhesion, **Dual Rebound Relaxation** is evaluated at the start of each dynamic time step and during augmentation updates:
-$$\lambda_i \leftarrow 0 \quad \forall i \text{ where } g_i > g_{\text{tol}}$$
-
-```python
-# Dual Rebound Relaxation in ContactMultiplierState and ContactAugmentation
-def relax_rebound(self, gap_tol: float = 0.0) -> int:
-    """Zero Lagrange multipliers on separating nodes to prevent artificial adhesive drag."""
-    if self.gaps is None or self.lambdas is None or len(self.gaps) == 0:
-        return 0
-    separating_mask = (self.gaps > gap_tol) & (self.lambdas > 0.0)
-    num_relaxed = int(np.count_nonzero(separating_mask))
-    if num_relaxed > 0:
-        self.lambdas[separating_mask] = 0.0
-    return num_relaxed
-```
-
-This ensures zero contact force on separating surfaces ($p_i = 0.0 \text{ N}$), completely eliminating spurious tensile drag during dynamic release.
+Details, measured energy changes and the formulation of the contact potentials: [Chapter 12](12_contact_mechanics_contracts_and_baselines.md), Sections 7.1–7.2.
 
 ---
 
@@ -408,6 +329,8 @@ For surgical robotics training, interactive virtual reality, and haptic feedback
 | Rayleigh Damping | $\boldsymbol{C} = \alpha \boldsymbol{M} + \beta \boldsymbol{K}$ | [`rayleigh.py`](../src/psierra/damping/rayleigh.py) | `RayleighDamping.assemble_damping_matrix()` |
 | Nonlinear Static Solver | Incremental Newton-Raphson | [`nonlinear_static.py`](../src/psierra/analysis/nonlinear_static.py) | `NonlinearStaticAnalysis.solve()` |
 | Nonlinear Dynamic Solver | Dynamic Newton Generalized-$\alpha$ | [`nonlinear_dynamic.py`](../src/psierra/analysis/nonlinear_dynamic.py) | `NonlinearDynamicAnalysis.solve()` |
+| Contact-Capable Newton Solver | Incremental potential $\Pi$, Armijo on $\Pi$, CCD-capped step | [`newton.py`](../src/psierra/analysis/newton.py) | `IncrementalPotentialSolver.solve()`, `IncrementalPotentialSolver.solve_lagged()` |
+| Dynamics with Contact | Backward-Euler incremental potential | [`nonlinear_dynamic.py`](../src/psierra/analysis/nonlinear_dynamic.py) | `NonlinearDynamicAnalysis.solve(contact=...)` |
 | Interactive Dynamic Solver | Online Pre-factorized Gen-$\alpha$ | [`interactive_dynamic.py`](../src/psierra/analysis/interactive_dynamic.py) | `InteractiveDynamicSimulation.step()` |
 | ParaView PVD Exporter | XML Collection Builder | [`pvd.py`](../src/psierra/exchange/pvd.py) | `PvdWriter` |
 
@@ -427,7 +350,7 @@ flowchart TD
     Nonlin -- "No: Small Strain (ε << 1)" --> Case1["<b>Case 1: Linear Static</b><br/>LinearStaticAnalysis<br/>Direct Sparse SuperLU"]
     Nonlin -- "Yes: Large Strain / Rotation" --> ContactCheck{"Contact Constraints<br/>Present?"}
     ContactCheck -- No --> Case3["<b>Case 3: Nonlinear Static</b><br/>NonlinearStaticAnalysis<br/>Incremental Newton-Raphson + Line Search"]
-    ContactCheck -- Yes --> Case6A["<b>Case 6A: Static Contact</b><br/>Augmented Lagrangian / Penalty<br/>Static Rigid / Deformable Floor"]
+    ContactCheck -- Yes --> Case6A["<b>Case 6A: Static Contact</b><br/>NonlinearStaticAnalysis + SurfaceContact / ObstacleContact<br/>Barrier or penalty potential, CCD-capped Newton"]
 
     TimeDep -- Yes: Dynamic --> Realtime{"Execution Mode"}
     Realtime -- "Real-Time Interactive (>60 FPS)" --> Case5["<b>Case 5: Interactive Dynamic</b><br/>InteractiveDynamicSimulation<br/>Online Pre-Factorized Gen-α"]
@@ -435,7 +358,7 @@ flowchart TD
     DynNonlin -- "No: Small Strain Linear" --> Case2["<b>Case 2: Linear Dynamic</b><br/>LinearDynamicAnalysis<br/>Implicit Generalized-α (Single Factorization)"]
     DynNonlin -- "Yes: Finite Strain / Contact" --> DynContact{"Contact Impact?"}
     DynContact -- No --> Case4["<b>Case 4: Nonlinear Dynamic</b><br/>NonlinearDynamicAnalysis<br/>Newton-Raphson Generalized-α"]
-    DynContact -- Yes --> Case6B["<b>Case 6B: Dynamic Contact</b><br/>Generalized-α with Impact Filtering<br/>Rigid Floor & Self-Contact"]
+    DynContact -- Yes --> Case6B["<b>Case 6B: Dynamic Contact</b><br/>NonlinearDynamicAnalysis (contact=...)<br/>Backward-Euler incremental potential"]
 ```
 
 ---
@@ -451,7 +374,7 @@ The following master matrix cross-references every analysis case against its und
 | **Case 3: Nonlinear Static** | Finite strains, large 3D rotations, hyperelasticity (Hookean, Neo-Hookean, Mooney-Rivlin, Yeoh), chord preservation, Poynting effect | $\nabla_{\boldsymbol{X}} \cdot (\boldsymbol{F}\boldsymbol{S}) + \boldsymbol{b}_0 = \boldsymbol{0}$ (TL)<br/>$\nabla_{\boldsymbol{x}} \cdot \boldsymbol{\sigma} + \boldsymbol{b} = \boldsymbol{0}$ (UL)<br/>$\boldsymbol{F} = \boldsymbol{R}\boldsymbol{U}$ (CR) | $\boldsymbol{R}(\boldsymbol{u}) = \lambda \boldsymbol{f}_{ext} - \boldsymbol{f}_{int}(\boldsymbol{u}) = \boldsymbol{0}$<br/>$\boldsymbol{K}_{tan}(\boldsymbol{u}_k)\Delta \boldsymbol{u}_k = \boldsymbol{R}(\boldsymbol{u}_k)$<br/>$\boldsymbol{K}_{tan} = \boldsymbol{K}_{mat} + \boldsymbol{K}_{geo}$ | Incremental load stepping ($\lambda = \frac{s}{N_{steps}}$) + Newton-Raphson equilibrium iterations + 16-trial backtracking line search with element inversion guard ($\det(\boldsymbol{F}) > 0$) | [`NonlinearStaticAnalysis.solve()`](../src/psierra/analysis/nonlinear_static.py)<br/>[`SolidDomain.assemble_tangent_stiffness()`](../src/psierra/domain/solid.py)<br/>[`SolidDomain.assemble_internal_forces()`](../src/psierra/domain/solid.py) | [`0401_svk_beam.py`](../examples/04_nonlinear_static/0401_svk_beam.py)<br/>[`0402_tl_beam.py`](../examples/04_nonlinear_static/0402_tl_beam.py)<br/>[`0403_cr_beam.py`](../examples/04_nonlinear_static/0403_cr_beam.py)<br/>[`0404_ul_beam.py`](../examples/04_nonlinear_static/0404_ul_beam.py)<br/>[`0702_kinematic_formulations.py`](../examples/07_benchmarks/0702_kinematic_formulations.py)<br/>[`0703_hyperelastic_models.py`](../examples/07_benchmarks/0703_hyperelastic_models.py)<br/>[`0706_tet10_nonlinear_beam.py`](../examples/07_benchmarks/0706_tet10_nonlinear_beam.py)<br/>Output: `result.vtu` or `result_[variant].vtu` |
 | **Case 4: Nonlinear Dynamic** | Large-strain dynamic vibrations, large-amplitude swinging, shock wave mitigation, finite deformation inertia | $\rho_0 \ddot{\boldsymbol{u}} + \mu_0 \dot{\boldsymbol{u}} - \nabla_{\boldsymbol{X}} \cdot (\boldsymbol{F}\boldsymbol{S}) = \boldsymbol{b}_0(t)$ | $\boldsymbol{R}_{mid} = \boldsymbol{f}_{ext}(t_{n+1-\alpha_f}) - \boldsymbol{M}\ddot{\boldsymbol{u}}_{n+1-\alpha_m}$<br/>$\quad - \boldsymbol{C}\dot{\boldsymbol{u}}_{n+1-\alpha_f} - \boldsymbol{f}_{int}(\boldsymbol{u}_{n+1-\alpha_f}) = \boldsymbol{0}$<br/>$\boldsymbol{K}_{eff}\delta \boldsymbol{u} = \boldsymbol{R}_{mid}$ | Implicit Generalized-$\alpha$ predictor-corrector with inner Newton-Raphson tangent updates and high-frequency spectral filtering ($\rho_\infty$) | [`NonlinearDynamicAnalysis.solve()`](../src/psierra/analysis/nonlinear_dynamic.py)<br/>[`PvdWriter`](../src/psierra/exchange/pvd.py) | [`0501_svk_beam.py`](../examples/05_nonlinear_dynamic/0501_svk_beam.py)<br/>[`0502_tl_beam.py`](../examples/05_nonlinear_dynamic/0502_tl_beam.py)<br/>[`0503_ul_beam.py`](../examples/05_nonlinear_dynamic/0503_ul_beam.py)<br/>[`0504_cr_beam.py`](../examples/05_nonlinear_dynamic/0504_cr_beam.py)<br/>Output: `result.pvd` + `step_xxxxx.vtu` |
 | **Case 5: Interactive Dynamic** | Real-time virtual reality, surgical simulators, haptics ($>1000\text{ Hz}$ physics, $60+\text{ FPS}$ GUI) with asynchronous external user probes | $\boldsymbol{M}\ddot{\boldsymbol{u}} + \boldsymbol{C}\dot{\boldsymbol{u}} + \boldsymbol{K}\boldsymbol{u} = \boldsymbol{f}_{ext} + \boldsymbol{f}_{user}(t)$ | $\boldsymbol{K}_{eff}\boldsymbol{u}_{n+1} = \boldsymbol{f}_{eff}(t, \boldsymbol{f}_{perturb}, \boldsymbol{f}_{harm})$ | Online Generalized-$\alpha$ with decoupled wall-clock / rendering timers (`advance_wall_clock()`), single SuperLU factorization, and in-place VTK grid buffer updates | [`InteractiveDynamicSimulation.step()`](../src/psierra/analysis/interactive_dynamic.py)<br/>[`InteractiveDynamicSimulation.advance_wall_clock()`](../src/psierra/analysis/interactive_dynamic.py)<br/>[`InteractiveDynamicSimulation.update_pyvista_grid()`](../src/psierra/analysis/interactive_dynamic.py) | [`0601_online_cantilever.py`](../examples/06_interactive/0601_online_cantilever.py)<br/>[`0602_online_axial_torsion.py`](../examples/06_interactive/0602_online_axial_torsion.py)<br/>Output: Live PyVista 3D UI + optional `result.pvd` |
-| **Case 6: Contact Mechanics** | Non-penetration contact constraints (Signorini-Hertz condition: $g_N \ge 0, \lambda_N \ge 0, \lambda_N g_N = 0$), rigid obstacle floors, deformable self-contact | $\boldsymbol{t} \cdot \boldsymbol{n} \le 0$ on contact boundary $\Gamma_c$<br/>$g_N = (\boldsymbol{x}_{slave} - \boldsymbol{x}_{master}) \cdot \boldsymbol{n} \ge 0$ | $\boldsymbol{R}_c(\boldsymbol{u}) = \boldsymbol{f}_{ext} - \boldsymbol{f}_{int}(\boldsymbol{u}) + \boldsymbol{f}_{contact}(\boldsymbol{u}, \boldsymbol{\lambda}) = \boldsymbol{0}$<br/>$\boldsymbol{K}_{tot} = \boldsymbol{K}_{tan} + \boldsymbol{K}_{contact}$ | Penalty Method ($\boldsymbol{f}_c = k_c g_N \boldsymbol{n}$) or Augmented Lagrangian updates ($\lambda_N \leftarrow \max(0, \lambda_N + k_c g_N)$) integrated inside Newton-Raphson or dynamic time steps | [`StaticRigidFloorContact`](../src/psierra/boundary/contact.py)<br/>[`SelfContactManager`](../src/psierra/contact/self_contact.py)<br/>[`DynamicRigidContact`](../src/psierra/analysis/contact_dynamic.py) | [`0801_static_rigid_floor.py`](../examples/08_contact/0801_static_rigid_floor.py)<br/>[`0803_dynamic_rigid_floor.py`](../examples/08_contact/0803_dynamic_rigid_floor.py)<br/>[`0805_self_contact_bunny.py`](../examples/08_contact/0805_self_contact_bunny.py)<br/>Output: `result.vtu` (static) or `result.pvd` (dynamic) |
+| **Case 6: Contact Mechanics** | Non-penetration (Signorini: $g_N \ge 0, p_N \ge 0, p_N g_N = 0$) regularized by a barrier or penalty potential; rigid obstacles, deformable-deformable and self-contact, lagged smoothed Coulomb friction | $\boldsymbol{t}_c = p_N \boldsymbol{n} + \boldsymbol{t}_T$ on $\Gamma_c$; $\Pi = \Pi_{\text{int}} - \boldsymbol{f}_{\text{ext}}^T\boldsymbol{u} + E_c + E_f$ | $\boldsymbol{g} = \boldsymbol{f}_{\text{int}} - \boldsymbol{f}_{\text{ext}} + \nabla E_c + \nabla E_f = \boldsymbol{0}$<br/>$\boldsymbol{K} = \boldsymbol{K}_{\text{int}} + \nabla^2 E_c + \nabla^2 E_f$ (blocks projected to PSD) | Projected Newton on $\Pi$ with continuous-collision-detection step cap and Armijo backtracking; backward-Euler incremental potential in time; friction lagging loop | [`IncrementalPotentialSolver.solve()`](../src/psierra/analysis/newton.py)<br/>[`SurfaceContact`](../src/psierra/contact/model.py)<br/>[`ObstacleContact`](../src/psierra/contact/model.py)<br/>[`NonlinearDynamicAnalysis.solve()`](../src/psierra/analysis/nonlinear_dynamic.py) | [`0801_beam_floor_penalty.py`](../examples/08_contact/0801_beam_floor_penalty.py)<br/>[`0803_cuboid_self_contact.py`](../examples/08_contact/0803_cuboid_self_contact.py)<br/>[`0805_hertz_sphere_contact.py`](../examples/08_contact/0805_hertz_sphere_contact.py)<br/>[`0806_frictional_stick_slip.py`](../examples/08_contact/0806_frictional_stick_slip.py)<br/>Output: `.vtu` / `.xdmf` (see [Chapter 12](12_contact_mechanics_contracts_and_baselines.md)) |
 
 ---
 
@@ -508,11 +431,11 @@ flowchart TD
     C8 -- No --> C9["Save Final State: result.vtu (or result_variant.vtu)"]
 
     C6 -- No --> C10["Solve Newton Increment: K_tan,ff * du_free = R_k,free"]
-    C10 --> C11["Line Search: Initialize α = 1.0 (Backtracking up to 16 trials)"]
+    C10 --> C11["Line Search: α₀ = 1 (or CCD cap with contact), Armijo backtracking on Π"]
     C11 --> C12["Form Candidate: u_cand = u_k + α * du"]
     C12 --> C13{"Constitutive Evaluation:<br/>Is det(F) > 0 for all elements?"}
     C13 -- "No: Inverted Element" --> C14["Halve step: α = 0.5 * α"] --> C12
-    C13 -- "Yes: Admissible" --> C15{"Acceptance Check:<br/>Candidate residual bounded or decreasing?"}
+    C13 -- "Yes: Admissible" --> C15{"Acceptance Check:<br/>Armijo decrease of Π (residual decrease without strain energy)?"}
     C15 -- Yes --> C16["Update State: u_k+1 = u_cand, k = k + 1"] --> C3
     C15 -- No --> C14
 ```

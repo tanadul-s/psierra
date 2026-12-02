@@ -9,7 +9,7 @@ Implements Method 2 hyper-reduced contact mechanics:
        b_joint = [ b_vol ; alpha_c * b_contact ]
 3. Automatic element clustering around candidate contact interfaces.
 4. ContactAwareHyperReducedModel combining EnrichedPODBasis, ContactAwareRID, and contact operators
-   with guaranteed tangent stiffness symmetry (K_r = K_r^T).
+   with a symmetrized reduced tangent stiffness (K_r = K_r^T).
 """
 
 from __future__ import annotations
@@ -180,9 +180,9 @@ class ContactAwareECSWTrainingMatrix:
        If element e does not touch Gamma_c:
            c_{c, e}^{(j)} = 0 in R^r.
 
-    Exact Conservation Property:
+    Column-sum property (by construction of the element split):
         sum_{e=1}^{N_e} c_{c, e}^{(j)} = Phi^T * f_c^{(j)} = b_{c}^{(j)}
-    holds identically across all contact snapshots.
+    for every contact snapshot.
     """
 
     @staticmethod
@@ -652,9 +652,11 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
     - ContactAwareReducedIntegrationDomain: Clustered cubature mesh directly supporting contact interface.
     - ReducedObstacleContact or two-way contact operators.
 
-    Guarantees:
-    - Strict Tangent Stiffness Symmetry: K_r = K_r^T (variational energy conservation).
-    - Microsecond Execution: O(|RID|) elemental evaluations + O(r^2) dense solves.
+    Properties:
+    - The reduced tangent stiffness is symmetrized (K_r = K_r^T). Energy conservation of
+      the hyper-reduced dynamics is not tested.
+    - Cost per evaluation: O(|RID|) element evaluations + O(r^2) dense algebra (the element
+      loop runs in Python; not real time for |RID| ~ 500, see OPINION §5).
     """
 
     def __init__(

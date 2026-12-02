@@ -12,7 +12,7 @@ Analytical solution for a rigid block (constant normal force N = m g):
 Contact v2 model (contract §1.6): lagged, smoothed Coulomb friction on the
 barrier obstacle contact. The friction potential is
 E_f = μ Σ_k λ_k f₀(‖T_kᵀ(x − x^n)‖), with λ_k and T_k frozen at the start of
-each lagging iteration and f₀ the C¹ smoothed Coulomb integral with slip
+each lagging iteration and f₀ the C² smoothed Coulomb integral with slip
 threshold ε_u = ε_v Δt. Dynamics use the backward Euler incremental
 potential (contract §3.3): stable, never adds energy, and numerically
 dissipative for the elastic vibration of the block. It integrates the rigid

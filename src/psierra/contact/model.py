@@ -21,8 +21,10 @@ Obstacle contact (rigid obstacles with signed distance φ, |∇φ| = 1):
     barrier:  E = κ Σ_i A_i b(φ_i²) / d̂²,      requires φ_i > 0
     penalty:  E = ½ k_n Σ_i A_i ⟨−φ_i⟩²,  k_n = κ̂ E_ref / h̄
 
-Per-term Hessians are projected to positive semi-definite (eigenvalues clamped
-at 0) before assembly. ``compute_*`` methods are pure: for the same x and the
+Hessians are projected to positive semi-definite (eigenvalues clamped at 0)
+before assembly: ``SurfaceContact`` projects the summed Hessian of each point
+term (``_point_projected_hessian``, so negative improved-max terms are kept),
+edge–edge terms per term; ``ObstacleContact`` per vertex. ``compute_*`` methods are pure: for the same x and the
 same cached candidate set they return identical results and change no state.
 
 Units: x [L], energy [F·L], gradient [F], Hessian [F/L].
@@ -71,7 +73,7 @@ class ContactDiagnostics:
         energy: contact energy [F·L].
         total_normal_force: Σ over active terms of −∂E_k/∂d_k [F] (surface
             contact: signed, the subtracted correction terms count negatively).
-        total_friction_force: Σ of friction force magnitudes [F] (0 until friction lands).
+        total_friction_force: Σ of friction force magnitudes [F] (0 without friction).
     """
 
     n_candidates: int

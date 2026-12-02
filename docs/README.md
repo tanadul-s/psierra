@@ -39,8 +39,8 @@ flowchart TD
         D11["11. Biomechanical Continua, Locking Alleviation & Dynamic Relaxation<br/><i>Tet4Fbar (nu -> 0.5), Flory split, nodal dilatation averaging, consistent tangent K_T</i>"]
     end
 
-    subgraph Stage7["Stage VII: Robust Contact Mechanics Overhaul"]
-        D12["12. Contact Mechanics: Frozen Contracts & Baselines<br/><i>Frozen public contracts, DOF offsets, state transactions, legacy discrepancies</i>"]
+    subgraph Stage7["Stage VII: Contact Mechanics v2"]
+        D12["12. Contact Mechanics v2<br/><i>IPC barrier, improved max approximator, CCD, obstacles, lagged friction, incremental-potential Newton, reduced penalty contact</i>"]
     end
 
     Stage1 --> Stage2
@@ -144,8 +144,8 @@ flowchart TD
   - `05_nonlinear_dynamic` (`0501`–`0504`): finite-strain transient dynamics with Generalized-$\alpha$ noise filtering.
   - `06_interactive` (`0601`, `0602`): real-time online cantilever impulse and pure torsional twisting pipelines.
   - `07_benchmarks` (`0701`–`0706`): shear locking alleviation, 4-way kinematic formulation equivalence, 4-way hyperelastic constitutive comparison, spectral radius $\rho_\infty$ filtering, severe $180^\circ$ axial torsion (Poynting effect & cross-sectional warping), and quadratic Tet10 bending compliance.
-  - `08_contact` (`0801`–`0806`): static/dynamic rigid floor impact, deformable-on-deformable contact, and Stanford Bunny / cuboid self-contact.
-  - `09_mor` (`0901`, `0902`): POD-Galerkin dynamic cantilever beam and real-time interactive neurosurgical brain-shift telemetry.
+  - `08_contact` (`0801`, `0803`–`0807`): barrier contact of a beam on a rigid or deformable floor, cuboid and Stanford Bunny self-contact, Hertz sphere on a block, frictional stick-slip, and two-body ironing with friction.
+  - `09_mor` (`0901`–`0906`): POD-Galerkin beam and brain, ECSW hyper-reduction, and hyper-reduced probe contact on a beam (`0905`) and a brain (`0906`).
 - Post-processing and ParaView 3D visualization workflows with `.vtu` (static single and variant) and `.pvd` (dynamic time-series) standards.
 
 ### 8. [Model Order Reduction & POD-Galerkin Dynamics](08_model_order_reduction_pod_galerkin.md)
@@ -175,8 +175,8 @@ flowchart TD
   - Exact tangent stiffness symmetry $\boldsymbol{K}_{r, t} = \boldsymbol{K}_{r, t}^T$ to machine precision.
   - Strict positive-definiteness preserving numerical stability and energy conservation.
 - **Sparse Non-Negative Least Squares (NNLS)**: Greedy column selection with active-set Lawson-Hanson solver.
-- **Hyper-Reduced Rigid Contact**: Sub-basis surface projection, vectorized gap evaluation against analytical obstacles, rank-1 symmetric tangent stiffness updates, and Uzawa Augmented Lagrangian multipliers.
-- Implementation map: [`ECSWTrainer`](../src/psierra/hyperreduction/ecsw.py), [`HyperReducedECSWModel`](../src/psierra/hyperreduction/model.py), [`HyperReducedDEIMModel`](../src/psierra/hyperreduction/deim.py), [`HyperReducedStaticSolver`](../src/psierra/hyperreduction/solver.py), [`HyperReducedDynamicSolver`](../src/psierra/hyperreduction/solver.py), [`HyperReducedRigidContact`](../src/psierra/hyperreduction/contact.py).
+- **Hyper-Reduced Obstacle Contact**: reduced penalty contact on the reconstructed surface, $\boldsymbol{f}_r = -\boldsymbol{\Phi}_s^T\nabla E$, $\boldsymbol{K}_r = \boldsymbol{\Phi}_s^T\nabla^2E\,\boldsymbol{\Phi}_s$; no multipliers (see [Chapter 12](12_contact_mechanics_contracts_and_baselines.md), Section 8).
+- Implementation map: [`ECSWTrainer`](../src/psierra/hyperreduction/ecsw.py), [`HyperReducedECSWModel`](../src/psierra/hyperreduction/model.py), [`HyperReducedDEIMModel`](../src/psierra/hyperreduction/deim.py), [`HyperReducedStaticSolver`](../src/psierra/hyperreduction/solver.py), [`HyperReducedDynamicSolver`](../src/psierra/hyperreduction/solver.py), [`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py).
 
 ### 10. [Inverse FEM (iFEM), Constitutive Calibration & Stress-Free Inversion](10_inverse_fem_and_parameter_identification.md)
 - **Variational Shape Sensing iFEM**:
@@ -200,13 +200,14 @@ flowchart TD
 - Total Lagrangian formulation with consistent material and geometric tangent stiffness matrices $\boldsymbol{K}_T$.
 - Implementation map: [`Tet4Fbar`](../src/psierra/element/tet4_fbar.py).
 
-### 12. [Contact Mechanics: Frozen Public Contracts & Characterization Baselines](12_contact_mechanics_contracts_and_baselines.md)
-- Public contract specifications for `RigidContact`, `DeformableContact`, `SelfContact`, and `MortarContact`.
-- Base class `ContactMultiplierState`: candidate alignment, Uzawa dual projections, transaction rollback, and cache invalidation.
-- Global degree of freedom (DOF) offset and multi-body block placement mappings ($K_{ss}, K_{sm}, K_{ms}, K_{mm}$).
-- Inner Newton-Raphson vs. outer Uzawa augmentation solver coupling and accepted-step commitment history.
-- Formal classification of legacy mathematical discrepancies (`LEGACY-DISC-01` to `05`) ahead of canonical replacement.
-- Implementation map: [`RigidContact`](../src/psierra/boundary/contact.py), [`DeformableContact`](../src/psierra/boundary/contact.py), [`SelfContact`](../src/psierra/boundary/contact.py), [`MortarContact`](../src/psierra/boundary/mortar.py).
+### 12. [Contact Mechanics v2: Barrier and Penalty Potentials, Incremental-Potential Solver, Reduced Contact](12_contact_mechanics_contracts_and_baselines.md)
+- Contact as a smooth potential $E_c(\boldsymbol{x})$: IPC log barrier on squared distance, $\hat d = \rho_d \bar h$, $\kappa = \hat\kappa E_{\text{ref}}/\hat d$, and the improved max approximator (Li et al. 2023) for deformable and self-contact.
+- Exact point-triangle / edge-edge / point-edge / point-point distance kernels, vectorized spatial-hash broad phase, additive-CCD step limiting.
+- Rigid obstacles as signed distance fields (plane, sphere, capsule, cylinder, mesh) with barrier or penalty potentials; lagged smoothed-Coulomb friction.
+- Incremental-potential Newton solver (energy line search capped by CCD), backward-Euler contact dynamics, and the documented limitations (energy-only acceptance, dynamic relaxation with barrier contact).
+- Reduced penalty contact $\boldsymbol{f}_r = -\boldsymbol{\Phi}_s^T\nabla E$, Hertz-patch training, and the measured 10 % full-order gate of examples 0905, 0906, 1102, 1104.
+- Verification against Hertz and analytical sliding/stick benchmarks (examples 0801, 0803-0807).
+- Implementation map: [`SurfaceContact`](../src/psierra/contact/model.py), [`ObstacleContact`](../src/psierra/contact/model.py), [`ContactSurface`](../src/psierra/contact/surface.py), [`BarrierPotential`](../src/psierra/contact/barrier.py), [`LaggedFriction`](../src/psierra/contact/friction.py), [`IncrementalPotentialSolver`](../src/psierra/analysis/newton.py), [`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py).
 
 ---
 

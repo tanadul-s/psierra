@@ -15,7 +15,10 @@ prescribed displacements there, A_i the vertex areas, φ the obstacle signed
 distance and k_n = κ̂ E_ref / h̄ (``ObstacleContact`` with
 ``potential="penalty"``). There are no multipliers and no contact damping.
 ∇²E is the PSD-projected penalty Hessian of ``ObstacleContact``, so K_r,c is
-symmetric positive semi-definite (Φ_sᵀ P Φ_s with P PSD).
+symmetric positive semi-definite (Φ_sᵀ P Φ_s with P PSD). For a curved obstacle
+the projection drops the negative tangential curvature term k A (φ/ρ)(I − n nᵀ),
+so K_r,c is stiffer than the exact derivative of f_r,c (strict xfail in
+``tests/test_hyperreduction_reduced_contact.py``); Newton still converges, more slowly.
 
 Only the penalty potential is supported: a barrier needs a CCD-limited line
 search over the reconstructed surface, which the reduced solvers do not have.

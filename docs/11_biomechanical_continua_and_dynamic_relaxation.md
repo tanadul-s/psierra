@@ -172,7 +172,7 @@ Standard static equilibrium solvers rely on the incremental Newton-Raphson proce
 $$\boldsymbol{K}_T(\boldsymbol{u}_k) \Delta \boldsymbol{u} = \boldsymbol{R}(\boldsymbol{u}_k) = \boldsymbol{F}_{\text{ext}} - \boldsymbol{F}_{\text{int}}(\boldsymbol{u}_k)$$
 While Newton-Raphson achieves quadratic asymptotic convergence near equilibrium, it is vulnerable to:
 1. **Tangent Singularities ($\det \boldsymbol{K}_T \le 0$)**: Local buckling, shear band localization, and tissue collapse make $\boldsymbol{K}_T$ singular or indefinite, causing sparse factorizations ($LU$ / Cholesky) to diverge.
-2. **Contact Chatter & Non-Smoothness**: Abrupt switching between contact active/inactive states creates non-differentiable residual jumps across element facets.
+2. **Contact Chatter & Non-Smoothness**: Abrupt switching between contact active/inactive states creates non-differentiable residual jumps. Contact v2 smooths the contact law itself (barrier potential, [Chapter 12](12_contact_mechanics_contracts_and_baselines.md)), but see Section 7.6 for what dynamic relaxation can and cannot do with it.
 3. **Memory Footprint**: Forming and factorizing $\boldsymbol{K}_T$ for fine meshes requires $O(N^{1.5} - N^2)$ storage and large fill-in memory.
 
 ### 7.2 The Fictitious Dynamic System
@@ -223,6 +223,14 @@ result = solver.solve(
 print(f"Converged: {result.converged} in {result.steps_completed} steps")
 print(f"Max Displacement: {result.displacement.max():.4f} mm")
 ```
+
+### 7.6 Dynamic Relaxation with Contact (Contact v2)
+
+`DynamicRelaxationAnalysis.solve(contact=...)` accepts the `SurfaceContact` / `ObstacleContact` potentials of [Chapter 12](12_contact_mechanics_contracts_and_baselines.md). The contact force is $-\nabla E_c$ ([`DynamicRelaxationAnalysis._evaluate_contact_forces`](../src/psierra/analysis/dynamic_relaxation.py)), and the fictitious mass of Section 7.3 is built from the Gerschgorin row sums of $\boldsymbol{K}_{\text{int}} + \nabla^2 E_c$ ([`_compute_fictitious_diagonal_mass`](../src/psierra/analysis/dynamic_relaxation.py)), so that the stiff contact term does not violate $\omega_{\max}\Delta t \le 2$. Each pseudo-step is capped by the continuous-collision step bound `compute_max_step` (the velocity is reset on a capped step), and the mass is recomputed every pseudo-step.
+
+**Known limitation.** With *barrier* contact the method does not converge in the case tested (a block pressed onto a plane: relative residual 3.7 and 35 for start gaps 0.03 and 0.08 after 6000 pseudo-steps, 71 and 2.0 after 20000, no convergence trend, about half of the steps CCD-capped). Use `NonlinearStaticAnalysis` for static barrier contact.
+
+**Reduced model.** The hyper-reduced dynamic-relaxation solver of the brain examples (`1102`, `1104`) uses *penalty* contact ([`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py)); its fictitious mass uses the bound $\bar{\boldsymbol{K}} = k_n\sum_i A_i\boldsymbol{\Phi}_i^T\boldsymbol{\Phi}_i$ from [`ReducedObstacleContact.compute_stiffness_bound`](../src/psierra/hyperreduction/contact.py) (Chapter 12, Section 8.1). In the recorded headless run of `1102`, 49 of 50 load steps relaxed to $10^{-3}$ within 50 DR steps.
 
 ---
 

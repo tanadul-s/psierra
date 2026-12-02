@@ -15,6 +15,7 @@
   - **Linear Dynamic**: Implicit Newmark-$\beta$ with Rayleigh proportional damping.
   - **Nonlinear Static**: Incremental Newton-Raphson with backtracking line search.
   - **Nonlinear Dynamic**: Finite-deformation implicit dynamic integration.
+- **Contact (v2)**: smooth contact potentials solved by an incremental-potential Newton method. Deformable and self-contact use the IPC log barrier with the improved max approximator (Li et al. 2020, 2023); rigid obstacles (plane, sphere, capsule, cylinder, mesh) use a barrier or penalty potential; every Newton step is limited by continuous collision detection; friction is lagged smoothed Coulomb. Details and limitations: [`docs/12`](docs/12_contact_mechanics_contracts_and_baselines.md).
 - **High-Performance Sparse Assembly**: Triplet Coordinate (COO) collection converted to Compressed Sparse Column (CSC) matrix format.
 - **Boundary Conditions & Body Loads**: Multi-DOF Dirichlet managers, static condensation of non-homogeneous support movements, reaction force recovery, and consistent mass-matrix based gravity loads.
 - **Data Exchange**: ParaView Data (`.pvd`) XML collections and unstructured VTK (`.vtu`) export.
@@ -62,13 +63,18 @@ python examples/05_nonlinear_dynamic/0502_brain.py
 python examples/06_dynamic_relaxation/0601_beam.py
 python examples/07_quasi_static/0701_beam.py
 
-# Penalty & mortar contact mechanics, self-contact
+# Contact v2 (IPC barrier / penalty potentials): beam on a floor, self-contact, Hertz, friction
 python examples/08_contact/0801_beam_floor_penalty.py
+python examples/08_contact/0803_cuboid_self_contact.py
 python examples/08_contact/0804_bunny_self_contact.py
+python examples/08_contact/0805_hertz_sphere_contact.py
+python examples/08_contact/0806_frictional_stick_slip.py
+python examples/08_contact/0807_ironing_large_strain.py
 
 # POD-Galerkin ROM & ECSW hyper-reduction
 python examples/09_mor/0901_beam_reduced.py
 python examples/09_mor/0904_brain_hyperreduced.py
+python examples/09_mor/0905_beam_hyperreduced_contact.py
 
 # Variational shape sensing & inverse parameter identification
 python examples/10_inverse/1001_beam_shape_sensing.py
@@ -85,11 +91,18 @@ python examples/11_interactive/1103_brain_twin.py --headless
 
 Comprehensive mathematical derivations, algorithmic notes, and 1:1 code implementation maps are available in [`docs/`](docs/):
 
-1. [**01. Continuum Mechanics & Materials**](docs/01_continuum_mechanics_and_materials.md): Kinematics, strain measures, stress tensors, Hookean & Compressible Neo-Hookean models, and 4th-order tangents.
-2. [**02. Tetrahedral Element Formulations (`Tet4`)**](docs/02_element_formulations_tet4.md): Virtual work, shape function gradients, $\boldsymbol{B}_L$ and $\boldsymbol{B}_{NL}$, material and geometric stiffness, and consistent mass.
-3. [**03. System Assembly & Boundary Conditions**](docs/03_system_assembly_and_boundary_conditions.md): COO/CSC sparsity, Dirichlet condensation, support reactions, and consistent gravity loads.
-4. [**04. Solvers & Analysis Pipelines**](docs/04_solvers_and_analysis_pipelines.md): Direct SuperLU, Newmark-$\beta$, Newton-Raphson with backtracking line search, and ParaView PVD exchange.
-5. [**05. Simulation Tutorials & Verification**](docs/05_simulation_tutorials_and_verification.md): Analytical beam benchmarks, simulation walkthroughs, equilibrium checks, and 3D visualization.
+1. [**01. Continuum Mechanics & Constitutive Models**](docs/01_continuum_mechanics_and_materials.md): Kinematics, strain measures, stress tensors, Hookean and hyperelastic models, and 4th-order tangents.
+2. [**02. Linear Tetrahedra (`Tet4`)**](docs/02_solid_continua_linear_tet4.md): Virtual work, shape function gradients, $\boldsymbol{B}_L$ and $\boldsymbol{B}_{NL}$, material and geometric stiffness, and consistent mass.
+3. [**03. Quadratic Tetrahedra (`Tet10`) & Simplex Quadrature**](docs/03_solid_continua_quadratic_tet10_and_quadrature.md)
+4. [**04. Shell Elements (`Shell3`, `Shell6`)**](docs/04_structural_shells_thin_and_thick.md)
+5. [**05. System Assembly, Boundary Conditions & Domain Coupling**](docs/05_system_assembly_boundaries_and_domain_coupling.md): COO/CSC sparsity, Dirichlet condensation, support reactions, gravity loads, and how contact plugs into the global system.
+6. [**06. Solvers & Analysis Pipelines**](docs/06_solvers_and_analysis_pipelines.md): SuperLU, generalized-$\alpha$, Newton-Raphson with Armijo line search on the incremental potential, backward-Euler dynamics with contact, and ParaView PVD exchange.
+7. [**07. Simulation Tutorials & Verification**](docs/07_simulation_tutorials_and_verification.md)
+8. [**08. Model Order Reduction (POD-Galerkin)**](docs/08_model_order_reduction_pod_galerkin.md)
+9. [**09. ECSW Hyper-Reduction**](docs/09_energy_conserving_hyper_reduction_ecsw.md)
+10. [**10. Inverse FEM & Parameter Identification**](docs/10_inverse_fem_and_parameter_identification.md)
+11. [**11. Biomechanical Continua & Dynamic Relaxation**](docs/11_biomechanical_continua_and_dynamic_relaxation.md)
+12. [**12. Contact Mechanics v2**](docs/12_contact_mechanics_contracts_and_baselines.md): IPC barrier with the improved max approximator for deformable and self-contact, rigid obstacles with barrier or penalty potentials, additive CCD, lagged smoothed-Coulomb friction, the incremental-potential Newton solver, reduced penalty contact, and Hertz/friction verification.
 
 ---
 

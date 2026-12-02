@@ -51,8 +51,9 @@ class QuasiStaticAnalysis(Analysis):
       upon convergence, and domain.revert_state() upon cutback or Newton rejection.
     - Adaptive Time Stepping: Optional automatic cutback (dt <- dt * gamma_cut) if Newton-Raphson
       stalls or diverges, restoring the accepted history state and resuming smoothly.
-    - Contact Mechanics: Full integration with Augmented Lagrangian Uzawa iterations,
-      rebound relaxation, and line search guards against element inversion.
+    - Contact Mechanics: optional contact potentials (``SurfaceContact`` /
+      ``ObstacleContact``); each step minimizes Π = Π_int − f_extᵀu + Σ E_c with
+      ``IncrementalPotentialSolver`` (energy line search, CCD-limited step).
     - Visualization: Directly streams time snapshots to SimulationWriter (XDMF/PVD) with
       exact physical timestamps.
     """

@@ -5,8 +5,8 @@ Every implicit analysis minimizes one incremental potential per step
     Π(u) = Π_int(u) + ½ uᵀ A u − ℓᵀ u + Σ_c E_c(x(u))                    [F·L]
 
     Π_int   strain energy of the domain (``Domain.compute_strain_energy``)
-    A       constant symmetric matrix: 0 in statics; M/(βΔt²) + γ/(βΔt) C in
-            Newmark dynamics (inertia and Rayleigh damping)
+    A       constant symmetric matrix: 0 in statics; M/Δt² + C/Δt in
+            backward Euler dynamics (inertia and Rayleigh damping)
     ℓ       constant load vector: f_ext in statics; f_ext + A ũ (+ damping
             terms) in dynamics
     E_c     contact potentials (``psierra.contact.model.ContactPotential``)
