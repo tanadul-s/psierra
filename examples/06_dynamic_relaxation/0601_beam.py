@@ -54,8 +54,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-steps",
         type=int,
-        default=400,
-        help="Maximum pseudo-time integration iterations (default: 400)",
+        default=1000,
+        help="Maximum pseudo-time integration iterations (default: 1000; the default case needs ~700)",
     )
     parser.add_argument(
         "--tol",
@@ -261,7 +261,13 @@ def main() -> None:
         table.add_row("Solver Runtime", f"{res['wall_time_s']:.3f} s")
         table.add_row("ParaView Dataset", str(res["output_path"]))
         console.print(table)
-        console.print(f"\n[bold green]✓ Dynamic relaxation equilibrium achieved. Output saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n")
+        if res["converged"]:
+            console.print(f"\n[bold green]✓ Dynamic relaxation equilibrium achieved. Output saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n")
+        else:
+            console.print(
+                f"\n[bold red]✗ Dynamic relaxation stopped at --max-steps before reaching the tolerance; "
+                f"the saved state is not an equilibrium.[/bold red] Output: [cyan]{res['output_path']}[/cyan]\n"
+            )
 
 
 if __name__ == "__main__":

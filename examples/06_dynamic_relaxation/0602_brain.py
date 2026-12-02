@@ -301,7 +301,11 @@ def main() -> None:
                 )
                 t_sol = time.perf_counter() - t0
                 disp = dom_run.displacement
-                steps_txt = f"{res.steps_completed} DR steps"
+                steps_txt = (
+                    f"converged in {res.steps_completed} DR steps (rel. residual {res.relative_residual:.1e})"
+                    if res.converged
+                    else f"NOT converged after {res.steps_completed} DR steps (rel. residual {res.relative_residual:.1e})"
+                )
             else:
                 console.print(f"  • Running Direct Linear Static Solver ({scn})...")
                 t0 = time.perf_counter()

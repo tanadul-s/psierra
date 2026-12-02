@@ -187,6 +187,8 @@ def run_single_case(
         params,
     )
     elem = build_element(formulation, elem_type, use_fbar, mat)
+    if elem_type == "tet10" and not use_fbar:
+        mesh = mesh.to_quadratic()  # Tet10 needs the 10-node mesh (mid-edge nodes added)
 
     domain = SolidDomain(mesh, mat, elem)
     root_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")

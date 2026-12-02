@@ -91,7 +91,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--buoyancy",
         action="store_true",
-        help="Apply hydrostatic fluid buoyancy opposing gravity (water density 1000 kg/m³)",
+        help="Apply fluid buoyancy opposing gravity (fluid density = 0.5 x beam density, i.e. 50%% relief of the weight)",
     )
     parser.add_argument(
         "--steps",

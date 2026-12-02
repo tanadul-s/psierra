@@ -113,4 +113,9 @@ class Tet4UpdatedLagrangian(Tet4Base):
         """Pi_e = Psi(F) V_e [F*L]; the spatial force b_L^T sigma v equals its gradient."""
         V, H = self.compute_volume_and_gradients(node_coords)
         F = (node_coords + u_nodes).T @ H
+        # Same admissibility as the internal force: an energy line search must not
+        # accept a state whose gradient cannot be evaluated.
+        J = float(np.linalg.det(F))
+        if J <= 0.0:
+            raise ValueError(f"Element inversion detected in Tet4UpdatedLagrangian: det(F) = {J:.4e} <= 0.")
         return self._material.compute_strain_energy(F) * V

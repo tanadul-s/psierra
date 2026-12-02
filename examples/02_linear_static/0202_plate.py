@@ -309,7 +309,7 @@ def main() -> None:
             r["order"],
             f"{r['w_center']:.5f} mm",
             f"{r['analytical_ratio']:.2f}%",
-            f"{r['strain_energy']:.2f} mJ",
+            f"{r['strain_energy']:.4g} nJ",
         )
 
     console.print(table)

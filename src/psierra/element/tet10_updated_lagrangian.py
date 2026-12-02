@@ -125,5 +125,19 @@ class Tet10UpdatedLagrangian(Tet10Base):
     def compute_strain_energy(
         self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
     ) -> float:
-        """Pi_e = sum_q w_q det(J_q) Psi(F_q) [F*L], same quadrature as the internal force."""
+        """Pi_e = sum_q w_q det(J_q) Psi(F_q) [F*L], same quadrature as the internal force.
+
+        Raises ValueError where the internal force does (det F <= 0 at a quadrature
+        point), so an energy line search cannot accept a state whose gradient cannot
+        be evaluated.
+        """
+        qp, _ = get_tetrahedral_quadrature(self._default_quadrature_order)
+        x = node_coords + u_nodes
+        for q in range(len(qp)):
+            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            detF = float(np.linalg.det(x.T @ (dN_dxi @ np.linalg.inv(node_coords.T @ dN_dxi))))
+            if detF <= 0.0:
+                raise ValueError(
+                    f"Element inversion detected in Tet10UpdatedLagrangian: det(F) = {detF:.4e} <= 0."
+                )
         return self._compute_quadrature_strain_energy(node_coords, u_nodes)

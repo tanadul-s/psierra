@@ -176,8 +176,8 @@ def main() -> None:
     table.add_column("Impact / Reduction", style="yellow")
 
     table.add_row("Domain Class", "SolidDomain", "CoupledSolidShellDomain", "Monolithic coupling")
-    table.add_row("Core Modulus (E_solid)", f"{E_solid * 1e3:.0f} kPa", f"{E_solid * 1e3:.0f} kPa", "Identical soft core")
-    table.add_row("Shell Modulus (E_shell)", "None (0.0 MPa)", f"{E_shell:.1f} MPa", "200x stiffer membrane")
+    table.add_row("Core Modulus (E_solid)", f"{E_solid * 1e-3:.0f} kPa", f"{E_solid * 1e-3:.0f} kPa", "Identical soft core")
+    table.add_row("Shell Modulus (E_shell)", "None (0.0 MPa)", f"{E_shell * 1e-6:.1f} MPa", "200x stiffer membrane")
     table.add_row("Shell Wall Thickness", "0.0 mm", f"{t_shell:.2f} mm", "Thin exoskeleton")
     table.add_row("Total System DOFs", f"{domain_regular.n_dofs}", f"{coupled_domain.n_dofs}", f"+{3 * n_surf_nodes} shell DOFs")
     table.add_row(
@@ -188,8 +188,8 @@ def main() -> None:
     )
     table.add_row(
         "Strain Energy",
-        f"{energy_regular:.2f} mJ",
-        f"{energy_coupled:.2f} mJ",
+        f"{energy_regular:.4g} nJ",
+        f"{energy_coupled:.4g} nJ",
         f"[bold green]{energy_regular / energy_coupled:.2f}x stiffer[/bold green]",
     )
     table.add_row(

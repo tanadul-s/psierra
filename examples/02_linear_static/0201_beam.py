@@ -128,7 +128,7 @@ def main() -> None:
     if args.load in ("tip", "both"):
         tip_force_total = -1.0e6  # 1.0 N (-1.0e6 g·mm/s² = 1 µN units) along Y
         tip_force_per_node = tip_force_total / len(tip_nodes)
-        tip_load = NodalForce(tip_nodes, component=1, value=tip_force_per_node)
+        tip_load = NodalForce(tip_nodes, force_vector=[0.0, tip_force_per_node, 0.0])
         f_ext += tip_load.compute_force_vector(domain.n_dofs)
         console.print(f"  • Tip Load Applied          : Total Fy = -1.0 N across [green]{len(tip_nodes)}[/green] tip nodes")
 
