@@ -1,6 +1,6 @@
 """Continuous collision detection: largest safe step along x + t dx.
 
-Contact (see ``.agents/contracts/contact.md`` §1.5).
+Contact (see ``.claude/memory/contracts/contact.md`` §1.5).
 
 For a primitive pair with distance d(t) along the linear path x + t dx, the
 step bound is the largest α ∈ (0, 1] found such that

@@ -9,7 +9,7 @@ This chapter walks through the solid, shell and brain examples in [`examples/`](
 | Inverse FEM and parameter identification | `1001`–`1006` | [10. Inverse FEM](10_inverse_fem_and_parameter_identification.md) |
 | Interactive brain models | `1102`–`1104` | [12](12_contact_mechanics_contracts_and_baselines.md) §8 (reduced contact), [11](11_biomechanical_continua_and_dynamic_relaxation.md) |
 
-**How the numbers were obtained.** Every figure below was measured on 2026-12-02 by running the listed command from the repository root (`uv run python <script> <flags>`) on the current code, in the mm–g–s unit system ([AGENTS.md §2.2a](../AGENTS.md)): lengths in mm, forces in µN (= g·mm/s²), stresses in Pa, energies in nJ. Runtimes are wall-clock on a shared 20-thread CPU and are only indicative. Where a run did not converge, the table says so.
+**How the numbers were obtained.** Every figure below was measured on 2026-12-02 by running the listed command from the repository root (`uv run python <script> <flags>`) on the current code, in the mm–g–s unit system ([CLAUDE.md §2.3](../CLAUDE.md)): lengths in mm, forces in µN (= g·mm/s²), stresses in Pa, energies in nJ. Runtimes are wall-clock on a shared 20-thread CPU and are only indicative. Where a run did not converge, the table says so.
 
 ---
 

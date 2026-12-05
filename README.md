@@ -108,4 +108,4 @@ Comprehensive mathematical derivations, algorithmic notes, and 1:1 code implemen
 
 ## Multi-Agent Architecture
 
-For details on the project mission, coding standards, and multi-agent roles (`manager`, `developer`, `tester`, `teacher`), see [`AGENTS.md`](AGENTS.md).
+For details on the project mission, coding standards, and multi-agent roles (`manager`, `developer`, `tester`, `teacher`), see [`CLAUDE.md`](CLAUDE.md).

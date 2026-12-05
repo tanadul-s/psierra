@@ -2,7 +2,7 @@
 
 This chapter documents the contact stack that replaced the earlier node-to-segment / mortar / augmented-Lagrangian implementation. It follows the usual chain (strong form, potential form, discretization, linearization, solver, reduction, verification) and every equation is tied to the method that implements it. Symbols match the docstrings in `src/psierra/contact/`, `src/psierra/analysis/newton.py` and `src/psierra/hyperreduction/contact.py`.
 
-**Unit system.** mm–g–s throughout (AGENTS.md §2.2a): length mm, force µN (g·mm/s²), stress and Young's modulus Pa (g/(mm·s²)), energy nJ. The contact library is unit-agnostic; its defaults are dimensionless.
+**Unit system.** mm–g–s throughout (CLAUDE.md §2.3): length mm, force µN (g·mm/s²), stress and Young's modulus Pa (g/(mm·s²)), energy nJ. The contact library is unit-agnostic; its defaults are dimensionless.
 
 **Prerequisites.** [05](05_system_assembly_boundaries_and_domain_coupling.md) (assembly, DOF numbering), [06](06_solvers_and_analysis_pipelines.md) (Newton–Raphson, time integration), [08](08_model_order_reduction_pod_galerkin.md) and [09](09_energy_conserving_hyper_reduction_ecsw.md) (POD, ECSW).
 
@@ -10,7 +10,7 @@ This chapter documents the contact stack that replaced the earlier node-to-segme
 
 ## 0. History: why the old stack was replaced
 
-The previous stack (`RigidContact`, `DeformableContact`, `SelfContact`, `MortarContact`, the `psierra.collision` package, augmented Lagrangian / Uzawa multipliers, rebound relaxation, contact-aware line search) was deleted, not aliased. The review recorded in `.agents/contracts/contact.md` found that several of its documented properties were not true (mortar momentum balance on partial overlaps, smoothed-normal gradients, friction anchors under augmentation), and that the line search and multiplier clipping masked instabilities instead of removing them. The rewrite has one rule: each kernel is a **smooth potential** with analytical gradient and Hessian that is checked against finite differences, and the solver minimizes a **merit function** (the incremental potential) so that line-search acceptance has a mathematical meaning.
+The previous stack (`RigidContact`, `DeformableContact`, `SelfContact`, `MortarContact`, the `psierra.collision` package, augmented Lagrangian / Uzawa multipliers, rebound relaxation, contact-aware line search) was deleted, not aliased. The review recorded in `.claude/memory/contracts/contact.md` found that several of its documented properties were not true (mortar momentum balance on partial overlaps, smoothed-normal gradients, friction anchors under augmentation), and that the line search and multiplier clipping masked instabilities instead of removing them. The rewrite has one rule: each kernel is a **smooth potential** with analytical gradient and Hessian that is checked against finite differences, and the solver minimizes a **merit function** (the incremental potential) so that line-search acceptance has a mathematical meaning.
 
 ---
 
@@ -405,7 +405,7 @@ Friction and dynamics benchmarks (`tests/test_contact_solver_benchmarks.py`): in
 - **C. Farhat, T. Chapman, P. Avery**, *Structure-preserving, stability, and accuracy properties of the energy-conserving sampling and weighting (ECSW) method for the hyper reduction of nonlinear finite element dynamic models*, IJNME 102 (2015); **C. Farhat, P. Avery, T. Chapman, J. Cortial**, IJNME 98 (2014) (ECSW).
 - **S. Volkwein**, *Proper Orthogonal Decomposition: Theory and Reduced-Order Modelling* (POD).
 - **J. Nocedal & S. Wright**, *Numerical Optimization*, §3.1 (Armijo backtracking); **K. J. Bathe**, *Finite Element Procedures*, §8.4.
-- Project contract with all measured results: [`.agents/contracts/contact.md`](../.agents/contracts/contact.md).
+- Project contract with all measured results: [`.claude/memory/contracts/contact.md`](../.claude/memory/contracts/contact.md).
 
 ### Next Step in the Pedagogical Path
 Return to the [documentation index](README.md).

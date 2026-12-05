@@ -6,7 +6,7 @@
 
 ## 1. Rules
 
-Project rules (code style, roles, units, verification rules, example layout) are in `AGENTS.md`. This file keeps lessons and decisions only.
+Project rules (code style, roles, units, verification rules, example layout) are in `CLAUDE.md`. This file keeps lessons and decisions only.
 
 ---
 
@@ -34,7 +34,7 @@ Project rules (code style, roles, units, verification rules, example layout) are
 
 ## 4. Contact Mechanics (rewrite, Nov–Dec 2026)
 
-Contract: `.agents/contracts/contact.md`. Theory: `docs/12`. The old stack (RigidContact/DeformableContact/SelfContact/MortarContact, `psierra.collision`, augmented Lagrangian, mortar) was deleted; see §9.
+Contract: `.claude/memory/contracts/contact.md`. Theory: `docs/12`. The old stack (RigidContact/DeformableContact/SelfContact/MortarContact, `psierra.collision`, augmented Lagrangian, mortar) was deleted; see §9.
 
 - **Formulation**: contact is a potential added to the incremental potential, minimised by `IncrementalPotentialSolver` (`analysis/newton.py`) with an energy line search and a CCD-limited step. Deformable/self contact: IPC barrier (`SurfaceContact`), d̂ = ρ_d h̄ (default ρ_d = 0.1), κ scaled with E and h̄. Rigid obstacles: `ObstacleContact` (barrier or `potential="penalty"`, k_n = κ̂ E / h̄). Friction: lagged smoothed Coulomb. Defaults are dimensionless (ρ_d, κ̂).
 - **Improved max approximator (Li et al. 2023)** needs every face altitude > d̂. A single sliver face breaks it (bunny: altitude 0.87 d̂ → example uses ρ_d = 0.08). Check the smallest altitude / h̄ of a surface before choosing ρ_d.
@@ -62,7 +62,7 @@ Contract: `.agents/contracts/contact.md`. Theory: `docs/12`. The old stack (Rigi
 
 ## 6. Inverse FEM (iFEM) & Parameter Identification
 
-- No lessons recorded yet. Scope is in `AGENTS.md` §1; theory in `docs/10`.
+- No lessons recorded yet. Scope is in `CLAUDE.md` §1; theory in `docs/10`.
 
 ---
 
@@ -82,7 +82,7 @@ Contract: `.agents/contracts/contact.md`. Theory: `docs/12`. The old stack (Rigi
 - **Wall-clock asserts** in tests are marked `@pytest.mark.timing` and skipped under `pytest -n` (conftest); run them with `uv run pytest -m timing`.
 - **Canonical Voigt Ordering**: `psierra` explicitly uses `(xx, yy, zz, xy, yz, zx)` via `VOIGT_MAP_3D`. Do not confuse with Abaqus/ANSYS `(xx, yy, zz, yz, xz, xy)` ordering.
 - **Floating-point Rigid Modes**: For high stiffness ($E \sim 10^{11}$ Pa), unconstrained zero eigenvalues from `eigvalsh(K)` evaluate to $\sim 10^{-5}$, which is exact IEEE 754 float64 machine epsilon ($\sim 10^{-16}$) relative to $\|K\|$. Always check relative to $\|K\|$.
-- **Units**: mm–g–s everywhere (AGENTS.md §2.2a). The N–mm–MPa example 1102 once received a 2e4 force meant for µN–mm–Pa and zeroed every patch; F/E-based caches avoid such errors.
+- **Units**: mm–g–s everywhere (CLAUDE.md §2.3). The N–mm–MPa example 1102 once received a 2e4 force meant for µN–mm–Pa and zeroed every patch; F/E-based caches avoid such errors.
 - **Reaction Equilibrium**: Support reactions $R_p = K_{pf} u_f + K_{pp} u_p - F_p$ balance applied loads: $\sum R_p + \sum F_{ext} = 0$.
 
 ---

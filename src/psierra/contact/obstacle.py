@@ -1,6 +1,6 @@
 """Rigid obstacles as signed distance fields with exact derivatives.
 
-Contact (see ``.agents/contracts/contact.md`` §1.4).
+Contact (see ``.claude/memory/contracts/contact.md`` §1.4).
 
 Every obstacle returns, for N query points x [L]:
 

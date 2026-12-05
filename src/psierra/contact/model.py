@@ -1,6 +1,6 @@
 """Contact potentials used by every analysis: surface (barrier) and obstacle contact.
 
-Contact (see ``.agents/contracts/contact.md`` §1.3, §1.4, §2.2–§2.5).
+Contact (see ``.claude/memory/contracts/contact.md`` §1.3, §1.4, §2.2–§2.5).
 
 Surface contact (deformable–deformable and self-contact), barrier potential,
 improved max approximator (contract §1.3a; Li et al. 2023, §4.2–4.3):

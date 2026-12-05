@@ -48,7 +48,7 @@ extend-exclude = ["data", "results", "results_old"]
 select = ["E", "W", "F", "I", "UP", "B"]
 ignore = [
     "E501", # long lines: LaTeX in docstrings and wide tables; the formatter wraps code
-    "E741", # ambiguous names (l, I, O): AGENTS.md §2.2 allows textbook notation in kernels
+    "E741", # ambiguous names (l, I, O): CLAUDE.md §2.2 allows textbook notation in kernels
 ]
 
 [tool.ruff.lint.per-file-ignores]

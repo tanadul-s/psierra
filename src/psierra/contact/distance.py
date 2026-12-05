@@ -1,6 +1,6 @@
 """Squared distances between surface primitives with exact derivatives.
 
-Contact (see ``.agents/contracts/contact.md`` §1.2).
+Contact (see ``.claude/memory/contracts/contact.md`` §1.2).
 
 Four pair types are supported, with local coordinates q = [x0, ..., x_{k-1}]
 (k vertices, 3k DOFs):

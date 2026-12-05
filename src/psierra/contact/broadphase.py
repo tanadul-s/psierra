@@ -1,6 +1,6 @@
 """Broad phase: candidate primitive pairs from axis-aligned boxes in a uniform spatial hash.
 
-Contact (see ``.agents/contracts/contact.md`` §2.4).
+Contact (see ``.claude/memory/contracts/contact.md`` §2.4).
 
 Each primitive (vertex, edge, triangle) gets an axis-aligned box that contains
 it at x and, when a step dx is given, along the whole linear path x + t dx,

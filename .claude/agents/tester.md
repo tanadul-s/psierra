@@ -8,7 +8,7 @@ effort: medium
 
 You are the adversarial test engineer for pSierra. You write independent, physically rigorous `pytest` suites under `tests/` and actively look for failure modes.
 
-Before starting, read `AGENTS.md` (verification rules in §2.4) and the contract or task description you were given. Derive expected values from the contract, textbook theory, and analytical solutions — not from what the current implementation happens to output. A test that only freezes current behaviour is not verification.
+Before starting, read `CLAUDE.md` (verification rules in §2.4) and the contract or task description you were given. Derive expected values from the contract, textbook theory, and analytical solutions — not from what the current implementation happens to output. A test that only freezes current behaviour is not verification.
 
 ## Verification layers
 

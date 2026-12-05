@@ -1,6 +1,6 @@
 """Smooth log-barrier on squared distance.
 
-Contact (see ``.agents/contracts/contact.md`` §1.3).
+Contact (see ``.claude/memory/contracts/contact.md`` §1.3).
 
 With squared distance s [L^2] and activation ŝ = d̂^2:
 

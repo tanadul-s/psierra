@@ -1,13 +1,13 @@
 # pSierra Roadmap (Loop 3: Robust Contact & Multiphysics)
 
-Open work only. Project rules are in `AGENTS.md`; lessons are in `OPINION.md`. Completed loops are in [`archive/`](archive/).
+Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. Completed loops are in [`archive/`](archive/).
 
 ## 1. Done
 
 - **Loop 1** ([archive](archive/PLAN_LOOP1.md)): linear FEM core (Tet4, sparse assembly, Rayleigh damping); nonlinear continua (Tet10, Shell3, Shell6; TL, UL, corotational; Neo-Hookean, Yeoh, Mooney-Rivlin; generalized-α); POD-Galerkin ROM and ECSW; inverse FEM (shape sensing, parameter identification, stress-free configuration).
 - **Loop 2** ([archive](archive/PLAN_LOOP2.md)): `Tet4Fbar`, viscoelasticity, HDF5 output and checkpoints, dynamic relaxation, hydrostatic CSF load; DEIM and contact-aware ECSW; Ogden and HGO materials; sensor fusion and interactive brain-shift examples. Its contact work was later replaced (see below).
 - **Loop 3, Phase 1 — contact rewrite** (signed off 2026-12-02; contract [`contracts/contact.md`](contracts/contact.md), theory `docs/12`): the old penalty/augmented-Lagrangian/mortar stack was deleted after an audit found its main claims false (OPINION §9). Replaced by IPC barrier and penalty obstacle potentials, CCD, `IncrementalPotentialSolver`, backward Euler dynamics, lagged smoothed friction, and `ReducedObstacleContact`. Reduced contact passes the 10 % full-order gate in 0905, 0906, 1102, 1104. Units unified to mm–g–s.
-- **Cleanup** (2026-12-05): "contact v2" naming removed; ruff formatting and linting adopted; agent rules unified in `AGENTS.md`.
+- **Cleanup** (2026-12-05): "contact v2" naming removed; ruff formatting and linting adopted; agent rules unified in `CLAUDE.md`.
 
 ## 2. Phase 2 — real time, meshing, flagship
 
@@ -46,7 +46,7 @@ To research (keep the incremental-potential structure if possible):
 
 ### 4.2 Newton acceptance and dynamic relaxation (noted 2026-11-29)
 
-- **Energy-only line-search acceptance** (documented exception to AGENTS.md §2.4 rule 5, `analysis/newton.py`): accepted steps may raise the residual (1.13×, 1.89× measured). Revisit with combined energy + residual criteria, trust-region Newton, or per-element PSD projection, and measure the effect on robustness.
+- **Energy-only line-search acceptance** (documented exception to CLAUDE.md §2.4 rule 5, `analysis/newton.py`): accepted steps may raise the residual (1.13×, 1.89× measured). Revisit with combined energy + residual criteria, trust-region Newton, or per-element PSD projection, and measure the effect on robustness.
 - **Dynamic relaxation with barrier contact does not converge** (contract Phase 3 status). Candidates: adaptive fictitious mass with damping retuned to the stiffened spectrum, or Newton instead of DR for contact.
 
 ### 4.3 Code quality backlog
