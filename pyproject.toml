@@ -40,3 +40,21 @@ dev = ["pytest", "pytest-xdist"]
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::DeprecationWarning:vtkmodules.*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["data", "results", "results_old"]
+
+[tool.ruff.lint]
+# E/W: pycodestyle, F: pyflakes, I: import sorting, UP: pyupgrade, B: bugbear.
+select = ["E", "W", "F", "I", "UP", "B"]
+ignore = [
+    "E501",  # long lines: LaTeX in docstrings and wide tables; the formatter wraps code
+    "E741",  # ambiguous names (l, I, O): AGENTS.md §2.2 allows textbook notation in kernels
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and examples add their own folder to sys.path before importing helpers.
+"tests/*" = ["E402"]
+"examples/*" = ["E402"]
