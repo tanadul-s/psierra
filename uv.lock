@@ -866,7 +866,7 @@ wheels = [
 
 [[package]]
 name = "psierra"
-version = "26.10"
+version = "26.11"
 source = { editable = "." }
 dependencies = [
     { name = "cupy-cuda12x" },
@@ -910,9 +910,9 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-xdist", specifier = ">=3.8.0" },
-    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "pytest" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
 ]
 
 [[package]]
