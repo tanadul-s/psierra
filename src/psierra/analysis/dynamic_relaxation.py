@@ -1,13 +1,15 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+
 import numpy as np
 from rich import print
 
-from psierra.domain.base import Domain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
 from psierra.analysis.base import Analysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.domain.base import Domain
 from psierra.exchange.writer import SimulationWriter
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
+
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pyvista as pv
@@ -9,7 +9,7 @@ import pyvista as pv
 def is_gmsh_available() -> bool:
     """Returns True if the 'gmsh' Python package is installed and importable."""
     try:
-        import gmsh  # type: ignore[import-not-found]
+        import gmsh  # type: ignore[import-not-found]  # noqa: F401  (availability probe)
 
         return True
     except ImportError:

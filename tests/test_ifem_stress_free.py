@@ -12,18 +12,20 @@ Validates:
 """
 
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pytest
 
-from psierra.material import IsotropicElasticParameters, Hookean, NeoHookean
-from psierra.element import Tet4Linear, Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_bounds
-from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.analysis import LinearStaticAnalysis, NonlinearStaticAnalysis
-from psierra.inverse import StressFreeResult, StressFreeConfigurationSolver
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.boundary.selector import select_nodes_by_bounds
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear, Tet4TotalLagrangian
+from psierra.inverse import StressFreeConfigurationSolver, StressFreeResult
+from psierra.material import Hookean, IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
 
 
 @pytest.fixture(scope="module")

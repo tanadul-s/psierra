@@ -32,14 +32,14 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
-import psierra.contact.model as model_module
 from _contact_reference import (
     ImprovedMaxReference,
     barrier,
     grid_sheet,
     point_triangle_distance,
 )
+
+import psierra.contact.model as model_module
 from psierra.contact.model import SurfaceContact
 from psierra.contact.surface import ContactSurface
 

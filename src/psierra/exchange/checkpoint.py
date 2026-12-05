@@ -1,8 +1,9 @@
 from __future__ import annotations
-from dataclasses import dataclass, field
+
 import json
-from pathlib import Path
+from dataclasses import dataclass, field
 from typing import Any
+
 import h5py
 import numpy as np
 

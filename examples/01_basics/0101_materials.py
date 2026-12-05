@@ -13,25 +13,26 @@ constitutive models on equal standing:
 """
 
 from __future__ import annotations
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
 from psierra.material import (
-    IsotropicElasticParameters,
-    MooneyRivlinParameters,
-    YeohParameters,
-    OgdenParameters,
-    HGOParameters,
-    PronyTerm,
-    Hookean,
-    NeoHookean,
-    MooneyRivlin,
-    Yeoh,
-    Ogden,
     HGO,
+    HGOParameters,
+    Hookean,
+    IsotropicElasticParameters,
+    MooneyRivlin,
+    MooneyRivlinParameters,
+    NeoHookean,
+    Ogden,
+    OgdenParameters,
+    PronyTerm,
     Viscoelastic,
+    Yeoh,
+    YeohParameters,
 )
 
 

@@ -54,18 +54,20 @@ References:
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field
+
 import time
-from typing import Any, Callable, Literal, Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 import numpy as np
 
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.domain.solid import SolidDomain
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import GravityLoad
 from psierra.analysis.linear_static import LinearStaticAnalysis
 from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import GravityLoad
+from psierra.domain.solid import SolidDomain
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 @dataclass(frozen=True)

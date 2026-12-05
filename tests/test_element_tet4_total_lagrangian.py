@@ -10,14 +10,14 @@ Validates:
 """
 
 from __future__ import annotations
+
 import numpy as np
-import pytest
 
 from psierra.element.tet4_linear import Tet4Linear
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.material.hookean import Hookean
-from psierra.material.neohookean import NeoHookean
 from psierra.material.mooney_rivlin import MooneyRivlin
+from psierra.material.neohookean import NeoHookean
 from psierra.material.yeoh import Yeoh
 
 

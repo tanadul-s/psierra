@@ -12,8 +12,10 @@ with exact algorithmic tangent modulus C_{n+1} = eta(dt) * C0_{n+1}.
 """
 
 from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
+
 import numpy as np
 
 from psierra.material.base import Material

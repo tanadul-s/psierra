@@ -1,22 +1,22 @@
 from __future__ import annotations
+
 from pathlib import Path
+
+import h5py
 import numpy as np
 import pytest
-import h5py
 
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.material.parameters import IsotropicElasticParameters
-from psierra.material.hookean import Hookean
-from psierra.material.neohookean import NeoHookean
-from psierra.material.viscoelastic import Viscoelastic, PronyTerm
+from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_linear import Tet4Linear
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
-from psierra.domain.solid import SolidDomain
 from psierra.exchange import (
     SimulationWriter,
-    SimulationCheckpoint,
-    XdmfWriter,
 )
+from psierra.material.hookean import Hookean
+from psierra.material.neohookean import NeoHookean
+from psierra.material.parameters import IsotropicElasticParameters
+from psierra.material.viscoelastic import PronyTerm, Viscoelastic
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 @pytest.fixture
@@ -310,9 +310,9 @@ def test_analysis_solver_internal_simulation_writer_pvd_and_xdmf(
     tmp_path: Path, five_tet_cube_mesh: VolumetricMesh, elastic_domain: SolidDomain
 ) -> None:
     """Verifies analysis solvers internally instantiate and use SimulationWriter for both PVD and XDMF."""
-    from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
-    from psierra.boundary.selector import select_nodes_by_plane
     from psierra.analysis.linear_dynamic import LinearDynamicAnalysis
+    from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+    from psierra.boundary.selector import select_nodes_by_plane
 
     mesh = five_tet_cube_mesh
     fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")

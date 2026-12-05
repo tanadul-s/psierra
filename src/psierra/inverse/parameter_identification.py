@@ -29,9 +29,10 @@ References:
 """
 
 from __future__ import annotations
+
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-import time
 from typing import Any
 
 import numpy as np
@@ -333,7 +334,7 @@ class MaterialParameterIdentifier:
 
                 return data_residual
 
-            except Exception as e:
+            except Exception:
                 # Assign severe penalty on simulation breakdown (e.g. divergence)
                 large_penalty = 1e8 * np.ones(M)
                 if beta > 0.0:

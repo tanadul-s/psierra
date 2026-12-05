@@ -16,30 +16,30 @@ Demonstrates real-time model order reduction for intraoperative neurosurgical na
 """
 
 from __future__ import annotations
+
 import argparse
 import os
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 from scipy.spatial.transform import Rotation
-import scipy.sparse.linalg as spspla
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.damping import RayleighDamping
 from psierra.analysis.interactive_dynamic import InteractiveDynamicSimulation
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.damping import RayleighDamping
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 from psierra.reduction import (
-    SnapshotManager,
-    PODBasis,
-    ReducedLinearModel,
     ReducedLinearDynamicSolver,
+    ReducedLinearModel,
+    SnapshotManager,
 )
 
 install(show_locals=False)

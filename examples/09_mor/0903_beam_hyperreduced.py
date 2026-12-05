@@ -21,32 +21,35 @@ Exports separate time series for FOM, ECSW, and DEIM with 3D displacement vector
 """
 
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
+from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.boundary.selector import select_nodes_by_plane
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
 from psierra.damping import RayleighDamping
-from psierra.reduction import SnapshotManager
-from psierra.hyperreduction.ecsw import ECSWTrainingMatrix, ECSWOptimizer
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import HyperReducedDynamicSolver
+from psierra.domain import SolidDomain
+from psierra.domain.base import Domain
+from psierra.element import Tet4TotalLagrangian
+from psierra.exchange import SimulationWriter
 from psierra.hyperreduction.deim import (
     ForceSnapshotManager,
     HyperReducedDEIMModel,
 )
-from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
-from psierra.exchange import SimulationWriter
+from psierra.hyperreduction.ecsw import ECSWOptimizer, ECSWTrainingMatrix
+from psierra.hyperreduction.model import HyperReducedECSWModel
+from psierra.hyperreduction.solver import HyperReducedDynamicSolver
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
 
 install(show_locals=False)
 console = Console()

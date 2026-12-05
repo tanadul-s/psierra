@@ -19,35 +19,32 @@ Demonstrates:
 from __future__ import annotations
 
 import argparse
-import os
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pyvista as pv
+import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
-import scipy.sparse.linalg as spspla
 
-from psierra.material import IsotropicElasticParameters, Hookean, NeoHookean
-from psierra.element import Tet4Linear, Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
+from psierra.boundary import DirichletConstraint, DirichletManager
 from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint
-from psierra.reduction import SnapshotManager
+from psierra.element import Tet4Linear, Tet4TotalLagrangian
 from psierra.hyperreduction import (
-    ReducedIntegrationDomain,
     HyperReducedECSWModel,
     HyperReducedStaticSolver,
+    ReducedIntegrationDomain,
 )
 from psierra.inverse import (
     MaterialParameterIdentifier,
     ParameterBounds,
-    IdentificationResult,
 )
+from psierra.material import Hookean, IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
 
 install(show_locals=False)
 console = Console()

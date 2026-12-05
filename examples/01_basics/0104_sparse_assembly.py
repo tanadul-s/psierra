@@ -11,17 +11,19 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from psierra.material import IsotropicElasticParameters, Hookean
 from psierra.element import Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
 from psierra.mesh import VolumetricMesh
+from psierra.utility.assembly import assemble_sparse_matrix, create_coo_sparsity_indices
 from psierra.utility.indexing import compute_element_dofs
-from psierra.utility.assembly import create_coo_sparsity_indices, assemble_sparse_matrix
 
 
 def main() -> None:

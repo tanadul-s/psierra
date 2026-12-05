@@ -19,10 +19,12 @@ Demonstrates state-of-the-art nonlinear model order reduction and hyper-reductio
 """
 
 from __future__ import annotations
+
 import argparse
 import os
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
@@ -30,22 +32,21 @@ from rich.table import Table
 from rich.traceback import install
 from scipy.spatial.transform import Rotation
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.damping import RayleighDamping
 from psierra.analysis.interactive_dynamic import InteractiveDynamicSimulation
-from psierra.reduction import SnapshotManager, PODBasis
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.damping import RayleighDamping
+from psierra.domain import SolidDomain
+from psierra.element import Tet4TotalLagrangian
 from psierra.hyperreduction import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
     ECSWOptimizer,
+    ECSWTrainingMatrix,
+    HyperReducedDynamicSolver,
     HyperReducedECSWModel,
     HyperReducedStaticSolver,
-    HyperReducedDynamicSolver,
 )
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
 
 install(show_locals=False)
 console = Console()

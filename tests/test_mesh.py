@@ -1,11 +1,13 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from psierra.mesh.volumetric import VolumetricMesh
 from psierra.mesh.surface import SurfaceMesh
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 class TestMeshModule:

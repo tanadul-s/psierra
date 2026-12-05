@@ -1,11 +1,12 @@
 from __future__ import annotations
+
 import numpy as np
 
 from psierra.element.tet4_base import Tet4Base
 from psierra.material.base import Material
 from psierra.utility.tensor import (
-    tensor_to_voigt_stress,
     compute_strain_pushforward_matrix,
+    tensor_to_voigt_stress,
 )
 
 

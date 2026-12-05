@@ -25,10 +25,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from _contact_reference import point_segment_distance
 from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation
 
-from _contact_reference import point_segment_distance
 from psierra.contact.distance import (
     PointEdgeBranch,
     PointEdgeDistance,

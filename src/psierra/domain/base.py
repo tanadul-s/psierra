@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from pathlib import Path
+
 import numpy as np
 import scipy.sparse as spsp
 

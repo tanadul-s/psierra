@@ -13,20 +13,22 @@ Implements Method 2 hyper-reduced contact mechanics:
 """
 
 from __future__ import annotations
+
+import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
-import time
+
 import numpy as np
 import scipy.optimize as spopt
 
-from psierra.domain.solid import SolidDomain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
-from psierra.reduction.basis import PODBasis, EnrichedPODBasis
+from psierra.domain.solid import SolidDomain
+from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
 from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.contact import ReducedObstacleContact
+from psierra.reduction.basis import EnrichedPODBasis, PODBasis
 
 
 @dataclass

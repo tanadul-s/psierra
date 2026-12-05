@@ -12,16 +12,17 @@ Validates:
 """
 
 from __future__ import annotations
+
 import numpy as np
 import pytest
 
+from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import NodalForce
+from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_linear import Tet4Linear
 from psierra.material.hookean import Hookean
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.domain.solid import SolidDomain
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce
-from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
 from psierra.utility.tensor import tensor_to_voigt_strain
 
 

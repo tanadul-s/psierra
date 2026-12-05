@@ -16,16 +16,17 @@ Validates:
 """
 
 from __future__ import annotations
-from pathlib import Path
+
 import time
+from pathlib import Path
+
 import numpy as np
-import scipy.sparse as spsp
 import pytest
 
 from psierra.inverse import (
     DiscreteSensor,
-    SensorObservationOperator,
     ReducedSensorObservationOperator,
+    SensorObservationOperator,
 )
 from psierra.mesh import VolumetricMesh
 from psierra.reduction.basis import PODBasis

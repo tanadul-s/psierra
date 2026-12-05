@@ -17,23 +17,23 @@ Demonstrates:
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
-import pyvista as pv
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_bounds
-from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.analysis import LinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.boundary.selector import select_nodes_by_bounds
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
 from psierra.inverse import StressFreeConfigurationSolver
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 
 install(show_locals=False)
 console = Console()
@@ -173,7 +173,7 @@ def main() -> None:
         max_iterations=args.max_iter,
         analysis_type="linear",
     )
-    console.print(f"  • Algorithm        : [cyan]Backward Fixed-Point Iteration (Sellier 2011)[/cyan]")
+    console.print("  • Algorithm        : [cyan]Backward Fixed-Point Iteration (Sellier 2011)[/cyan]")
     console.print(f"  • Relaxation Factor: [cyan]ω = {solver.relaxation_factor:.2f}[/cyan] (under-relaxed)")
     console.print(
         f"  • Tolerance        : [cyan]{solver.tolerance:.1e}[/cyan] mm | Max Iterations: [cyan]{solver.max_iterations}[/cyan]"
@@ -218,7 +218,7 @@ def main() -> None:
     # 6A: Accuracy against true undeformed geometry
     recov_err_max = float(np.max(np.abs(result.reference_nodes - X_true)))
     recov_err_rms = float(np.sqrt(np.mean((result.reference_nodes - X_true) ** 2)))
-    console.print(f"  • Undeformed Reference Recovery Error (vs True Straight Beam):")
+    console.print("  • Undeformed Reference Recovery Error (vs True Straight Beam):")
     console.print(f"    - Max Nodal Discrepancy : [bold green]{recov_err_max:.4e}[/bold green] mm")
     console.print(f"    - RMS Nodal Discrepancy : [bold green]{recov_err_rms:.4e}[/bold green] mm")
 

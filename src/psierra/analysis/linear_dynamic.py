@@ -1,15 +1,16 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
+
 import numpy as np
-import scipy.sparse as spsp
 import scipy.sparse.linalg as spspla
 from rich import print
 
-from psierra.domain.base import Domain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
-from psierra.damping.rayleigh import RayleighDamping
 from psierra.analysis.base import Analysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.damping.rayleigh import RayleighDamping
+from psierra.domain.base import Domain
 from psierra.exchange.writer import SimulationWriter
 
 

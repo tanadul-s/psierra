@@ -1,19 +1,21 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pytest
 import pyvista as pv
 
-from psierra.domain.solid import SolidDomain
-from psierra.domain.shell import ShellDomain
+from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.domain.coupled import CoupledSolidShellDomain
-from psierra.element import Tet4Linear, Shell3Linear
+from psierra.domain.shell import ShellDomain
+from psierra.domain.solid import SolidDomain
+from psierra.element import Shell3Linear, Tet4Linear
 from psierra.material.hookean import Hookean
 from psierra.material.parameters import IsotropicElasticParameters
-from psierra.mesh.volumetric import VolumetricMesh
 from psierra.mesh.surface import SurfaceMesh
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 @pytest.fixture

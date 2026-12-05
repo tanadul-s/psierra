@@ -68,7 +68,7 @@ def irregular_tet(seed: int = 0, h: float = 2.0) -> np.ndarray:
     """Random, well-shaped, positively oriented tetrahedron (mm)."""
     rng = np.random.default_rng(seed)
     X = h * (np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float) + 0.2 * rng.standard_normal((4, 3)))
-    if np.linalg.det((X[1:] - X[0])) < 0.0:
+    if np.linalg.det(X[1:] - X[0]) < 0.0:
         X[[1, 2]] = X[[2, 1]]
     return X
 

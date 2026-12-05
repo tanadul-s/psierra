@@ -4,29 +4,31 @@ Hyper-Reduction Framework.
 """
 
 from __future__ import annotations
-from pathlib import Path
+
 import tempfile
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.material.parameters import IsotropicElasticParameters
-from psierra.material.neohookean import NeoHookean
-from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
-from psierra.domain.solid import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.boundary.selector import select_nodes_by_plane
 from psierra.damping.rayleigh import RayleighDamping
-from psierra.reduction.snapshots import SnapshotManager
-from psierra.reduction.basis import PODBasis
+from psierra.domain.solid import SolidDomain
+from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.hyperreduction.deim import (
-    greedy_deim,
-    q_deim,
     DEIMForceBasis,
     ForceSnapshotManager,
     HyperReducedDEIMModel,
+    greedy_deim,
+    q_deim,
 )
 from psierra.hyperreduction.solver import HyperReducedDynamicSolver
+from psierra.material.neohookean import NeoHookean
+from psierra.material.parameters import IsotropicElasticParameters
+from psierra.mesh.volumetric import VolumetricMesh
+from psierra.reduction.basis import PODBasis
+from psierra.reduction.snapshots import SnapshotManager
 
 
 @pytest.fixture
@@ -356,8 +358,8 @@ class TestHyperReducedDEIMModel:
     ) -> None:
         """Verifies HyperReducedStaticSolver and HyperReducedQuasiStaticSolver with DEIM."""
         from psierra.hyperreduction.solver import (
-            HyperReducedStaticSolver,
             HyperReducedQuasiStaticSolver,
+            HyperReducedStaticSolver,
         )
 
         domain, dirichlet, pod_basis, u_snapshots = cantilever_beam

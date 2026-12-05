@@ -1,22 +1,22 @@
 from __future__ import annotations
+
 import os
 from pathlib import Path
+
 import numpy as np
 import pytest
 import pyvista as pv
 
 from psierra.material import (
-    IsotropicElasticParameters,
-    MooneyRivlinParameters,
-    YeohParameters,
     Hookean,
-    NeoHookean,
+    IsotropicElasticParameters,
     MooneyRivlin,
+    MooneyRivlinParameters,
+    NeoHookean,
     Yeoh,
+    YeohParameters,
 )
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh, SurfaceMesh
-from psierra.domain import SolidDomain
+from psierra.mesh import VolumetricMesh
 
 
 def pytest_configure(config: pytest.Config) -> None:

@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from _contact_solver_helpers import DirichletManager, neohookean_block, top_bottom
+
 from psierra.analysis.dynamic_relaxation import DynamicRelaxationAnalysis
 from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
 from psierra.contact.model import ObstacleContact

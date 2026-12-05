@@ -36,8 +36,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import pyvista as pv
-
 from _contact_solver_helpers import DirichletManager, LineSearchRecorder, neohookean_block
+
 from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
 from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
 from psierra.contact.model import ObstacleContact

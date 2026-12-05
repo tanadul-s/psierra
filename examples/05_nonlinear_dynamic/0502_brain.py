@@ -19,9 +19,11 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 from rich.console import Console
@@ -29,25 +31,24 @@ from rich.panel import Panel
 from rich.table import Table
 from scipy.spatial import cKDTree
 
-from psierra.material import (
-    IsotropicElasticParameters,
-    NeoHookean,
-    Viscoelastic,
-    PronyTerm,
-)
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
+from psierra.analysis import InteractiveDynamicSimulation
 from psierra.boundary import (
+    BuoyancyLoad,
     DirichletConstraint,
     DirichletManager,
     GravityLoad,
-    BuoyancyLoad,
 )
 from psierra.damping import RayleighDamping
-from psierra.analysis import InteractiveDynamicSimulation
+from psierra.domain import SolidDomain
+from psierra.element import Tet4TotalLagrangian
 from psierra.exchange import SimulationWriter
-
+from psierra.material import (
+    IsotropicElasticParameters,
+    NeoHookean,
+    PronyTerm,
+    Viscoelastic,
+)
+from psierra.mesh import VolumetricMesh
 
 SURGICAL_POSTURES: dict[str, tuple[float, float, float, str]] = {
     "supine": (0.0, -9810.0, 0.0, "Supine Posture (Posterior Sag along -Y)"),

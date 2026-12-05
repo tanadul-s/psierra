@@ -2,50 +2,50 @@
 Project Sierra - High-Performance Finite Element Structural Analysis Package.
 """
 
-from psierra.multibody.system import MultiBodySystem
-from psierra.multibody import MultiDomain
 from psierra.contact import (
+    CapsuleObstacle,
     ContactSurface,
-    SurfaceContact,
+    CylinderObstacle,
+    MeshObstacle,
     ObstacleContact,
     PlaneObstacle,
     SphereObstacle,
-    CapsuleObstacle,
-    CylinderObstacle,
-    MeshObstacle,
-)
-from psierra.reduction import (
-    PODBasis,
-    SurfacePODBasis,
-    SnapshotManager,
-    ReducedLinearModel,
-    ReducedLinearDynamicSolver,
-    ReducedLinearStaticSolver,
-    ReducedSolverStats,
+    SurfaceContact,
 )
 from psierra.hyperreduction import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
     ECSWOptimizer,
-    HyperReducedECSWModel,
+    ECSWTrainingMatrix,
     HyperReducedDEIMModel,
-    HyperReducedStaticSolver,
     HyperReducedDynamicSolver,
+    HyperReducedECSWModel,
     HyperReducedSolverStats,
+    HyperReducedStaticSolver,
+    ReducedIntegrationDomain,
     ReducedObstacleContact,
 )
 from psierra.inverse import (
     DiscreteSensor,
-    SensorObservationOperator,
-    ReducedSensorObservationOperator,
-    ShapeSensingResult,
     FullOrderShapeSensingSolver,
-    ReducedOrderShapeSensingSolver,
-    ParameterBounds,
     IdentificationResult,
     MaterialParameterIdentifier,
-    StressFreeResult,
+    ParameterBounds,
+    ReducedOrderShapeSensingSolver,
+    ReducedSensorObservationOperator,
+    SensorObservationOperator,
+    ShapeSensingResult,
     StressFreeConfigurationSolver,
+    StressFreeResult,
+)
+from psierra.multibody import MultiDomain
+from psierra.multibody.system import MultiBodySystem
+from psierra.reduction import (
+    PODBasis,
+    ReducedLinearDynamicSolver,
+    ReducedLinearModel,
+    ReducedLinearStaticSolver,
+    ReducedSolverStats,
+    SnapshotManager,
+    SurfacePODBasis,
 )
 
 __version__ = "26.10"

@@ -7,15 +7,18 @@ and tangent stiffness K_r_t(u_r) in microseconds without iterating over the full
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Any
+
 import numpy as np
 
-from psierra.domain.base import Domain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
-from psierra.reduction.basis import PODBasis, SurfacePODBasis
+from psierra.domain.base import Domain
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
+from psierra.reduction.basis import PODBasis, SurfacePODBasis
 
 
 @dataclass

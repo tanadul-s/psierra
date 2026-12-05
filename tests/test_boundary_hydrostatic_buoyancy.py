@@ -1,20 +1,21 @@
-import numpy as np
-import pytest
 from pathlib import Path
 
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
+import numpy as np
+import pytest
+
+from psierra.analysis import LinearStaticAnalysis
 from psierra.boundary import (
+    BuoyancyLoad,
     DirichletConstraint,
     DirichletManager,
     GravityLoad,
     HydrostaticPressureLoad,
-    BuoyancyLoad,
     select_nodes_by_plane,
 )
-from psierra.analysis import LinearStaticAnalysis
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 
 
 @pytest.fixture

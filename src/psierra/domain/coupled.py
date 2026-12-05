@@ -1,17 +1,19 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 import scipy.sparse as spsp
 
 from psierra.domain.base import Domain
-from psierra.domain.solid import SolidDomain
 from psierra.domain.shell import ShellDomain
-from psierra.mesh.volumetric import VolumetricMesh
+from psierra.domain.solid import SolidDomain
 from psierra.exchange.writer import SimulationWriter
+from psierra.mesh.volumetric import VolumetricMesh
 from psierra.utility.assembly import (
-    create_coo_sparsity_indices,
     assemble_sparse_matrix,
+    create_coo_sparsity_indices,
 )
 
 

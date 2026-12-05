@@ -11,16 +11,17 @@ Verifies:
 """
 
 from __future__ import annotations
+
 import numpy as np
 import pytest
 
-from psierra.multibody import MultiBodySystem
-from psierra.domain import SolidDomain
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear, Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.analysis import NonlinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear, Tet4TotalLagrangian
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.multibody import MultiBodySystem
 
 
 class TestMultiBodySystemBasics:

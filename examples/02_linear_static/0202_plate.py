@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 from rich.console import Console
@@ -8,12 +10,12 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Shell3Linear, Shell6Linear
-from psierra.mesh import SurfaceMesh
-from psierra.domain import ShellDomain
-from psierra.boundary import DirichletConstraint, DirichletManager
 from psierra.analysis import LinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager
+from psierra.domain import ShellDomain
+from psierra.element import Shell3Linear, Shell6Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import SurfaceMesh
 
 install(show_locals=False)
 console = Console()
@@ -237,7 +239,7 @@ def main() -> None:
     elements_to_run = ["shell3", "shell6"] if args.all else [args.element]
     results = []
 
-    console.print(f"\n[bold yellow][2/3] Solving Linear Shell Formulations[/bold yellow]")
+    console.print("\n[bold yellow][2/3] Solving Linear Shell Formulations[/bold yellow]")
     for el in elements_to_run:
         console.print(f"  ▶ Executing formulation: [cyan]{el}[/cyan]...")
         res = run_plate_case(

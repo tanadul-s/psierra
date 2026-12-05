@@ -1,16 +1,14 @@
 from __future__ import annotations
+
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
 import pytetwild
 import pyvista as pv
 
-from psierra.mesher.cad import read_step
-from psierra.mesher.io import read_surface, export_mesh, import_mesh
-from psierra.mesher.order import upgrade_tet4_to_tet10
 from psierra.mesh.surface import SurfaceMesh
 from psierra.mesh.volumetric import VolumetricMesh
+from psierra.mesher.io import import_mesh, read_surface
 
 
 class TetrahedralMesher:

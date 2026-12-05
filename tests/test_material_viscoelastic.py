@@ -12,19 +12,20 @@ Validates:
 """
 
 from __future__ import annotations
+
 import numpy as np
 import pytest
 
-from psierra.material.parameters import IsotropicElasticParameters
-from psierra.material.hookean import Hookean
-from psierra.material.neohookean import NeoHookean
-from psierra.material.viscoelastic import Viscoelastic, PronyTerm
+from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.element.tet4_updated_lagrangian import Tet4UpdatedLagrangian
+from psierra.material.hookean import Hookean
+from psierra.material.neohookean import NeoHookean
+from psierra.material.parameters import IsotropicElasticParameters
+from psierra.material.viscoelastic import PronyTerm, Viscoelastic
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.domain.solid import SolidDomain
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
 
 
 @pytest.fixture

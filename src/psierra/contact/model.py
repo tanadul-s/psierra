@@ -49,13 +49,13 @@ import scipy.sparse as spsp
 from psierra.contact.barrier import BarrierPotential, ScalarChainRule
 from psierra.contact.broadphase import SpatialHashBroadPhase
 from psierra.contact.ccd import ObstacleCCD, SurfaceCCD
-from psierra.contact.friction import LaggedFriction, LaggedFrictionTerms, SmoothedCoulomb
 from psierra.contact.distance import (
     EdgeEdgeDistance,
     PointEdgeDistance,
     PointPointDistance,
     PointTriangleDistance,
 )
+from psierra.contact.friction import LaggedFriction, LaggedFrictionTerms, SmoothedCoulomb
 from psierra.contact.obstacle import Obstacle
 from psierra.contact.surface import ContactSurface
 

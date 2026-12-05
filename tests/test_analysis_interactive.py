@@ -1,15 +1,16 @@
 from __future__ import annotations
-import pytest
-import numpy as np
 
-from psierra.mesh import VolumetricMesh
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.domain import SolidDomain
-from psierra.damping import RayleighDamping
+import numpy as np
+import pytest
+
 from psierra.analysis import InteractiveDynamicSimulation, SimulationStats
+from psierra.boundary import DirichletConstraint
+from psierra.boundary.selector import select_nodes_by_plane
+from psierra.damping import RayleighDamping
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 
 
 class TestInteractiveDynamicSimulation:
@@ -273,8 +274,8 @@ class TestInteractiveDynamicSimulation:
 
     def test_interactive_nonlinear_tet10_stepping(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies interactive dynamic simulation in nonlinear mode with Tet10."""
-        from psierra.material import NeoHookean
         from psierra.element import Tet10TotalLagrangian
+        from psierra.material import NeoHookean
 
         mesh10 = five_tet_cube_mesh.to_quadratic()
         params = IsotropicElasticParameters()

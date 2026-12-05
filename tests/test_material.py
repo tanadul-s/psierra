@@ -1,17 +1,18 @@
 from __future__ import annotations
+
 import numpy as np
 import pytest
 
+from psierra.material.hookean import Hookean
+from psierra.material.mooney_rivlin import MooneyRivlin
+from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import (
     IsotropicElasticParameters,
     MooneyRivlinParameters,
     YeohParameters,
 )
-from psierra.material.hookean import Hookean
-from psierra.material.neohookean import NeoHookean
-from psierra.material.mooney_rivlin import MooneyRivlin
 from psierra.material.yeoh import Yeoh
-from psierra.utility.tensor import tensor_to_voigt_stress, VOIGT_MAP_3D
+from psierra.utility.tensor import VOIGT_MAP_3D, tensor_to_voigt_stress
 
 
 class TestIsotropicElasticParameters:

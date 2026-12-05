@@ -1,21 +1,21 @@
 from __future__ import annotations
+
 import numpy as np
 import pytest
 
+from psierra.element.tet4_corotational import Tet4Corotational
+from psierra.element.tet4_fbar import Tet4Fbar
+from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
+from psierra.element.tet4_updated_lagrangian import Tet4UpdatedLagrangian
+from psierra.element.tet10_total_lagrangian import Tet10TotalLagrangian
+from psierra.material.hookean import Hookean
+from psierra.material.ogden import Ogden
 from psierra.material.parameters import (
     IsotropicElasticParameters,
     OgdenParameters,
 )
-from psierra.material.hookean import Hookean
-from psierra.material.ogden import Ogden
-from psierra.material.viscoelastic import Viscoelastic, PronyTerm
-from psierra.utility.tensor import tensor_to_voigt_stress, VOIGT_MAP_3D
-
-from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
-from psierra.element.tet4_updated_lagrangian import Tet4UpdatedLagrangian
-from psierra.element.tet4_fbar import Tet4Fbar
-from psierra.element.tet10_total_lagrangian import Tet10TotalLagrangian
-from psierra.element.tet4_corotational import Tet4Corotational
+from psierra.material.viscoelastic import PronyTerm, Viscoelastic
+from psierra.utility.tensor import VOIGT_MAP_3D, tensor_to_voigt_stress
 
 
 class TestOgdenParameters:

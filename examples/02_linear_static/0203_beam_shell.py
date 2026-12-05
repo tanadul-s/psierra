@@ -1,18 +1,19 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
-import pyvista as pv
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear, Shell3Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain, ShellDomain, CoupledSolidShellDomain
-from psierra.boundary import select_nodes_by_plane, DirichletConstraint, DirichletManager
 from psierra.analysis import LinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager, select_nodes_by_plane
+from psierra.domain import CoupledSolidShellDomain, ShellDomain, SolidDomain
+from psierra.element import Shell3Linear, Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 
 install(show_locals=False)
 console = Console()
@@ -54,7 +55,7 @@ def main() -> None:
         f"  • Boundary Shell (Skin)  : [green]{n_surf_nodes}[/green] surface nodes | "
         f"[green]{n_surf_elems}[/green] triangular shell elements"
     )
-    console.print(f"  • Beam Span / Dimensions : X: [-60, 60] mm, Y: [-60, 60] mm, Z: [-30, 200] mm (Length = 230 mm)")
+    console.print("  • Beam Span / Dimensions : X: [-60, 60] mm, Y: [-60, 60] mm, Z: [-30, 200] mm (Length = 230 mm)")
 
     # 2. Material & Element Formulations
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
@@ -111,7 +112,7 @@ def main() -> None:
             f_grav_solid[nid * 3 + 1] += f_node_y
 
     total_weight_N = abs(np.sum(f_grav_solid[1::3]))
-    console.print(f"  • Gravity Field     : g = -9.81 m/s² along Y-axis (transverse downward)")
+    console.print("  • Gravity Field     : g = -9.81 m/s² along Y-axis (transverse downward)")
     console.print(
         f"  • Total Self-Weight : [green]{total_weight_N:.3f} N[/green] (Mass = {total_weight_N / 9.81 * 1e3:.1f} g)"
     )
@@ -165,9 +166,9 @@ def main() -> None:
     domain_regular.save_state(output_dir / "result_solid.vtu")
     coupled_domain.save_state(output_dir / "result_coupled.vtu")
 
-    console.print(f"  • Saved [green]result_solid.vtu[/green]")
+    console.print("  • Saved [green]result_solid.vtu[/green]")
     console.print(
-        f"  • Saved [green]result_coupled.vtu[/green] (Unified coupled mesh: threshold 'Domain ID' in ParaView [0=Solid, 1=Shell])"
+        "  • Saved [green]result_coupled.vtu[/green] (Unified coupled mesh: threshold 'Domain ID' in ParaView [0=Solid, 1=Shell])"
     )
 
     # 7. Comparison Summary Table

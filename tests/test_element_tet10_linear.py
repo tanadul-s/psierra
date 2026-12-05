@@ -16,18 +16,19 @@ Validates:
 """
 
 from __future__ import annotations
+
 import numpy as np
 import pytest
 
-from psierra.element.tet10_base import Tet10Base
-from psierra.element.tet10_linear import Tet10Linear
-from psierra.element.quadrature import get_tetrahedral_quadrature
-from psierra.material.hookean import Hookean
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.domain.solid import SolidDomain
+from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
 from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.boundary.load import NodalForce
-from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
+from psierra.domain.solid import SolidDomain
+from psierra.element.quadrature import get_tetrahedral_quadrature
+from psierra.element.tet10_base import Tet10Base
+from psierra.element.tet10_linear import Tet10Linear
+from psierra.material.hookean import Hookean
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 class TestTet10Linear:

@@ -7,9 +7,10 @@ with global DOF indexing, block sparse assembly, and state propagation.
 """
 
 from __future__ import annotations
+
 from collections.abc import Sequence
-from typing import Literal
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyvista as pv

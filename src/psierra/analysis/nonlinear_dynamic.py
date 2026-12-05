@@ -1,20 +1,22 @@
 from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+
 import numpy as np
 import scipy.sparse as spsp
 from rich import print
 
-from psierra.domain.base import Domain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
+from psierra.analysis.adaptive_time_step import AdaptiveTimeStepController
+from psierra.analysis.base import Analysis
+from psierra.analysis.newton import IncrementalPotential, IncrementalPotentialSolver, NewtonSettings
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
+from psierra.domain.base import Domain
+from psierra.exchange.writer import SimulationWriter
 from psierra.solver.base import SparseLinearSolver
 from psierra.solver.sparse_linear_solver import DirectSolver
-from psierra.analysis.base import Analysis
-from psierra.analysis.adaptive_time_step import AdaptiveTimeStepController
-from psierra.analysis.newton import IncrementalPotential, IncrementalPotentialSolver, NewtonSettings
-from psierra.exchange.writer import SimulationWriter
 
 
 @dataclass

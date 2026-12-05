@@ -10,15 +10,16 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
-from rich.table import Table
 
+from psierra.exchange import SimulationWriter
 from psierra.mesh import VolumetricMesh
-from psierra.exchange import SimulationWriter, SimulationCheckpoint
 
 
 def parse_args() -> argparse.Namespace:
@@ -123,9 +124,9 @@ def main() -> None:
     archive_path = output_dir / "checkpoint_archive.xdmf"
 
     # Create domain to hold state
-    from psierra.material import IsotropicElasticParameters, Hookean
-    from psierra.element import Tet4Linear
     from psierra.domain import SolidDomain
+    from psierra.element import Tet4Linear
+    from psierra.material import Hookean, IsotropicElasticParameters
 
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(21000.0, 0.35, 1100e-6)

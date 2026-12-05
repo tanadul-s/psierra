@@ -21,40 +21,41 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from psierra.material import (
-    IsotropicElasticParameters,
-    Hookean,
-    NeoHookean,
-    Ogden,
-    OgdenParameters,
-    Viscoelastic,
-    PronyTerm,
-)
-from psierra.element import (
-    Tet4TotalLagrangian,
-    Tet4UpdatedLagrangian,
-    Tet4Corotational,
-)
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
+from psierra.analysis import NonlinearDynamicAnalysis
 from psierra.boundary import (
-    select_nodes_by_plane,
+    BuoyancyLoad,
     DirichletConstraint,
     DirichletManager,
     GravityLoad,
-    BuoyancyLoad,
+    select_nodes_by_plane,
 )
 from psierra.damping import RayleighDamping
-from psierra.analysis import NonlinearDynamicAnalysis
-
+from psierra.domain import SolidDomain
+from psierra.element import (
+    Tet4Corotational,
+    Tet4TotalLagrangian,
+    Tet4UpdatedLagrangian,
+)
+from psierra.material import (
+    Hookean,
+    IsotropicElasticParameters,
+    NeoHookean,
+    Ogden,
+    OgdenParameters,
+    PronyTerm,
+    Viscoelastic,
+)
+from psierra.mesh import VolumetricMesh
 
 INTEGRATOR_SPECTRAL_RADIUS = {
     "generalized_alpha": 0.8,

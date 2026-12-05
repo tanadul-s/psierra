@@ -13,28 +13,28 @@ Validates:
 """
 
 from __future__ import annotations
+
 import numpy as np
 import pytest
 import pyvista as pv
 
-from psierra.element.tet4_linear import Tet4Linear
-from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
+from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import NodalForce
+from psierra.boundary.selector import select_nodes_by_plane
+from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_fbar import Tet4Fbar
+from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
+from psierra.material.hookean import Hookean
+from psierra.material.mooney_rivlin import MooneyRivlin
+from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import (
     IsotropicElasticParameters,
     MooneyRivlinParameters,
     YeohParameters,
 )
-from psierra.material.hookean import Hookean
-from psierra.material.neohookean import NeoHookean
-from psierra.material.mooney_rivlin import MooneyRivlin
 from psierra.material.yeoh import Yeoh
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.domain.solid import SolidDomain
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
 
 
 def create_five_tet_cube() -> VolumetricMesh:

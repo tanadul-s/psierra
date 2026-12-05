@@ -25,26 +25,26 @@ covered in ``test_hyperreduction_reduced_contact.py``).
 from __future__ import annotations
 
 from pathlib import Path
+
 import numpy as np
 import pytest
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian, Shell3Corotational
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain, ShellDomain, CoupledSolidShellDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, DOFConstraint, GravityLoad
-from psierra.reduction.basis import PODBasis
-from psierra.hyperreduction.ecsw import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
-    ECSWOptimizer,
-)
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.contact import ReducedObstacleContact
-from psierra.hyperreduction.solver import HyperReducedDynamicRelaxationSolver
 from psierra.contact.model import ObstacleContact
 from psierra.contact.obstacle import PlaneObstacle, SphereObstacle
 from psierra.contact.surface import ContactSurface
+from psierra.domain import CoupledSolidShellDomain, ShellDomain, SolidDomain
+from psierra.element import Shell3Corotational, Tet4TotalLagrangian
+from psierra.hyperreduction.contact import ReducedObstacleContact
+from psierra.hyperreduction.ecsw import (
+    ECSWOptimizer,
+    ECSWTrainingMatrix,
+    ReducedIntegrationDomain,
+)
+from psierra.hyperreduction.model import HyperReducedECSWModel
+from psierra.hyperreduction.solver import HyperReducedDynamicRelaxationSolver
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction.basis import PODBasis
 
 
 @pytest.fixture(scope="module")

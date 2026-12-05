@@ -1,8 +1,18 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pytest
 
+from psierra.analysis.dynamic_relaxation import (
+    DynamicRelaxationAnalysis,
+)
+from psierra.analysis.linear_static import LinearStaticAnalysis
+from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import NodalForce
+from psierra.boundary.selector import select_nodes_by_plane
 from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_linear import Tet4Linear
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
@@ -10,15 +20,6 @@ from psierra.material.hookean import Hookean
 from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import IsotropicElasticParameters
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.analysis.linear_static import LinearStaticAnalysis
-from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
-from psierra.analysis.dynamic_relaxation import (
-    DynamicRelaxationAnalysis,
-    DynamicRelaxationResult,
-)
 
 
 class TestDynamicRelaxationAnalysis:

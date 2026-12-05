@@ -12,9 +12,11 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 from rich.console import Console
@@ -22,22 +24,22 @@ from rich.panel import Panel
 from rich.table import Table
 from scipy.spatial import cKDTree
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.mesh.surface import SurfaceMesh
-from psierra.domain import SolidDomain
+from psierra.analysis import (
+    DynamicRelaxationAnalysis,
+    LinearStaticAnalysis,
+)
 from psierra.boundary import (
+    BuoyancyLoad,
     DirichletConstraint,
     DirichletManager,
     GravityLoad,
-    BuoyancyLoad,
     HydrostaticPressureLoad,
 )
-from psierra.analysis import (
-    LinearStaticAnalysis,
-    DynamicRelaxationAnalysis,
-)
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.mesh.surface import SurfaceMesh
 
 
 def parse_args() -> argparse.Namespace:

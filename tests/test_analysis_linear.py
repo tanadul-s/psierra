@@ -1,19 +1,21 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pytest
 
+from psierra.analysis.linear_dynamic import LinearDynamicAnalysis, LinearDynamicResult
+from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import NodalForce
+from psierra.boundary.selector import select_nodes_by_plane
+from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.solid import SolidDomain
 from psierra.element import Tet4Linear, Tet10Linear
 from psierra.material.hookean import Hookean
 from psierra.material.parameters import IsotropicElasticParameters
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.damping.rayleigh import RayleighDamping
-from psierra.analysis.linear_static import LinearStaticAnalysis, LinearStaticResult
-from psierra.analysis.linear_dynamic import LinearDynamicAnalysis, LinearDynamicResult
 
 
 class TestLinearAnalysis:

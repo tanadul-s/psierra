@@ -1,11 +1,13 @@
 from __future__ import annotations
+
 from typing import Literal
+
 import numpy as np
 
 from psierra.material.base import Material
 from psierra.material.parameters import (
-    IsotropicElasticParameters,
     HGOParameters,
+    IsotropicElasticParameters,
 )
 from psierra.utility.tensor import VOIGT_MAP_3D
 

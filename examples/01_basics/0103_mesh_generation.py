@@ -10,8 +10,10 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
+
 import pyvista as pv
 from rich.console import Console
 from rich.panel import Panel

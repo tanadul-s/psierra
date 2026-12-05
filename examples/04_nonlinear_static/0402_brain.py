@@ -15,20 +15,22 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.analysis import NonlinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.domain import SolidDomain
+from psierra.element import Tet4TotalLagrangian
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
 
 SURGICAL_POSTURES = {
     "supine": (0.0, -9810.0, 0.0, "Supine (Posterior sag along -Y)"),

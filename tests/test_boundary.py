@@ -1,11 +1,11 @@
 from __future__ import annotations
+
 import numpy as np
-import pytest
 import scipy.sparse as spsp
 
 from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce, GravityLoad
-from psierra.boundary.selector import select_nodes_by_plane, select_nodes_by_bounds
+from psierra.boundary.load import GravityLoad, NodalForce
+from psierra.boundary.selector import select_nodes_by_bounds, select_nodes_by_plane
 from psierra.mesh.volumetric import VolumetricMesh
 
 

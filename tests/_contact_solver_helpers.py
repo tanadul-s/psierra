@@ -14,15 +14,14 @@ import numpy as np
 import pyvista as pv
 
 from psierra.analysis.newton import IncrementalPotentialSolver
-from psierra.domain import SolidDomain
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
 from psierra.boundary.dirichlet import DirichletManager
 from psierra.contact.model import ObstacleContact, SurfaceContact
 from psierra.contact.obstacle import PlaneObstacle, SphereObstacle
 from psierra.contact.surface import ContactSurface
-from psierra.element import Tet4Fbar
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Fbar, Tet4TotalLagrangian
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
 from psierra.multibody.system import MultiBodySystem
 
 
@@ -84,7 +83,7 @@ class LineSearchRecorder:
     records: list[StepRecord] = field(default_factory=list)
     keep_states: bool = False
 
-    def install(self, monkeypatch) -> "LineSearchRecorder":  # noqa: ANN001
+    def install(self, monkeypatch) -> LineSearchRecorder:  # noqa: ANN001
         original = IncrementalPotentialSolver._line_search
         recorder = self
 

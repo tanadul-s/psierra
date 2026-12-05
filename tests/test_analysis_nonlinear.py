@@ -1,25 +1,27 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import h5py
 import numpy as np
 import pytest
 
-from psierra.domain.solid import SolidDomain
-from psierra.element import Tet4TotalLagrangian
-from psierra.material import NeoHookean, MooneyRivlin, Yeoh
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.damping.rayleigh import RayleighDamping
-from psierra.analysis.nonlinear_static import (
-    NonlinearStaticAnalysis,
-    NonlinearStaticResult,
-)
 from psierra.analysis.nonlinear_dynamic import (
     NonlinearDynamicAnalysis,
     NonlinearDynamicResult,
 )
+from psierra.analysis.nonlinear_static import (
+    NonlinearStaticAnalysis,
+    NonlinearStaticResult,
+)
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import NodalForce
+from psierra.boundary.selector import select_nodes_by_plane
+from psierra.damping.rayleigh import RayleighDamping
+from psierra.domain.solid import SolidDomain
+from psierra.element import Tet4TotalLagrangian
+from psierra.material import MooneyRivlin, NeoHookean, Yeoh
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 class TestNonlinearAnalysis:
@@ -288,7 +290,6 @@ class TestNonlinearAnalysis:
         domain = SolidDomain(mesh, neohookean_material, element)
 
         # Invalid spectral_radius validation
-        import pytest
 
         with pytest.raises(ValueError, match="spectral_radius must be in"):
             NonlinearDynamicAnalysis(domain, spectral_radius=-0.5)

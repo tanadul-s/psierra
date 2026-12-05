@@ -1,21 +1,23 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pytest
 
-from psierra.domain.solid import SolidDomain
-from psierra.element import Tet4TotalLagrangian
-from psierra.material import NeoHookean, Viscoelastic, PronyTerm
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
-from psierra.boundary.load import NodalForce
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.damping.rayleigh import RayleighDamping
 from psierra.analysis.adaptive_time_step import AdaptiveTimeStepController
 from psierra.analysis.nonlinear_dynamic import (
     NonlinearDynamicAnalysis,
     NonlinearDynamicResult,
 )
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.boundary.load import NodalForce
+from psierra.boundary.selector import select_nodes_by_plane
+from psierra.damping.rayleigh import RayleighDamping
+from psierra.domain.solid import SolidDomain
+from psierra.element import Tet4TotalLagrangian
+from psierra.material import NeoHookean, PronyTerm, Viscoelastic
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 class TestAdaptiveTimeStepController:

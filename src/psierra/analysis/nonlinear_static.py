@@ -1,17 +1,12 @@
 from __future__ import annotations
+
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+
 import numpy as np
 from rich import print
 
-from psierra.domain.base import Domain
-from psierra.boundary import (
-    DirichletManager,
-    DirichletConstraint,
-    DirichletBoundaryCondition,
-)
-from psierra.solver.sparse_linear_solver import SparseLinearSolver, DirectSolver
 from psierra.analysis.base import Analysis
 from psierra.analysis.newton import (
     IncrementalPotential,
@@ -19,7 +14,13 @@ from psierra.analysis.newton import (
     NewtonResult,
     NewtonSettings,
 )
+from psierra.boundary import (
+    DirichletBoundaryCondition,
+    DirichletManager,
+)
+from psierra.domain.base import Domain
 from psierra.exchange.writer import SimulationWriter
+from psierra.solver.sparse_linear_solver import DirectSolver, SparseLinearSolver
 
 
 @dataclass

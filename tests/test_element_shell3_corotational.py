@@ -1,10 +1,11 @@
 from __future__ import annotations
+
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Shell3Linear, Shell3Corotational
+from psierra.element import Shell3Corotational, Shell3Linear
+from psierra.material import Hookean, IsotropicElasticParameters
 
 
 @pytest.fixture
@@ -139,10 +140,11 @@ def test_corotational_shell3_nonlinear_analysis_rotated_strip(
     hookean_material: Hookean,
 ) -> None:
     import pyvista as pv
-    from psierra.mesh import SurfaceMesh
-    from psierra.domain import ShellDomain
-    from psierra.boundary import DirichletConstraint, DirichletManager
+
     from psierra.analysis import NonlinearStaticAnalysis
+    from psierra.boundary import DirichletConstraint, DirichletManager
+    from psierra.domain import ShellDomain
+    from psierra.mesh import SurfaceMesh
 
     L, W = 100.0, 10.0
     Nx, Ny = 10, 2

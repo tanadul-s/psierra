@@ -14,29 +14,31 @@ Validates:
 """
 
 from __future__ import annotations
-from pathlib import Path
-import time
-import numpy as np
-import scipy.sparse as spsp
-import pytest
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_bounds
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import scipy.sparse as spsp
+
+from psierra.analysis import InteractiveDynamicSimulation, LinearStaticAnalysis
 from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.boundary.selector import select_nodes_by_bounds
 from psierra.damping import RayleighDamping
-from psierra.analysis import LinearStaticAnalysis, InteractiveDynamicSimulation
-from psierra.reduction.basis import PODBasis
-from psierra.reduction import SnapshotManager
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
 from psierra.inverse import (
-    SensorObservationOperator,
-    ReducedSensorObservationOperator,
-    ShapeSensingResult,
     FullOrderShapeSensingSolver,
     ReducedOrderShapeSensingSolver,
+    SensorObservationOperator,
+    ShapeSensingResult,
 )
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
+from psierra.reduction.basis import PODBasis
 
 
 @pytest.fixture(scope="module")

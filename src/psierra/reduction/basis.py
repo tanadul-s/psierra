@@ -10,8 +10,10 @@ and pre-sliced surface sub-basis for real-time 3D rendering:
 """
 
 from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
+
 import numpy as np
 import scipy.linalg as spla
 import scipy.sparse as spsp

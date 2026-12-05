@@ -17,8 +17,9 @@ Demonstrates:
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 from rich.console import Console
@@ -26,17 +27,16 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_bounds
-from psierra.boundary import DirichletConstraint, DirichletManager
 from psierra.analysis import LinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager
+from psierra.boundary.selector import select_nodes_by_bounds
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
 from psierra.inverse import (
     MaterialParameterIdentifier,
-    IdentificationResult,
 )
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 
 install(show_locals=False)
 console = Console()
@@ -197,7 +197,7 @@ def main() -> None:
     t_cf = time.perf_counter() - t0_cf
     E_cf = res_closed_form.parameters["youngs_modulus"]
     err_cf = abs(E_cf - E_truth) / E_truth * 100.0
-    console.print(f"  [cyan]Method 1: Closed-Form Linear Least-Squares[/cyan]")
+    console.print("  [cyan]Method 1: Closed-Form Linear Least-Squares[/cyan]")
     console.print(
         f"    • Calibrated E   : [green]{E_cf:.1f}[/green] Pa ({E_cf / 1000.0:.4f} kPa) (Error: [green]{err_cf:.6f}%[/green])"
     )

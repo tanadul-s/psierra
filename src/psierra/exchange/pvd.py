@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
+
 import h5py
 import numpy as np
 import pyvista as pv

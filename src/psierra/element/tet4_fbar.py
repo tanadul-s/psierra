@@ -1,16 +1,17 @@
 from __future__ import annotations
+
 import numpy as np
 import scipy.sparse as spsp
 
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.material.base import Material
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.utility.indexing import compute_element_dofs
 from psierra.utility.assembly import (
-    create_coo_sparsity_indices,
     assemble_sparse_matrix,
     assemble_vector,
+    create_coo_sparsity_indices,
 )
+from psierra.utility.indexing import compute_element_dofs
 
 # Voigt index of the symmetric pair (I, J): order xx, yy, zz, xy, yz, zx.
 _VOIGT = np.array([[0, 3, 5], [3, 1, 4], [5, 4, 2]])

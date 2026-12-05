@@ -20,13 +20,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import pyvista as pv
-
 from _contact_reference import (
     point_segment_distance,
     point_triangle_distance,
     rotation_matrix,
     segment_segment_distance,
 )
+
 from psierra.contact.ccd import ConservativeAdvancement, ObstacleCCD, SurfaceCCD
 from psierra.contact.obstacle import (
     CapsuleObstacle,

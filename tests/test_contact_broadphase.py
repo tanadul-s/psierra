@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from _contact_reference import point_triangle_distance, rotation_matrix, segment_segment_distance
+
 from psierra.contact.broadphase import CandidatePairs, SpatialHashBroadPhase
 
 

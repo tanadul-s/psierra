@@ -10,10 +10,12 @@ for nonlinear finite element model order reduction:
 """
 
 from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Sequence
-import time
+
 import numpy as np
 import scipy.optimize as spopt
 
@@ -602,7 +604,7 @@ class ECSWOptimizer:
                     print(f"[ECSW] ⚠️ Cache load error ({e}). Recomputing ECSW optimization...")
 
         if verbose:
-            print(f"[ECSW] Assembling training matrix and computing optimal cubature weights...")
+            print("[ECSW] Assembling training matrix and computing optimal cubature weights...")
 
         A, b = compute_fn()
         optimizer = cls(tolerance=tolerance, max_elements=max_elements, verbose=verbose)

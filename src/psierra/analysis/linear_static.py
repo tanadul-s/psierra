@@ -1,14 +1,16 @@
 from __future__ import annotations
+
 from dataclasses import dataclass
 from pathlib import Path
-import numpy as np
 
-from psierra.domain.base import Domain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
-from psierra.solver.sparse_linear_solver import SparseLinearSolver, DirectSolver
-from psierra.analysis.base import Analysis
-from psierra.exchange.writer import SimulationWriter
+import numpy as np
 from rich import print
+
+from psierra.analysis.base import Analysis
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
+from psierra.domain.base import Domain
+from psierra.exchange.writer import SimulationWriter
+from psierra.solver.sparse_linear_solver import DirectSolver, SparseLinearSolver
 
 
 @dataclass

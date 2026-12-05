@@ -54,18 +54,19 @@ References:
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
 
 import numpy as np
+import scipy.linalg as spla
 import scipy.sparse as spsp
 import scipy.sparse.linalg as spspla
-import scipy.linalg as spla
 
 from psierra.domain.base import Domain
 from psierra.inverse.observation import (
-    SensorObservationOperator,
     ReducedSensorObservationOperator,
+    SensorObservationOperator,
 )
 from psierra.reduction.basis import PODBasis
 from psierra.reduction.model import ReducedLinearModel

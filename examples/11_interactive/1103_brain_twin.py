@@ -44,35 +44,30 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import time
-from typing import Any
+from pathlib import Path
 
 import numpy as np
 import pyvista as pv
+import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 from scipy.spatial import cKDTree
-import scipy.sparse as spsp
-import scipy.sparse.linalg as spspla
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.reduction import SnapshotManager
+from psierra.element import Tet4TotalLagrangian
 from psierra.inverse.observation import (
     SensorObservationOperator,
-    ReducedSensorObservationOperator,
 )
 from psierra.inverse.shape_sensing import (
-    FullOrderShapeSensingSolver,
     ReducedOrderShapeSensingSolver,
-    ShapeSensingResult,
 )
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
 
 install(show_locals=False)
 console = Console()
@@ -737,7 +732,7 @@ def main() -> None:
             hud_lines = [
                 "Simulation 1010: Interactive Hyper-Reduced Brain Shift Sensing",
                 f"  Tracking Modality [M]: {mod_label}",
-                f"  Burr Hole Trephine   : [X: -2.3, Y: 34.1, Z: 50.1] mm (Ø 20.0 mm)",
+                "  Burr Hole Trephine   : [X: -2.3, Y: 34.1, Z: 50.1] mm (Ø 20.0 mm)",
                 f"  Burr Normal Vector n : [{normal_burr[0]:+.3f}, {normal_burr[1]:+.3f}, {normal_burr[2]:+.3f}]",
                 "",
                 "Surgical Shift & Inverted Kinematics Telemetry",

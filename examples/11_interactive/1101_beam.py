@@ -18,32 +18,33 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import time
-from typing import Sequence
+from collections.abc import Sequence
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, Hookean, NeoHookean
+from psierra.analysis import InteractiveDynamicSimulation
+from psierra.boundary import DirichletConstraint, GravityLoad
+from psierra.boundary.selector import select_nodes_by_plane
+from psierra.damping import RayleighDamping
+from psierra.domain import SolidDomain
 from psierra.element import (
-    Tet4Linear,
-    Tet10Linear,
     Tet4Corotational,
+    Tet4Linear,
     Tet4TotalLagrangian,
     Tet4UpdatedLagrangian,
+    Tet10Linear,
     Tet10TotalLagrangian,
     Tet10UpdatedLagrangian,
 )
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_plane
-from psierra.boundary import DirichletConstraint, GravityLoad
-from psierra.damping import RayleighDamping
-from psierra.analysis import InteractiveDynamicSimulation, SimulationStats
 from psierra.exchange import SimulationWriter
+from psierra.material import Hookean, IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
 
 install(show_locals=False)
 console = Console()

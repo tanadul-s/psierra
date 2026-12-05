@@ -1,10 +1,10 @@
 from __future__ import annotations
+
 import numpy as np
 
 from psierra.element.base import Element
 from psierra.element.quadrature import get_tetrahedral_quadrature
 from psierra.material.base import Material
-
 
 # Exact analytical dimensionless reference mass matrix for canonical 10-node tetrahedron:
 # M_ref[i, j] = (1 / V_e) * \int_{Omega_e} N_i(X) * N_j(X) dV

@@ -11,31 +11,31 @@ Validates:
 """
 
 from __future__ import annotations
-from pathlib import Path
+
 import subprocess
 import sys
-import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 import pyvista as pv
-from scipy.spatial import cKDTree
 import scipy.sparse.linalg as spspla
+from scipy.spatial import cKDTree
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.reduction import SnapshotManager
+from psierra.element import Tet4Linear
 from psierra.inverse import (
-    SensorObservationOperator,
-    ReducedSensorObservationOperator,
-    ReducedOrderShapeSensingSolver,
     MaterialParameterIdentifier,
     ParameterBounds,
+    ReducedOrderShapeSensingSolver,
+    ReducedSensorObservationOperator,
+    SensorObservationOperator,
     StressFreeConfigurationSolver,
 )
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
 
 
 @pytest.fixture(scope="module")

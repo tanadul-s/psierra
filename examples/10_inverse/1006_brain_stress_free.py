@@ -30,30 +30,29 @@ Key Architecture:
 """
 
 from __future__ import annotations
+
 import argparse
 import os
-from pathlib import Path
 import time
-from typing import Any
+from pathlib import Path
 
 import numpy as np
 import pyvista as pv
+import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 from scipy.spatial import cKDTree
-import scipy.sparse.linalg as spspla
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
+from psierra.element import Tet4Linear
 from psierra.inverse import (
     StressFreeConfigurationSolver,
-    StressFreeResult,
 )
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
 
 install(show_locals=False)
 console = Console()
@@ -321,7 +320,7 @@ def main() -> None:
     console.print(comp_table)
 
     # Export VTU showing bias distribution and stress-free geometry
-    export_path = out_dir / f"result.vtu"
+    export_path = out_dir / "result.vtu"
     grid = scan_mesh.ugrid.copy()
     grid.point_data["MRI_Scan_Nodes"] = X_scan
     grid.point_data["StressFree_Nodes"] = X_0_star

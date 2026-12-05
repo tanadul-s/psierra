@@ -27,8 +27,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import pyvista as pv
-
-import psierra.contact.model as model_module
 from _contact_reference import (
     ImprovedMaxReference,
     barrier,
@@ -38,6 +36,8 @@ from _contact_reference import (
     segment_segment_distance,
     triangle_areas,
 )
+
+import psierra.contact.model as model_module
 from psierra.contact.model import ContactDiagnostics, ObstacleContact, SurfaceContact
 from psierra.contact.obstacle import (
     CapsuleObstacle,
@@ -625,7 +625,7 @@ def _model_terms(sc: SurfaceContact, x: np.ndarray) -> dict:
     return out
 
 
-def _reference_terms(ref: "_Combined", x: np.ndarray, self_contact: bool, alpha: float, dhat: float) -> dict:
+def _reference_terms(ref: _Combined, x: np.ndarray, self_contact: bool, alpha: float, dhat: float) -> dict:
     out = {}
     for (kind, _), (w, _, verts) in ref.improved.terms(x, self_contact, alpha, dhat).items():
         out[_row_key(kind, ref.rows[list(verts)])] = w

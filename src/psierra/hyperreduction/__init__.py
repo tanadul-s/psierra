@@ -16,32 +16,32 @@ Provides:
 """
 
 from psierra.hyperreduction.contact import ReducedObstacleContact
-from psierra.hyperreduction.ecsw import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
-    ECSWOptimizer,
-)
 from psierra.hyperreduction.contact_ecsw import (
-    ContactAwareReducedIntegrationDomain,
-    ContactAwareECSWTrainingMatrix,
     ContactAwareECSWOptimizer,
+    ContactAwareECSWTrainingMatrix,
     ContactAwareHyperReducedModel,
+    ContactAwareReducedIntegrationDomain,
 )
 from psierra.hyperreduction.deim import (
-    greedy_deim,
-    q_deim,
     DEIMForceBasis,
     ForceSnapshotManager,
     HyperReducedDEIMModel,
+    greedy_deim,
+    q_deim,
+)
+from psierra.hyperreduction.ecsw import (
+    ECSWOptimizer,
+    ECSWTrainingMatrix,
+    ReducedIntegrationDomain,
 )
 from psierra.hyperreduction.model import HyperReducedECSWModel
 from psierra.hyperreduction.solver import (
-    HyperReducedStaticSolver,
-    HyperReducedDynamicSolver,
     HyperReducedDynamicRelaxationSolver,
+    HyperReducedDynamicRelaxationStats,
+    HyperReducedDynamicSolver,
     HyperReducedQuasiStaticSolver,
     HyperReducedSolverStats,
-    HyperReducedDynamicRelaxationStats,
+    HyperReducedStaticSolver,
 )
 
 __all__ = [

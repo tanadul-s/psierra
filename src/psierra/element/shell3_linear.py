@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import numpy as np
 
 from psierra.element.shell3_base import Shell3Base

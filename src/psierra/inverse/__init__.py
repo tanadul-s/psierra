@@ -17,22 +17,22 @@ Provides:
 
 from psierra.inverse.observation import (
     DiscreteSensor,
-    SensorObservationOperator,
     ReducedSensorObservationOperator,
-)
-from psierra.inverse.shape_sensing import (
-    ShapeSensingResult,
-    FullOrderShapeSensingSolver,
-    ReducedOrderShapeSensingSolver,
+    SensorObservationOperator,
 )
 from psierra.inverse.parameter_identification import (
-    ParameterBounds,
     IdentificationResult,
     MaterialParameterIdentifier,
+    ParameterBounds,
+)
+from psierra.inverse.shape_sensing import (
+    FullOrderShapeSensingSolver,
+    ReducedOrderShapeSensingSolver,
+    ShapeSensingResult,
 )
 from psierra.inverse.stress_free import (
-    StressFreeResult,
     StressFreeConfigurationSolver,
+    StressFreeResult,
 )
 
 __all__ = [

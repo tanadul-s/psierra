@@ -41,51 +41,47 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import threading
 import time
-from typing import Literal
+from pathlib import Path
+
 import numpy as np
-import scipy.sparse as spsp
+import pyvista as pv
 import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
+from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
-from psierra.material import IsotropicElasticParameters, NeoHookean
-from psierra.element import Tet4TotalLagrangian, Shell3Corotational
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain, ShellDomain, CoupledSolidShellDomain
+from psierra.analysis import NonlinearStaticAnalysis
 from psierra.boundary import (
-    DirichletManager,
     DirichletConstraint,
+    DirichletManager,
     DOFConstraint,
     GravityLoad,
-    BuoyancyLoad,
-    HydrostaticPressureLoad,
     HertzPatchLoad,
 )
-from psierra.analysis import NonlinearStaticAnalysis
 from psierra.contact import ContactSurface, MeshObstacle, ObstacleContact, SphereObstacle
 from psierra.damping import RayleighDamping
-from psierra.reduction import SnapshotManager, PODBasis
+from psierra.domain import CoupledSolidShellDomain, ShellDomain, SolidDomain
+from psierra.element import Shell3Corotational, Tet4TotalLagrangian
 from psierra.exchange import SimulationWriter
+from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
     ECSWOptimizer,
+    ECSWTrainingMatrix,
+    ReducedIntegrationDomain,
 )
 from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.solver import (
     HyperReducedDynamicRelaxationSolver,
-    HyperReducedDynamicRelaxationStats,
     HyperReducedStaticSolver,
 )
-import pyvista as pv
-from scipy.spatial import cKDTree
+from psierra.material import IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import PODBasis
 
 install(show_locals=False)
 console = Console()

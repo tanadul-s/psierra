@@ -8,9 +8,9 @@ Provides:
 - ReducedLinearDynamicSolver: Sub-millisecond Generalized-alpha online dynamic solver.
 """
 
-from psierra.reduction.basis import PODBasis, SurfacePODBasis, EnrichedPODBasis
-from psierra.reduction.snapshots import SnapshotManager
+from psierra.reduction.basis import EnrichedPODBasis, PODBasis, SurfacePODBasis
 from psierra.reduction.model import ReducedLinearModel
+from psierra.reduction.snapshots import SnapshotManager
 from psierra.reduction.solver import (
     ReducedLinearDynamicSolver,
     ReducedLinearStaticSolver,

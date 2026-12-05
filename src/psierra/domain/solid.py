@@ -1,20 +1,22 @@
 from __future__ import annotations
-from pathlib import Path
-import numpy as np
-import scipy.sparse as spsp
-import pyvista as pv
 
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.mesh.surface import SurfaceMesh
-from psierra.material.base import Material
-from psierra.element.base import Element
+from pathlib import Path
+
+import numpy as np
+import pyvista as pv
+import scipy.sparse as spsp
+
 from psierra.domain.base import Domain
-from psierra.utility.indexing import compute_element_dofs
+from psierra.element.base import Element
+from psierra.material.base import Material
+from psierra.mesh.surface import SurfaceMesh
+from psierra.mesh.volumetric import VolumetricMesh
 from psierra.utility.assembly import (
-    create_coo_sparsity_indices,
     assemble_sparse_matrix,
     assemble_vector,
+    create_coo_sparsity_indices,
 )
+from psierra.utility.indexing import compute_element_dofs
 
 
 class SolidDomain(Domain):

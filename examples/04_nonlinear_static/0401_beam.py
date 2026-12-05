@@ -14,41 +14,42 @@ Demonstrates:
 """
 
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from psierra.material import (
-    IsotropicElasticParameters,
-    Hookean,
-    NeoHookean,
-    OgdenParameters,
-    Ogden,
-    HGOParameters,
-    HGO,
-)
-from psierra.element import (
-    Tet4Linear,
-    Tet4Corotational,
-    Tet4TotalLagrangian,
-    Tet4UpdatedLagrangian,
-    Tet4Fbar,
-    Tet10TotalLagrangian,
-)
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
+from psierra.analysis import LinearStaticAnalysis, NonlinearStaticAnalysis
 from psierra.boundary import (
-    select_nodes_by_plane,
     DirichletConstraint,
     DirichletManager,
     GravityLoad,
+    select_nodes_by_plane,
 )
-from psierra.analysis import NonlinearStaticAnalysis, LinearStaticAnalysis
-
+from psierra.domain import SolidDomain
+from psierra.element import (
+    Tet4Corotational,
+    Tet4Fbar,
+    Tet4Linear,
+    Tet4TotalLagrangian,
+    Tet4UpdatedLagrangian,
+    Tet10TotalLagrangian,
+)
+from psierra.material import (
+    HGO,
+    HGOParameters,
+    Hookean,
+    IsotropicElasticParameters,
+    NeoHookean,
+    Ogden,
+    OgdenParameters,
+)
+from psierra.mesh import VolumetricMesh
 
 # Why the SVK case stops before full load (measured 2026-12-02, see docs/07 §2.6):
 # Saint Venant-Kirchhoff stress in uniaxial compression peaks at stretch 1/sqrt(3)

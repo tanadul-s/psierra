@@ -58,3 +58,8 @@ ignore = [
 # Tests and examples add their own folder to sys.path before importing helpers.
 "tests/*" = ["E402"]
 "examples/*" = ["E402"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]

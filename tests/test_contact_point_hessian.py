@@ -33,8 +33,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import scipy.sparse as spsp
-
-import psierra.contact.model as model_module
 from _contact_reference import (
     barrier,
     grid_sheet,
@@ -43,9 +41,11 @@ from _contact_reference import (
     segment_segment_distance,
 )
 from _contact_solver_helpers import iso
+from test_contact_model import E_REF, _patch, _surface_contact
+
+import psierra.contact.model as model_module
 from psierra.contact.model import SurfaceContact, _TermGroup
 from psierra.contact.surface import ContactSurface
-from test_contact_model import E_REF, _patch, _surface_contact
 
 RHO = 0.3  # dhat_ratio of the shared patches (test_contact_model._surface_contact)
 ALPHAS = [1.0, 0.5]

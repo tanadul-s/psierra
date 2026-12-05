@@ -7,9 +7,9 @@ gives exact forces/tangents without depending on the finite element kernels.
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
-import xml.etree.ElementTree as ET
 
 import h5py
 import numpy as np

@@ -1,6 +1,7 @@
 from __future__ import annotations
+
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import meshio
 import numpy as np

@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 import scipy.sparse as spsp
@@ -8,12 +10,12 @@ from psierra.domain.base import Domain
 from psierra.element.base import Element
 from psierra.material.base import Material
 from psierra.mesh.surface import SurfaceMesh
-from psierra.utility.indexing import compute_element_dofs
 from psierra.utility.assembly import (
-    create_coo_sparsity_indices,
     assemble_sparse_matrix,
     assemble_vector,
+    create_coo_sparsity_indices,
 )
+from psierra.utility.indexing import compute_element_dofs
 
 
 class ShellDomain(Domain):

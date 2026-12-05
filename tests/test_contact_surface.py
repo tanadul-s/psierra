@@ -20,8 +20,8 @@ import warnings
 import numpy as np
 import pytest
 import pyvista as pv
-
 from _contact_reference import grid_sheet, triangle_areas
+
 from psierra.contact.surface import ContactSurface
 from psierra.domain.shell import ShellDomain
 from psierra.domain.solid import SolidDomain

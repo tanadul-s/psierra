@@ -27,34 +27,33 @@ Key Architecture:
 """
 
 from __future__ import annotations
+
 import argparse
 import os
-from pathlib import Path
 import time
-from typing import Sequence
+from pathlib import Path
 
 import numpy as np
 import pyvista as pv
+import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 from scipy.spatial import cKDTree
-import scipy.sparse.linalg as spspla
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.reduction import SnapshotManager
-from psierra.reduction.basis import PODBasis
+from psierra.element import Tet4Linear
 from psierra.inverse import (
-    SensorObservationOperator,
-    ReducedSensorObservationOperator,
     FullOrderShapeSensingSolver,
     ReducedOrderShapeSensingSolver,
+    ReducedSensorObservationOperator,
+    SensorObservationOperator,
 )
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.reduction import SnapshotManager
 
 install(show_locals=False)
 console = Console()
@@ -381,7 +380,7 @@ def main() -> None:
     console.print(results_table)
 
     # Export VTU for inspection in ParaView / 3D Slicer
-    export_path = out_dir / f"result.vtu"
+    export_path = out_dir / "result.vtu"
     grid = mesh.ugrid.copy()
     grid.point_data["Displacement_Truth"] = u_truth_3d
     grid.point_data["Displacement_ROM"] = res_rom.displacement_3d

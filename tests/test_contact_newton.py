@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from _contact_reference import point_triangle_distance, segment_segment_distance
 from _contact_solver_helpers import (
     SCENARIOS,
@@ -34,6 +33,7 @@ from _contact_solver_helpers import (
     scenario,
     top_bottom,
 )
+
 from psierra.analysis.newton import IncrementalPotential, IncrementalPotentialSolver, NewtonSettings
 from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
 from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis

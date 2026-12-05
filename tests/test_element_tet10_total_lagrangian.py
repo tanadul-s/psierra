@@ -10,12 +10,12 @@ Validates:
 """
 
 from __future__ import annotations
-import numpy as np
-import pytest
 
+import numpy as np
+
+from psierra.element.quadrature import get_tetrahedral_quadrature
 from psierra.element.tet10_linear import Tet10Linear
 from psierra.element.tet10_total_lagrangian import Tet10TotalLagrangian
-from psierra.element.quadrature import get_tetrahedral_quadrature
 from psierra.material.hookean import Hookean
 from psierra.material.neohookean import NeoHookean
 

@@ -1,18 +1,18 @@
 from __future__ import annotations
 
+from psierra.mesher.cad import is_gmsh_available, read_step
+from psierra.mesher.io import export_mesh, import_mesh, read_surface
+from psierra.mesher.order import (
+    compute_tet10_connectivity_and_points,
+    downgrade_tet10_to_tet4,
+    upgrade_tet4_to_tet10,
+)
+from psierra.mesher.reorder import compute_mesh_bandwidth, reorder_mesh_nodes
 from psierra.mesher.tetrahedral import (
-    TetrahedralMesher,
     TetMesher,
+    TetrahedralMesher,
     generate_tetrahedra,
 )
-from psierra.mesher.order import (
-    upgrade_tet4_to_tet10,
-    downgrade_tet10_to_tet4,
-    compute_tet10_connectivity_and_points,
-)
-from psierra.mesher.io import read_surface, export_mesh, import_mesh
-from psierra.mesher.cad import read_step, is_gmsh_available
-from psierra.mesher.reorder import reorder_mesh_nodes, compute_mesh_bandwidth
 
 __all__ = [
     "TetrahedralMesher",

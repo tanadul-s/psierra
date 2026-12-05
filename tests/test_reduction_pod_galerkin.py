@@ -4,26 +4,28 @@ and Linear Dynamic Model Order Reduction (MOR).
 """
 
 from __future__ import annotations
-from pathlib import Path
-import tempfile
-import numpy as np
-import scipy.sparse as spsp
-import pytest
 
-from psierra.reduction.snapshots import SnapshotManager
-from psierra.reduction.basis import PODBasis, SurfacePODBasis
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+import scipy.sparse as spsp
+
+from psierra.analysis import LinearDynamicAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
+from psierra.damping import RayleighDamping
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.reduction.basis import PODBasis
 from psierra.reduction.model import ReducedLinearModel
+from psierra.reduction.snapshots import SnapshotManager
 from psierra.reduction.solver import (
     ReducedLinearDynamicSolver,
     ReducedLinearStaticSolver,
 )
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
-from psierra.damping import RayleighDamping
-from psierra.analysis import LinearDynamicAnalysis
 
 
 class TestSnapshotManagerAndPersistence:

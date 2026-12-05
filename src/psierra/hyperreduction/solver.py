@@ -11,9 +11,12 @@ coordinates u_r in R^r:
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
+
 import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
+
 import numpy as np
 import scipy.linalg as spla
 

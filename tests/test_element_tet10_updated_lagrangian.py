@@ -1,10 +1,11 @@
 from __future__ import annotations
+
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from psierra.material import IsotropicElasticParameters, NeoHookean, Hookean
 from psierra.element import Tet10TotalLagrangian, Tet10UpdatedLagrangian
+from psierra.material import Hookean, IsotropicElasticParameters, NeoHookean
 
 
 @pytest.fixture

@@ -1,25 +1,25 @@
 from __future__ import annotations
-from pathlib import Path
+
 import tempfile
+from pathlib import Path
+
+import meshio
 import numpy as np
 import pytest
 import pyvista as pv
-import meshio
 
+from psierra.mesh.volumetric import VolumetricMesh
 from psierra.mesher import (
-    TetrahedralMesher,
     TetMesher,
-    generate_tetrahedra,
-    upgrade_tet4_to_tet10,
-    downgrade_tet10_to_tet4,
+    TetrahedralMesher,
     compute_tet10_connectivity_and_points,
-    read_surface,
     export_mesh,
+    generate_tetrahedra,
     import_mesh,
     is_gmsh_available,
     read_step,
+    upgrade_tet4_to_tet10,
 )
-from psierra.mesh.volumetric import VolumetricMesh
 
 
 class TestTetrahedralMesher:

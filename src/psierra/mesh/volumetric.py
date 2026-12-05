@@ -1,7 +1,8 @@
 from __future__ import annotations
+
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
-from collections.abc import Sequence
 
 import meshio
 import numpy as np

@@ -12,18 +12,19 @@ Provides Dirichlet partitioning, coordinate transformations, and instant
 """
 
 from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
-import numpy as np
-import scipy.sparse as spsp
 
-from psierra.domain.base import Domain
+import numpy as np
+
 from psierra.boundary.dirichlet import (
-    DirichletManager,
-    DirichletConstraint,
     DirichletBoundaryCondition,
+    DirichletConstraint,
+    DirichletManager,
 )
 from psierra.damping.rayleigh import RayleighDamping
+from psierra.domain.base import Domain
 from psierra.reduction.basis import PODBasis, SurfacePODBasis
 
 

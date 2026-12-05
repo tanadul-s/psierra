@@ -13,23 +13,24 @@ Validates:
 """
 
 from __future__ import annotations
+
 from pathlib import Path
-import time
+
 import numpy as np
 import pytest
 
-from psierra.material import IsotropicElasticParameters, Hookean, NeoHookean
-from psierra.element import Tet4Linear, Tet4TotalLagrangian
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_bounds
-from psierra.boundary import DirichletConstraint, DirichletManager
 from psierra.analysis import LinearStaticAnalysis, NonlinearStaticAnalysis
+from psierra.boundary import DirichletConstraint, DirichletManager
+from psierra.boundary.selector import select_nodes_by_bounds
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear, Tet4TotalLagrangian
 from psierra.inverse import (
-    ParameterBounds,
     IdentificationResult,
     MaterialParameterIdentifier,
+    ParameterBounds,
 )
+from psierra.material import Hookean, IsotropicElasticParameters, NeoHookean
+from psierra.mesh import VolumetricMesh
 
 
 @pytest.fixture(scope="module")
@@ -318,13 +319,13 @@ class TestAdversarialAndErrorHandling:
 
     def test_hyperreduced_parameter_identification(self) -> None:
         """Verifies online hyper-reduced parameter identification using ECSW cubature."""
-        from psierra.reduction import SnapshotManager
+        from psierra.boundary import DirichletConstraint, DirichletManager
         from psierra.hyperreduction import (
-            ReducedIntegrationDomain,
             HyperReducedECSWModel,
             HyperReducedStaticSolver,
+            ReducedIntegrationDomain,
         )
-        from psierra.boundary import DirichletManager, DirichletConstraint
+        from psierra.reduction import SnapshotManager
 
         # Use precomputed brain or beam MOR cache
         cache_dir = Path("data/mrbraintumor1/mor/0904_interactive_hyperreduced_brain_shift")

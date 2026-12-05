@@ -16,17 +16,19 @@ of interpolation DOFs and elements without iterating over the full mesh:
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-import time
-from typing import Any, Literal, Sequence
+from typing import Any, Literal
+
+import h5py
 import numpy as np
 import scipy.linalg as spla
-import h5py
 
-from psierra.domain.base import Domain
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint
+from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
+from psierra.domain.base import Domain
 from psierra.reduction.basis import PODBasis, SurfacePODBasis
 
 

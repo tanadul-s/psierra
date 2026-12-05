@@ -1,12 +1,13 @@
 from __future__ import annotations
+
 import numpy as np
 import pytest
 import scipy.sparse as spsp
 
 from psierra.solver.sparse_linear_solver import (
+    ConjugateGradientSolver,
     DirectSolver,
     FactorizedSolver,
-    ConjugateGradientSolver,
 )
 
 

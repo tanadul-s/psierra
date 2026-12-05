@@ -4,32 +4,32 @@ Hyper-Reduction Framework.
 """
 
 from __future__ import annotations
-from pathlib import Path
+
 import tempfile
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from psierra.mesh.volumetric import VolumetricMesh
-from psierra.material.parameters import IsotropicElasticParameters
-from psierra.material.hookean import Hookean
-from psierra.material.neohookean import NeoHookean
-from psierra.element.tet4_linear import Tet4Linear
-from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
-from psierra.domain.solid import SolidDomain
-from psierra.boundary import DirichletManager, DirichletConstraint, GravityLoad
+from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.boundary.selector import select_nodes_by_plane
 from psierra.damping.rayleigh import RayleighDamping
-from psierra.reduction.snapshots import SnapshotManager
+from psierra.domain.solid import SolidDomain
+from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.hyperreduction.ecsw import (
-    ReducedIntegrationDomain,
-    ECSWTrainingMatrix,
     ECSWOptimizer,
+    ECSWTrainingMatrix,
+    ReducedIntegrationDomain,
 )
 from psierra.hyperreduction.model import HyperReducedECSWModel
 from psierra.hyperreduction.solver import (
-    HyperReducedStaticSolver,
     HyperReducedDynamicSolver,
+    HyperReducedStaticSolver,
 )
+from psierra.material.neohookean import NeoHookean
+from psierra.material.parameters import IsotropicElasticParameters
+from psierra.mesh.volumetric import VolumetricMesh
+from psierra.reduction.snapshots import SnapshotManager
 
 
 @pytest.fixture

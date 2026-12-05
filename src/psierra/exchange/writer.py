@@ -1,13 +1,15 @@
 from __future__ import annotations
+
 from pathlib import Path
 from typing import Any, Literal
+
 import h5py
 import numpy as np
 
 from psierra.domain.base import Domain
 from psierra.exchange.checkpoint import SimulationCheckpoint
-from psierra.exchange.xdmf import XdmfWriter
 from psierra.exchange.pvd import PvdWriter
+from psierra.exchange.xdmf import XdmfWriter
 
 
 class SimulationWriter:

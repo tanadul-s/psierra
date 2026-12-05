@@ -17,8 +17,9 @@ Demonstrates full-field 3D continuous displacement reconstruction from sparse su
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 from rich.console import Console
@@ -26,21 +27,20 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.traceback import install
 
-from psierra.material import IsotropicElasticParameters, Hookean
-from psierra.element import Tet4Linear
-from psierra.mesh import VolumetricMesh
-from psierra.domain import SolidDomain
-from psierra.boundary.selector import select_nodes_by_bounds
+from psierra.analysis import InteractiveDynamicSimulation, LinearStaticAnalysis
 from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
-from psierra.analysis import LinearStaticAnalysis, InteractiveDynamicSimulation
+from psierra.boundary.selector import select_nodes_by_bounds
 from psierra.damping import RayleighDamping
-from psierra.reduction.basis import PODBasis
-from psierra.exchange import SimulationWriter
+from psierra.domain import SolidDomain
+from psierra.element import Tet4Linear
 from psierra.inverse import (
-    SensorObservationOperator,
     FullOrderShapeSensingSolver,
     ReducedOrderShapeSensingSolver,
+    SensorObservationOperator,
 )
+from psierra.material import Hookean, IsotropicElasticParameters
+from psierra.mesh import VolumetricMesh
+from psierra.reduction.basis import PODBasis
 
 install(show_locals=False)
 console = Console()

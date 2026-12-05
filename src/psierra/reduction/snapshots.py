@@ -19,9 +19,11 @@ Cumulative Energy Spectrum Criterion:
 """
 
 from __future__ import annotations
+
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
 import numpy as np
 import scipy.linalg as spla
 from rich import print
@@ -231,7 +233,7 @@ class SnapshotManager:
         compute_fn(manager)
 
         if manager.n_snapshots == 0:
-            raise RuntimeError(f"compute_fn failed to add any snapshots to SnapshotManager.")
+            raise RuntimeError("compute_fn failed to add any snapshots to SnapshotManager.")
 
         manager.save(path, **save_kwargs)
         if verbose:

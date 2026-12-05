@@ -1,13 +1,15 @@
 from __future__ import annotations
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+
 import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
 import numpy as np
-import scipy.sparse as sp
 import scipy.sparse.linalg as spspla
 
 from psierra.analysis.base import Analysis
-from psierra.boundary.dirichlet import DirichletManager, DirichletConstraint, DirichletBoundaryCondition
+from psierra.boundary.dirichlet import DirichletBoundaryCondition, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.base import Domain
 

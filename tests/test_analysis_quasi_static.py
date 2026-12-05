@@ -1,17 +1,16 @@
 from __future__ import annotations
-from pathlib import Path
-import numpy as np
-import pytest
 
-from psierra.domain.solid import SolidDomain
-from psierra.element import Tet4TotalLagrangian
-from psierra.material import NeoHookean, Viscoelastic, PronyTerm
-from psierra.mesh.volumetric import VolumetricMesh
+import numpy as np
+
+from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
+from psierra.analysis.quasi_static import QuasiStaticAnalysis
 from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.boundary.load import NodalForce
 from psierra.boundary.selector import select_nodes_by_plane
-from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
-from psierra.analysis.quasi_static import QuasiStaticAnalysis, QuasiStaticResult
+from psierra.domain.solid import SolidDomain
+from psierra.element import Tet4TotalLagrangian
+from psierra.material import NeoHookean, PronyTerm, Viscoelastic
+from psierra.mesh.volumetric import VolumetricMesh
 
 
 class TestQuasiStaticAnalysis:

@@ -1,12 +1,13 @@
 from __future__ import annotations
+
 import numpy as np
 
 from psierra.element.quadrature import get_tetrahedral_quadrature
 from psierra.element.tet10_base import Tet10Base
 from psierra.material.base import Material
 from psierra.utility.tensor import (
-    tensor_to_voigt_stress,
     compute_strain_pushforward_matrix,
+    tensor_to_voigt_stress,
 )
 
 
