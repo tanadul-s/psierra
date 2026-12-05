@@ -13,7 +13,7 @@ Demonstrates cutting-edge intraoperative neurosurgical simulation combining:
    - Dynamic CSF BuoyancyLoad (Archimedean 96.2% relief in intact state) and loss of buoyancy upon dural opening.
    - Hydrostatic pressure load across the cortical boundary.
    - Interactive key [B] cycling CSF Drainage: Drained (100% Sag) -> Partial (50%) -> Intact (Float).
-3. Dual Obstacle Penalty Contact (contact v2, contract §1.4 and §3.5):
+3. Dual Obstacle Penalty Contact (contract §1.4 and §3.5):
    - Obstacle 1: rigid skull ``MeshObstacle`` from the bone tetrahedra of skull.vtk. The segmented
      brain and skull overlap by up to 2 mm (330 surface vertices), so the inner bone surface is
      offset 2.2 mm into the bone (see ``prepare_skull_obstacle``).
@@ -154,7 +154,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--cache-dir",
         type=str,
-        default="data/mrbraintumor1/mor/0906_brain_contact_v2",
+        default="data/mrbraintumor1/mor/0906_brain_contact",
         help="Directory containing pre-computed brain shift snapshots and ECSW cubature archives",
     )
     parser.add_argument(
@@ -279,7 +279,7 @@ def _resolve_asset_path(rel_path: str) -> Path:
 
 
 # ------------------------------------------------------------------------------
-# Contact v2 helpers (skull data preparation, probe training patches, probe gate)
+# Contact helpers (skull data preparation, probe training patches, probe gate)
 # ------------------------------------------------------------------------------
 SKULL_INNER_OFFSET = 2.2  # [mm] see prepare_skull_obstacle
 PROBE_RADIUS = 10.0  # [mm] ball-tip indenter radius
@@ -1429,7 +1429,7 @@ def main() -> None:
 
             hud_lines = [
                 "Simulation 1303: Solid-Shell Brain Shift & Dual Contact",
-                "  Contact          : PENALTY (contact v2)",
+                "  Contact          : PENALTY",
                 f"  Skull Contact [V]: {skull_status}   | Indenter Contact [P]: {probe_status}",
                 f"  Active Contacts  : {sum(d.n_active for d in diags)} surface vertices",
                 f"  Max Penetration  : {max([d.max_penetration for d in diags], default=0.0):5.3f} mm",

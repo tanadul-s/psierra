@@ -179,13 +179,13 @@ Instead of forcing users to export and manage separate solid and shell `.vtu` fi
 
 ---
 
-## 5. Contact in the Assembled System (Contact v2)
+## 5. Contact in the Assembled System
 
 Contact is not assembled from per-pair "contact elements". It is a **potential** $E_c(\boldsymbol{x})$ of the stacked current nodal coordinates (shape `(n_nodes_total, 3)`), whose gradient and Hessian are scattered into the global force vector and stiffness matrix with the same COO machinery as in Section 1:
 
 $$\boldsymbol{f}_c = -\nabla E_c, \qquad \boldsymbol{K}_c = \nabla^2 E_c \;(\text{projected to positive semi-definite blocks}), \qquad \boldsymbol{K} = \boldsymbol{K}_{\text{int}} + \boldsymbol{K}_c .$$
 
-The chapter [12. Contact Mechanics v2](12_contact_mechanics_contracts_and_baselines.md) derives the barrier and penalty potentials, the improved max approximator, friction, CCD and the solver; this section only records how contact plugs into the assembly of this chapter.
+The chapter [12. Contact Mechanics](12_contact_mechanics_contracts_and_baselines.md) derives the barrier and penalty potentials, the improved max approximator, friction, CCD and the solver; this section only records how contact plugs into the assembly of this chapter.
 
 ### 5.1 Global DOF and node offsets
 

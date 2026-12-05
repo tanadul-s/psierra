@@ -6,11 +6,11 @@ and released under gravity, optionally tilted (pitch / roll), so the ears and
 head sag and can fold onto the body. The whole boundary surface is one
 self-contact surface.
 
-Contact v2 ``SurfaceContact(self_contact=True)``: barrier on the improved
+``SurfaceContact(self_contact=True)``: barrier on the improved
 max approximator (Li et al. 2023), topological pair
 exclusion only. No candidate node lists, exclusion rings, normal thresholds,
 orientation filters, smoothed normals, or thickness buffers (all removed in
-contact v2). Dynamics use the backward Euler incremental potential
+the contact rewrite). Dynamics use the backward Euler incremental potential
 (contract §3.3): stable and never adds energy, numerically dissipative.
 
 Example parameter (project rule 4): ``--dhat-ratio`` defaults to 0.08, not
@@ -53,7 +53,7 @@ from psierra.mesh import VolumetricMesh
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0804: bunny self-contact under gravity (contact v2)")
+    parser = argparse.ArgumentParser(description="Example 0804: bunny self-contact under gravity")
     parser.add_argument("--mesh", default="data/bunny1/mesh/bunny1.vtk", help="Volumetric bunny mesh")
     parser.add_argument("--steps", type=int, default=25, help="Time steps (default: 25)")
     parser.add_argument("--dt", type=float, default=0.02, help="Time step [s] (default: 0.02)")
@@ -81,7 +81,7 @@ def main() -> None:
             "[bold cyan]Example 0804: Self-Contact — Soft Bunny Under Gravity[/bold cyan]\n"
             f"[dim]E = {args.youngs_modulus:g} Pa | pitch {args.pitch}° roll {args.roll}° | "
             f"{args.steps} × {args.dt} s | ρ_d = {args.dhat_ratio}[/dim]",
-            title="[bold blue]project-sierra — Contact v2[/bold blue]",
+            title="[bold blue]project-sierra — Contact[/bold blue]",
             border_style="cyan",
         )
     )

@@ -28,8 +28,8 @@ import numpy as np
 import pytest
 
 import psierra.contact.friction as friction_module
-from _contact_v2_reference import grid_sheet, rotation_matrix
-from _contact_v2_solver_helpers import DirichletManager, neohookean_block, top_bottom
+from _contact_reference import grid_sheet, rotation_matrix
+from _contact_solver_helpers import DirichletManager, neohookean_block, top_bottom
 from psierra.analysis.newton import IncrementalPotential, IncrementalPotentialSolver, NewtonSettings
 from psierra.contact.model import ObstacleContact, SurfaceContact
 from psierra.contact.obstacle import PlaneObstacle, SphereObstacle

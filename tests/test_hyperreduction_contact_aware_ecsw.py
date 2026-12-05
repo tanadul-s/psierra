@@ -26,7 +26,7 @@ import pytest
 import scipy.sparse as spsp
 
 sys.path.insert(0, str(Path(__file__).parent))
-from _contact_v2_solver_helpers import neohookean_block  # noqa: E402
+from _contact_solver_helpers import neohookean_block  # noqa: E402
 
 from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis  # noqa: E402
 from psierra.boundary.dirichlet import DirichletManager  # noqa: E402

@@ -1,6 +1,6 @@
 """Triangulated contact surface of one body, mapped into global coordinates and DOFs.
 
-Contact v2, Phase 2 (see ``.agents/contracts/contact_v2.md`` §2.1).
+Contact (see ``.agents/contracts/contact.md`` §2.1).
 
 A ``ContactSurface`` is the boundary triangulation that the contact potentials
 act on. It stores, per surface vertex, the row of the global stacked coordinate

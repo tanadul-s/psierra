@@ -1,4 +1,4 @@
-"""Point–edge and point–point squared-distance kernels (contact v2, contract §1.2, §1.3a).
+"""Point–edge and point–point squared-distance kernels (contract §1.2, §1.3a).
 
 Independent verification of ``PointEdgeDistance`` and ``PointPointDistance``:
 
@@ -12,7 +12,7 @@ Independent verification of ``PointEdgeDistance`` and ``PointPointDistance``:
 - central finite differences of the kernel itself (value -> gradient, gradient
   -> Hessian) on every branch, with stencils that cross a branch boundary
   excluded;
-- the clamped-projection distance of ``_contact_v2_reference`` and a dense
+- the clamped-projection distance of ``_contact_reference`` and a dense
   sampling of the segment refined by bounded scalar minimization;
 - C¹ continuity across the branch boundaries t* = 0 and t* = 1 (value and
   gradient jump vanish linearly with the offset; the Hessian is allowed to jump);
@@ -28,7 +28,7 @@ import pytest
 from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation
 
-from _contact_v2_reference import point_segment_distance
+from _contact_reference import point_segment_distance
 from psierra.contact.distance import (
     PointEdgeBranch,
     PointEdgeDistance,

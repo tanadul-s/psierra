@@ -1,4 +1,4 @@
-"""Shared builders and instrumentation for the contact-v2 Phase 3 solver tests.
+"""Shared builders and instrumentation for the contact solver tests.
 
 ``LineSearchRecorder`` wraps ``IncrementalPotentialSolver._line_search`` (tests
 only) and records, for every accepted step, whether it was a prescribed

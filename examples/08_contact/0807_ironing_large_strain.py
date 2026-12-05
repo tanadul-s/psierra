@@ -12,7 +12,7 @@ Setup:
 - Slider: cylinder of radius R = 3.5 mm and length 5 mm with axis along y,
   starting ``--gap`` above the slab. Its top nodes are driven:
   phase 1 down by gap + δz, phase 2 along x by ``--sliding-distance``.
-- Contact v2 ``SurfaceContact`` (barrier, improved max approximator) with
+- ``SurfaceContact`` (barrier, improved max approximator) with
   lagged smoothed Coulomb friction (contract §1.6), default parameters.
 
 Verification (printed per step and summarised):
@@ -63,7 +63,7 @@ from psierra.multibody import MultiBodySystem
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0807: two-body ironing with Coulomb friction (contact v2)")
+    parser = argparse.ArgumentParser(description="Example 0807: two-body ironing with Coulomb friction")
     parser.add_argument("--friction", type=float, default=0.25, help="Coulomb coefficient μ (default: 0.25)")
     parser.add_argument("--indentation", type=float, default=0.15, help="Indentation δz after first touch [mm] (default: 0.15)")
     parser.add_argument("--sliding-distance", type=float, default=3.0, help="Sliding distance [mm] (default: 3)")
@@ -122,7 +122,7 @@ def main() -> None:
             "[bold cyan]Example 0807: Two-Body Ironing with Coulomb Friction[/bold cyan]\n"
             f"[dim]μ = {mu} | δz = {args.indentation} mm | slide {args.sliding_distance} mm | "
             f"{args.indent_steps}+{args.slide_steps} steps | default contact parameters[/dim]",
-            title="[bold blue]project-sierra — Contact v2[/bold blue]",
+            title="[bold blue]project-sierra — Contact[/bold blue]",
             border_style="cyan",
         )
     )

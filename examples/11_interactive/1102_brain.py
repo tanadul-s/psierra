@@ -13,7 +13,7 @@ Demonstrates cutting-edge intraoperative neurosurgical static equilibrium simula
    - Dynamic CSF BuoyancyLoad (Archimedean 96.2% relief in intact state) and loss of buoyancy upon dural opening.
    - Hydrostatic pressure load across the cortical boundary.
    - Interactive key [B] cycling CSF Drainage: Drained (100% Sag) -> Partial (50%) -> Intact (Float).
-3. Dual Obstacle Penalty Contact (contact v2, contract §1.4 and §3.5):
+3. Dual Obstacle Penalty Contact (contract §1.4 and §3.5):
    - Obstacle 1: rigid skull ``MeshObstacle`` from the bone tetrahedra of skull.vtk; the inner bone
      surface is offset 2.2 mm because the segmented brain and skull overlap by up to 2 mm
      (see ``prepare_skull_obstacle``).
@@ -172,7 +172,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--cache-dir",
         type=str,
-        default="data/mrbraintumor1/mor/1102_brain_contact_v2",
+        default="data/mrbraintumor1/mor/1102_brain_contact",
         help="Directory containing pre-computed brain shift snapshots and ECSW cubature archives",
     )
     parser.add_argument(
@@ -468,7 +468,7 @@ class ThreadSafeNavigatorState:
 
 
 # ------------------------------------------------------------------------------
-# Contact v2 helpers (skull data preparation, probe training patches, probe gate)
+# Contact helpers (skull data preparation, probe training patches, probe gate)
 # ------------------------------------------------------------------------------
 SKULL_INNER_OFFSET = 2.2  # [mm] see prepare_skull_obstacle
 PROBE_RADIUS = 10.0  # [mm] ball-tip indenter radius
@@ -1849,7 +1849,7 @@ def main() -> None:
             hud_lines = [
                 "Simulation 1304: Solid-Shell Brain Shift via Dynamic Relaxation",
                 f"  DR Method [M]        : {snap['dr_damping'].upper()} ({mode_display} [T])",
-                "  Contact              : PENALTY (contact v2)",
+                "  Contact              : PENALTY",
                 f"  Skull Contact [V]    : {skull_status}",
                 f"  Indenter Contact [P] : {probe_status}",
                 f"  Active Contacts      : {snap['num_active_contacts']} surface vertices",

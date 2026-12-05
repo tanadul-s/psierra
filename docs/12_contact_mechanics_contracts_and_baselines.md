@@ -1,4 +1,4 @@
-# 12. Contact Mechanics v2: Barrier and Penalty Potentials, Incremental-Potential Solver, Reduced Contact
+# 12. Contact Mechanics: Barrier and Penalty Potentials, Incremental-Potential Solver, Reduced Contact
 
 This chapter documents the contact stack that replaced the earlier node-to-segment / mortar / augmented-Lagrangian implementation. It follows the usual chain (strong form, potential form, discretization, linearization, solver, reduction, verification) and every equation is tied to the method that implements it. Symbols match the docstrings in `src/psierra/contact/`, `src/psierra/analysis/newton.py` and `src/psierra/hyperreduction/contact.py`.
 
@@ -10,7 +10,7 @@ This chapter documents the contact stack that replaced the earlier node-to-segme
 
 ## 0. History: why the old stack was replaced
 
-The previous stack (`RigidContact`, `DeformableContact`, `SelfContact`, `MortarContact`, the `psierra.collision` package, augmented Lagrangian / Uzawa multipliers, rebound relaxation, contact-aware line search) was deleted, not aliased. The review recorded in `.agents/contracts/contact_v2.md` found that several of its documented properties were not true (mortar momentum balance on partial overlaps, smoothed-normal gradients, friction anchors under augmentation), and that the line search and multiplier clipping masked instabilities instead of removing them. The rewrite has one rule: each kernel is a **smooth potential** with analytical gradient and Hessian that is checked against finite differences, and the solver minimizes a **merit function** (the incremental potential) so that line-search acceptance has a mathematical meaning.
+The previous stack (`RigidContact`, `DeformableContact`, `SelfContact`, `MortarContact`, the `psierra.collision` package, augmented Lagrangian / Uzawa multipliers, rebound relaxation, contact-aware line search) was deleted, not aliased. The review recorded in `.agents/contracts/contact.md` found that several of its documented properties were not true (mortar momentum balance on partial overlaps, smoothed-normal gradients, friction anchors under augmentation), and that the line search and multiplier clipping masked instabilities instead of removing them. The rewrite has one rule: each kernel is a **smooth potential** with analytical gradient and Hessian that is checked against finite differences, and the solver minimizes a **merit function** (the incremental potential) so that line-search acceptance has a mathematical meaning.
 
 ---
 
@@ -26,7 +26,7 @@ $$g_N \ge 0, \qquad p_N \ge 0, \qquad p_N\, g_N = 0, \qquad \|\boldsymbol{t}_T\|
 
 ### 1.2 Potential form (regularized contact)
 
-Contact v2 replaces the inequalities by a smooth contact energy $E_c(\boldsymbol{x})$ of the current contact-vertex coordinates $\boldsymbol{x}$, so that equilibrium is the stationarity of a total potential
+The contact model replaces the inequalities by a smooth contact energy $E_c(\boldsymbol{x})$ of the current contact-vertex coordinates $\boldsymbol{x}$, so that equilibrium is the stationarity of a total potential
 
 $$\Pi(\boldsymbol{u}) = \Pi_{\text{int}}(\boldsymbol{u}) - \boldsymbol{f}_{\text{ext}}^T \boldsymbol{u} + E_c(\boldsymbol{x}(\boldsymbol{u})) + E_f(\boldsymbol{x}(\boldsymbol{u})),
 \qquad \nabla \Pi = \boldsymbol{f}_{\text{int}} - \boldsymbol{f}_{\text{ext}} + \nabla E_c + \nabla E_f = \boldsymbol{0}.$$
@@ -90,7 +90,7 @@ Documented limits of the kernel (from the module docstring): for edge pairs with
 
 ### 2.3 Broad phase (`broadphase.py`)
 
-[`SpatialHashBroadPhase.find_candidates`](../src/psierra/contact/broadphase.py#L68) returns a **superset** of the primitive pairs with distance $<\delta$ at $\boldsymbol{x}$, or that come within $\delta$ somewhere on the swept path $\boldsymbol{x} + t\,\mathrm{d}\boldsymbol{x}$, $t\in[0,1]$. Each vertex, edge and triangle gets an axis-aligned box containing it along the whole path (the hull of the boxes at $\boldsymbol{x}$ and $\boldsymbol{x}+\mathrm{d}\boldsymbol{x}$, valid because every point is a convex combination of vertices), inflated by $\delta/2$ per side; two primitives at distance $<\delta$ have overlapping boxes. Boxes are registered in a uniform hash grid (cell = max of $\delta$ and the mean box extent), pairs are formed per cell with NumPy sort/unique, duplicates and hash false positives are removed by an exact box test. Cost grows as (extent/cell)$^3$ for a very large swept box. Ericson §7.1. Tests compare against brute force (`tests/test_contact_v2_broadphase.py`: static and swept supersets).
+[`SpatialHashBroadPhase.find_candidates`](../src/psierra/contact/broadphase.py#L68) returns a **superset** of the primitive pairs with distance $<\delta$ at $\boldsymbol{x}$, or that come within $\delta$ somewhere on the swept path $\boldsymbol{x} + t\,\mathrm{d}\boldsymbol{x}$, $t\in[0,1]$. Each vertex, edge and triangle gets an axis-aligned box containing it along the whole path (the hull of the boxes at $\boldsymbol{x}$ and $\boldsymbol{x}+\mathrm{d}\boldsymbol{x}$, valid because every point is a convex combination of vertices), inflated by $\delta/2$ per side; two primitives at distance $<\delta$ have overlapping boxes. Boxes are registered in a uniform hash grid (cell = max of $\delta$ and the mean box extent), pairs are formed per cell with NumPy sort/unique, duplicates and hash false positives are removed by an exact box test. Cost grows as (extent/cell)$^3$ for a very large swept box. Ericson §7.1. Tests compare against brute force (`tests/test_contact_broadphase.py`: static and swept supersets).
 
 ---
 
@@ -112,7 +112,7 @@ A barrier alone does not prevent a discrete step from tunnelling through $s = 0$
 
 ### 3.2 Why a plain sum over pairs is wrong
 
-Summing $b$ over all point–triangle and edge–edge candidates counts one geometric feature several times: a point at fixed gap above a flat mesh receives 2× the force above an edge and 6× above a vertex (point–triangle terms only), plus a spurious tangential force on a frictionless plane. The defect does not vanish under refinement at fixed $\hat d/h$ (Li et al. 2023, §9.2.1). Contact v2 therefore uses the improved max approximator.
+Summing $b$ over all point–triangle and edge–edge candidates counts one geometric feature several times: a point at fixed gap above a flat mesh receives 2× the force above an edge and 6× above a vertex (point–triangle terms only), plus a spurious tangential force on a frictionless plane. The defect does not vanish under refinement at fixed $\hat d/h$ (Li et al. 2023, §9.2.1). The contact model therefore uses the improved max approximator.
 
 ### 3.3 Improved max approximator (`SurfaceContact`)
 
@@ -144,9 +144,9 @@ $\Psi_s$ contains correction terms with negative weight, so projecting each pair
 
 $$\boldsymbol{H}_c = \sum_x \mathcal{P}\Big(\sum_{k \ni x} \nabla^2 E_k\Big) \;[+\; \text{edge–edge terms projected one by one for } \alpha<1],\qquad \mathcal{P}(\boldsymbol{H}) = \boldsymbol{V}\max(\boldsymbol{\Lambda},0)\boldsymbol{V}^T .$$
 
-Implementation: [`_point_projected_hessian`](../src/psierra/contact/model.py#L641) buckets points by their number of distinct vertices $m$, builds padded $(P, 3m, 3m)$ blocks with `np.add.at` and projects them with one batched `eigh` ([`_Assembly.project_psd`](../src/psierra/contact/model.py#L103)). Tested (`tests/test_contact_v2_point_hessian.py`): the matrix equals an independent per-point reference, is symmetric PSD and a majorant of the exact Hessian ($\boldsymbol{K}_{\text{proj}} - \nabla^2E \succeq 0$); curvature along random directions is 1.0–1.4× of finite differences at $\alpha=1$ (per-term projection: 1.6–12.7×). Known limits (strict `xfail`s): for $\alpha<1$ the $\Psi_w$ corrections are grouped with the point instead of their edge, so the matrix is coarser (relative error ~3 versus 0.2–0.3 at $\alpha=1$); and the **exact** Hessian is wrong laterally when a point lies exactly above a vertex or an edge midpoint of the other surface (distance branches tie), while the gradient is correct.
+Implementation: [`_point_projected_hessian`](../src/psierra/contact/model.py#L641) buckets points by their number of distinct vertices $m$, builds padded $(P, 3m, 3m)$ blocks with `np.add.at` and projects them with one batched `eigh` ([`_Assembly.project_psd`](../src/psierra/contact/model.py#L103)). Tested (`tests/test_contact_point_hessian.py`): the matrix equals an independent per-point reference, is symmetric PSD and a majorant of the exact Hessian ($\boldsymbol{K}_{\text{proj}} - \nabla^2E \succeq 0$); curvature along random directions is 1.0–1.4× of finite differences at $\alpha=1$ (per-term projection: 1.6–12.7×). Known limits (strict `xfail`s): for $\alpha<1$ the $\Psi_w$ corrections are grouped with the point instead of their edge, so the matrix is coarser (relative error ~3 versus 0.2–0.3 at $\alpha=1$); and the **exact** Hessian is wrong laterally when a point lies exactly above a vertex or an edge midpoint of the other surface (distance branches tie), while the gradient is correct.
 
-**Verified properties** (`tests/test_contact_v2_model.py`): gradient and Hessian equal central differences (`test_surface_gradient_and_hessian_match_finite_differences`); forces conserve linear and angular momentum, including under large rigid motion (`test_surface_forces_conserve_linear_and_angular_momentum`, `test_momentum_balance_under_large_rigid_motion`); `compute_*` methods are pure (`test_compute_methods_are_pure`).
+**Verified properties** (`tests/test_contact_model.py`): gradient and Hessian equal central differences (`test_surface_gradient_and_hessian_match_finite_differences`); forces conserve linear and angular momentum, including under large rigid motion (`test_surface_forces_conserve_linear_and_angular_momentum`, `test_momentum_balance_under_large_rigid_motion`); `compute_*` methods are pure (`test_compute_methods_are_pure`).
 
 ---
 
@@ -158,7 +158,7 @@ Method ([`ConservativeAdvancement.compute`](../src/psierra/contact/ccd.py#L100),
 
 $$l_p = \|\boldsymbol{p}_0\| + \max_{i=1..3}\|\boldsymbol{p}_i\|\ \ (\text{point–triangle}), \qquad l_p = \max(\|\boldsymbol{p}_0\|,\|\boldsymbol{p}_1\|) + \max(\|\boldsymbol{p}_2\|,\|\boldsymbol{p}_3\|)\ \ (\text{edge–edge}),$$
 
-so $d(t_k + \tau) \ge d(t_k) - l_p \tau$. A second bound handles sliding (separating-axis projection onto the unit direction between the closest points: pure tangential motion gives an unbounded step). The iteration is $t_{k+1} = t_k + c\,\max\!\big((d(t_k) - g)/l_p,\ \tau_{\text{axis}}\big)$ with $c = 0.99$, stopping when $t \ge 1$, when little room is left ($d - g \le 0.05\,(d(0) - g)$) or at `max_iterations`. All pairs advance together as NumPy arrays. This variant keeps $d \ge (1-\eta)d(0)$ on the **whole** interval, not only at its end, and is conservative: $\alpha$ may be smaller than the true first contact time. Entry points: [`SurfaceCCD.compute_point_triangle`](../src/psierra/contact/ccd.py#L180), [`SurfaceCCD.compute_edge_edge`](../src/psierra/contact/ccd.py#L196), [`ObstacleCCD.compute`](../src/psierra/contact/ccd.py#L224). Tests: step safe on the whole interval for adversarial paths, head-on cases not overly conservative, sliding not capped (`tests/test_contact_v2_ccd.py`).
+so $d(t_k + \tau) \ge d(t_k) - l_p \tau$. A second bound handles sliding (separating-axis projection onto the unit direction between the closest points: pure tangential motion gives an unbounded step). The iteration is $t_{k+1} = t_k + c\,\max\!\big((d(t_k) - g)/l_p,\ \tau_{\text{axis}}\big)$ with $c = 0.99$, stopping when $t \ge 1$, when little room is left ($d - g \le 0.05\,(d(0) - g)$) or at `max_iterations`. All pairs advance together as NumPy arrays. This variant keeps $d \ge (1-\eta)d(0)$ on the **whole** interval, not only at its end, and is conservative: $\alpha$ may be smaller than the true first contact time. Entry points: [`SurfaceCCD.compute_point_triangle`](../src/psierra/contact/ccd.py#L180), [`SurfaceCCD.compute_edge_edge`](../src/psierra/contact/ccd.py#L196), [`ObstacleCCD.compute`](../src/psierra/contact/ccd.py#L224). Tests: step safe on the whole interval for adversarial paths, head-on cases not overly conservative, sliding not capped (`tests/test_contact_ccd.py`).
 
 The Newton solver calls `update_candidates(x, dx)` with the search direction before the line search so the candidate set covers every trial state ([`IncrementalPotentialSolver._line_search`](../src/psierra/analysis/newton.py#L427)).
 
@@ -193,7 +193,7 @@ Both are evaluated per candidate vertex $i$ with area weight $A_i$ (full, not ha
   $$E = \tfrac12 k_n \sum_i A_i \langle -\phi_i\rangle^2,\quad k_n = \frac{\hat\kappa E_{\text{ref}}}{\bar h},\quad \nabla E = k_n A_i\,\phi_i\nabla\phi_i\ (\phi_i<0),\quad \nabla^2 E = k_n A_i\big(\nabla\phi\nabla\phi^T + \phi\nabla^2\phi\big).$$
   No force for $\phi \ge 0$; an open mesh pushes only toward its $+$normal side. No step limit (`compute_max_step` returns 1). The $\phi\nabla^2\phi$ term is negative for a convex obstacle; the per-vertex $3\times3$ Hessian is clamped to PSD by [`ObstacleContact.compute_hessian`](../src/psierra/contact/model.py#L961), which therefore **over-estimates** the exact curvature for curved obstacles (relative error $\sqrt2 t/\sqrt{1+2t^2}$ for a sphere, $t = \delta/(R-\delta)$; strict `xfail` in `tests/test_hyperreduction_reduced_contact.py`); it is exact for flat obstacles.
 
-Tests (`tests/test_contact_v2_model.py`): closed-form energy, finite-difference gradient and Hessian, swept-candidate superset, barrier rejects penetration while penalty accepts it, no positive-gap force for the penalty.
+Tests (`tests/test_contact_model.py`): closed-form energy, finite-difference gradient and Hessian, swept-candidate superset, barrier rejects penetration while penalty accepts it, no positive-gap force for the penalty.
 
 ### 5.3 Diagnostics
 
@@ -234,7 +234,7 @@ Because $\boldsymbol{w}\boldsymbol{w}^T$ is rank-one PSD, projecting the $3\time
 
 $$\Pi(\boldsymbol{u}) = \Pi_{\text{int}}(\boldsymbol{u}) + \tfrac12\boldsymbol{u}^T\boldsymbol{A}\boldsymbol{u} - \boldsymbol{\ell}^T\boldsymbol{u} + \sum_c E_c(\boldsymbol{x}(\boldsymbol{u})),$$
 
-with gradient $\boldsymbol{g} = \boldsymbol{f}_{\text{int}} + \boldsymbol{A}\boldsymbol{u} - \boldsymbol{\ell} + \sum\nabla E_c$ (the negative residual) and Hessian $\boldsymbol{K} = \boldsymbol{K}_{\text{int}} + \boldsymbol{A} + \sum\nabla^2E_c$ ([`compute_energy`](../src/psierra/analysis/newton.py#L178), [`compute_gradient`](../src/psierra/analysis/newton.py#L188), [`compute_hessian`](../src/psierra/analysis/newton.py#L204)). $\Pi_{\text{int}}$ is `Domain.compute_strain_energy()` (Hookean = Saint Venant–Kirchhoff; NeoHookean, Mooney–Rivlin, Yeoh, Ogden, HGO; elements and domains sum $\Psi(\boldsymbol{F})\,w_{gp}J_0$; `tests/test_contact_v2_strain_energy.py` checks $\nabla\Pi_{\text{int}} = \boldsymbol{f}_{\text{int}}$ by finite differences). Statics: $\boldsymbol{A}=\boldsymbol{0}$, $\boldsymbol{\ell} = \lambda\boldsymbol{f}_{\text{ext}}$ ([`NonlinearStaticAnalysis`](../src/psierra/analysis/nonlinear_static.py#L42)).
+with gradient $\boldsymbol{g} = \boldsymbol{f}_{\text{int}} + \boldsymbol{A}\boldsymbol{u} - \boldsymbol{\ell} + \sum\nabla E_c$ (the negative residual) and Hessian $\boldsymbol{K} = \boldsymbol{K}_{\text{int}} + \boldsymbol{A} + \sum\nabla^2E_c$ ([`compute_energy`](../src/psierra/analysis/newton.py#L178), [`compute_gradient`](../src/psierra/analysis/newton.py#L188), [`compute_hessian`](../src/psierra/analysis/newton.py#L204)). $\Pi_{\text{int}}$ is `Domain.compute_strain_energy()` (Hookean = Saint Venant–Kirchhoff; NeoHookean, Mooney–Rivlin, Yeoh, Ogden, HGO; elements and domains sum $\Psi(\boldsymbol{F})\,w_{gp}J_0$; `tests/test_contact_strain_energy.py` checks $\nabla\Pi_{\text{int}} = \boldsymbol{f}_{\text{int}}$ by finite differences). Statics: $\boldsymbol{A}=\boldsymbol{0}$, $\boldsymbol{\ell} = \lambda\boldsymbol{f}_{\text{ext}}$ ([`NonlinearStaticAnalysis`](../src/psierra/analysis/nonlinear_static.py#L42)).
 
 **Dynamics = backward Euler as an incremental potential.** With contact, [`NonlinearDynamicAnalysis`](../src/psierra/analysis/nonlinear_dynamic.py#L38) minimizes per step
 
@@ -325,14 +325,14 @@ Implemented by [`HertzSphereContact.contact_radius`](../src/psierra/verification
 
 | Example | Setup | Result recorded in the contract / script |
 |---|---|---|
-| [`0801`](../examples/08_contact/0801_beam_floor_penalty.py) | silicone cantilever (E = 21 kPa, NeoHookean) onto a rigid `MeshObstacle` floor or a deformable `SurfaceContact` floor; static or dynamic (backward Euler); default parameters | 4 cases converge; with the per-point projection the deformable case needs 82 / 57 iterations instead of 137 / 109 |
+| [`0801`](../examples/08_contact/0801_beam_floor_barrier.py) | silicone cantilever (E = 21 kPa, NeoHookean) onto a rigid `MeshObstacle` floor or a deformable `SurfaceContact` floor; static or dynamic (backward Euler); default parameters | 4 cases converge; with the per-point projection the deformable case needs 82 / 57 iterations instead of 137 / 109 |
 | [`0803`](../examples/08_contact/0803_cuboid_self_contact.py) | closing a 5 mm slit by displacement control (self-contact) | converges all 16 steps (≤ 13 iterations each); minimum distance stays > 0 |
 | [`0804`](../examples/08_contact/0804_bunny_self_contact.py) | soft bunny sagging under gravity, backward Euler | converges 25/25 steps, 144 total iterations; needs $\rho_d = 0.08$ (a sliver face of altitude 0.87 × 0.1 $\bar h$ makes 0.1 not acceptable; the library warns at 0.1) |
 | [`0805`](../examples/08_contact/0805_hertz_sphere_contact.py) | rigid sphere on a Tet10 quarter block vs Hertz; needs $\rho_d = 0.001$ (the barrier gap must be small against $\delta$) | tester benchmark, same mesh: force +14.2 / +7.0 / +4.9 %, radius +3.2 / +1.3 / +0.7 % at $\rho_d$ = 0.01 / 0.003 / 0.001 (same-mesh penalty limit F +3.8 %); a re-run of the script on 2026-12-02 (default Tet10, $\rho_d=0.001$, 20,577 DOFs): F = 3228 µN vs Hertz 3076.9 µN (**+4.91 %**), a = 1.007 mm vs 1.000 mm from $\delta$ (**+0.70 %**) and −0.89 % against $a(F_{FE})$, minimum sphere–surface distance 6.14e-4 mm < $\hat d$ = 6.56e-4 mm, 27 active vertices, 38 Newton iterations; Tet4 (`--order 1`) is about 25 % stiff in F |
 | [`0806`](../examples/08_contact/0806_frictional_stick_slip.py) | block sliding to a stop on a plane, $\epsilon_v = 10^{-3}v_0$ | deceleration −0.12 % and stop time +0.26 % vs $a=-\mu g$ (contract); stopping distance about $v_0\Delta t/2$ short (backward Euler); after stopping the block recoils elastically about a fixed position |
 | [`0807`](../examples/08_contact/0807_ironing_large_strain.py) | stiffer half-cylinder dragged over a softer slab, $\mu = 0.25$, `SurfaceContact` + lagged friction | converges 11/11 steps; mean $|F_x|/F_z = 0.238$ for $\mu = 0.25$, single sliding steps 0.19–0.28 (not exactly $\mu$: tilted normals on the curved interface, ploughing); friction work negative in every sliding step |
 
-Friction and dynamics benchmarks (`tests/test_contact_v2_solver_benchmarks.py`): incline sticks for $\tan\theta<\mu$ with creep within the §6 bound (θ = 20°, μ = 0.5: 2.4e-4 per step); slides with $a = 1.662$ against 1.609 analytical (3.3 %, θ = 35°); with smoothing $\epsilon_u = \epsilon_v\Delta t$, $a$ = 1.6077 / 1.6272 at $\Delta t$ = 2e-3 / 1e-3.
+Friction and dynamics benchmarks (`tests/test_contact_solver_benchmarks.py`): incline sticks for $\tan\theta<\mu$ with creep within the §6 bound (θ = 20°, μ = 0.5: 2.4e-4 per step); slides with $a = 1.662$ against 1.609 analytical (3.3 %, θ = 35°); with smoothing $\epsilon_u = \epsilon_v\Delta t$, $a$ = 1.6077 / 1.6272 at $\Delta t$ = 2e-3 / 1e-3.
 
 ### 9.3 Limitations, stated plainly
 
@@ -405,7 +405,7 @@ Friction and dynamics benchmarks (`tests/test_contact_v2_solver_benchmarks.py`):
 - **C. Farhat, T. Chapman, P. Avery**, *Structure-preserving, stability, and accuracy properties of the energy-conserving sampling and weighting (ECSW) method for the hyper reduction of nonlinear finite element dynamic models*, IJNME 102 (2015); **C. Farhat, P. Avery, T. Chapman, J. Cortial**, IJNME 98 (2014) (ECSW).
 - **S. Volkwein**, *Proper Orthogonal Decomposition: Theory and Reduced-Order Modelling* (POD).
 - **J. Nocedal & S. Wright**, *Numerical Optimization*, §3.1 (Armijo backtracking); **K. J. Bathe**, *Finite Element Procedures*, §8.4.
-- Project contract with all measured results: [`.agents/contracts/contact_v2.md`](../.agents/contracts/contact_v2.md).
+- Project contract with all measured results: [`.agents/contracts/contact.md`](../.agents/contracts/contact.md).
 
 ### Next Step in the Pedagogical Path
 Return to the [documentation index](README.md).

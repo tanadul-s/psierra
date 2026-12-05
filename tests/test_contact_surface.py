@@ -1,4 +1,4 @@
-"""Phase 2 gate: ``ContactSurface`` construction (contact v2, contract §1.3, §2.1).
+"""Phase 2 gate: ``ContactSurface`` construction (contract §1.3, §2.1).
 
 Expected values are derived independently of the implementation:
 - area weights from the contract definition A_v = (1/3) Σ_{f ∋ v} |f|,
@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 import pyvista as pv
 
-from _contact_v2_reference import grid_sheet, triangle_areas
+from _contact_reference import grid_sheet, triangle_areas
 from psierra.contact.surface import ContactSurface
 from psierra.domain.shell import ShellDomain
 from psierra.domain.solid import SolidDomain

@@ -6,7 +6,7 @@ The project rules live in `AGENTS.md` (shared with other agent tools). Follow th
 
 Shared memory and roadmap: `.agents/OPINION.md` (lessons and decisions) and `.agents/PLAN.md` (active roadmap). Read them when starting a milestone and update them afterwards. They are not imported here because they are long.
 
-**Contact:** the old contact stack (penalty/augmented-Lagrangian node-to-surface, mortar, `psierra.collision`) was replaced by contact v2 (contract `.agents/contracts/contact_v2.md`, theory `docs/12`). Several claims in its old milestone log were found false; OPINION §9 lists them. Do not reintroduce the workarounds named there (thickness buffer, rebound relaxation, multiplier capping, orientation filtering, residual-growth line search).
+**Contact:** the old contact stack (penalty/augmented-Lagrangian node-to-surface, mortar, `psierra.collision`) was replaced by the current `psierra.contact` package (called "contact v2" in older logs; contract `.agents/contracts/contact.md`, theory `docs/12`). Several claims in its old milestone log were found false; OPINION §9 lists them. Do not reintroduce the workarounds named there (thickness buffer, rebound relaxation, multiplier capping, orientation filtering, residual-growth line search).
 
 ---
 
@@ -21,7 +21,7 @@ Shared memory and roadmap: `.agents/OPINION.md` (lessons and decisions) and `.ag
 ### Package map (actual layout under `src/psierra/`)
 `analysis/` (static, dynamic, quasi-static, dynamic relaxation, `newton.py` with `IncrementalPotentialSolver`) ·
 `boundary/` (Dirichlet, loads incl. `HertzPatchLoad`, selectors) ·
-`contact/` (contact v2: `surface`, `distance`, `barrier`, `broadphase`, `ccd`, `friction`, `obstacle`, `model` with `SurfaceContact` / `ObstacleContact`) ·
+`contact/` (`surface`, `distance`, `barrier`, `broadphase`, `ccd`, `friction`, `obstacle`, `model` with `SurfaceContact` / `ObstacleContact`) ·
 `verification/` (Hertz analytical solutions) ·
 `domain/` · `element/` · `material/` · `mesh/` · `mesher/` · `multibody/` ·
 `reduction/` (POD) · `hyperreduction/` (DEIM, ECSW, reduced contact) · `inverse/` (iFEM) ·

@@ -1,4 +1,4 @@
-"""Reduced dynamics with ``ReducedObstacleContact``: frictionless impact (contact v2 §1.4, §3.5).
+"""Reduced dynamics with ``ReducedObstacleContact``: frictionless impact (contract §1.4, §3.5).
 
 Replaces the tests of the removed ``HyperReducedRigidContact`` (Uzawa / augmented
 Lagrangian multipliers, telemetry). Those were deleted, not ported: the reduced
@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from _contact_v2_solver_helpers import neohookean_block  # noqa: E402
+from _contact_solver_helpers import neohookean_block  # noqa: E402
 
 from psierra.contact.model import ObstacleContact  # noqa: E402
 from psierra.contact.obstacle import PlaneObstacle  # noqa: E402

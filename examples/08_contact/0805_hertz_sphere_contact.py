@@ -2,8 +2,8 @@
 Example 0805: Hertzian Contact of a Rigid Sphere on an Elastic Block.
 
 A rigid sphere of radius R is pressed into a linear-elastic block. The
-frictionless contact is modelled by the barrier obstacle potential of contact
-v2 (``ObstacleContact``), and the result is compared with the closed-form
+frictionless contact is modelled by the barrier obstacle potential
+(``ObstacleContact``), and the result is compared with the closed-form
 Hertz solution (Johnson, *Contact Mechanics*, 1985, §4.2):
 
     E*  = E / (1 − ν²)                       (rigid indenter)
@@ -20,7 +20,7 @@ Setup (quarter model, symmetry planes x = 0 and y = 0):
   half-space: the surface-to-bottom approach is c_geo δ with c_geo < 1,
   because the half-space displacement at depth H is missing. c_geo = 0.966 was
   measured by solving this Tet10 block under the exact Hertz pressure
-  (``tests/test_contact_v2_solver_benchmarks.py``).
+  (``tests/test_contact_solver_benchmarks.py``).
 
 What to expect (Tet10, default parameters, ~20k DOFs, a few minutes):
 F about +5 % and a about +1 % above Hertz. About +3.8 % of the force error is
@@ -38,7 +38,7 @@ Contact parameters (project rule 4: example-specific values stated here):
 Where to read further:
 - K.L. Johnson, *Contact Mechanics*, Cambridge 1985, §4.2 (Hertz theory).
 - M. Li et al., *Incremental Potential Contact*, ACM TOG 39(4), 2020 (barrier).
-- docs/12 (contact v2 theory, being rewritten in Phase 6).
+- docs/12 (contact theory).
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ C_GEO_TET10 = 0.966
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0805: Hertz sphere-on-block contact (contact v2 barrier)")
+    parser = argparse.ArgumentParser(description="Example 0805: Hertz sphere-on-block contact (contact barrier)")
     parser.add_argument("--radius", type=float, default=10.0, help="Sphere radius R \\[mm] (default: 10)")
     parser.add_argument("--modulus", type=float, default=21000.0, help="Young's modulus E \\[Pa] (default: 21000 = 21 kPa; units mm–g–s)")
     parser.add_argument("--poisson", type=float, default=0.3, help="Poisson's ratio ν (default: 0.3)")
@@ -108,7 +108,7 @@ def main() -> None:
             "[bold cyan]Example 0805: Hertz Contact — Rigid Sphere on Elastic Block[/bold cyan]\n"
             f"[dim]R = {args.radius} mm | E = {args.modulus:g} Pa | ν = {args.poisson} | "
             f"{'Tet10' if args.order == 2 else 'Tet4'} | ρ_d = {args.dhat_ratio}[/dim]",
-            title="[bold blue]project-sierra — Contact v2 Verification[/bold blue]",
+            title="[bold blue]project-sierra — Contact Verification[/bold blue]",
             border_style="cyan",
         )
     )
@@ -229,7 +229,7 @@ def main() -> None:
     table.add_row("Converged", f"{result.converged}", "", "")
     console.print(table)
     console.print(
-        "[dim]F and a are the verified quantities (tests/test_contact_v2_solver_benchmarks.py). The exported "
+        "[dim]F and a are the verified quantities (tests/test_contact_solver_benchmarks.py). The exported "
         "ContactPressure = nodal force / lumped area is for visualization only: barrier forces are lumped at "
         "surface vertices (with Tet10, at the vertices of the split quadratic faces), so they do not give a "
         "pointwise pressure; measured p0 is +7 % (Tet4) and +33 % (Tet10) off Hertz.[/dim]"

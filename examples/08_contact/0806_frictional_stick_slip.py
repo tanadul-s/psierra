@@ -9,7 +9,7 @@ Analytical solution for a rigid block (constant normal force N = m g):
     stop:     t* = v0 / (μ g),   x* = v0² / (2 μ g)
     after t*: stick, v = 0 (static friction needs only |f_T| ≤ μ N = 0 here)
 
-Contact v2 model (contract §1.6): lagged, smoothed Coulomb friction on the
+Contact model (contract §1.6): lagged, smoothed Coulomb friction on the
 barrier obstacle contact. The friction potential is
 E_f = μ Σ_k λ_k f₀(‖T_kᵀ(x − x^n)‖), with λ_k and T_k frozen at the start of
 each lagging iteration and f₀ the C² smoothed Coulomb integral with slip
@@ -98,7 +98,7 @@ def main() -> None:
             "[bold cyan]Example 0806: Coulomb Friction — Block Sliding to a Stop[/bold cyan]\n"
             f"[dim]μ = {mu} | v0 = {v0:g} mm/s | dt = {dt:g} s | {n_steps} steps | "
             f"analytical t* = {t_stop:.4f} s, x* = {x_stop:.3f} mm[/dim]",
-            title="[bold blue]project-sierra — Contact v2[/bold blue]",
+            title="[bold blue]project-sierra — Contact[/bold blue]",
             border_style="cyan",
         )
     )

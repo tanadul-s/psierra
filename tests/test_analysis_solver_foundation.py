@@ -129,7 +129,7 @@ class NonfiniteDirectionSolver(DirectSolver):
 
 
 class CubicContact:
-    """Conservative cubic opposing force through the contact-v2 protocol.
+    """Conservative cubic opposing force through the contact protocol.
 
     E_c(x) = x_1^4 / 4 on the mass coordinate, so f_c = -grad E_c = -x_1^3 and
     the Hessian is diag(0, 3 x_1^2). It never limits the step (max step 1) and

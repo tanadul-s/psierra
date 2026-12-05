@@ -512,7 +512,7 @@ class HertzPatchLoad(NeumannBoundaryCondition):
     """
     Hertz-shaped pressure patch on a body surface: the traction of a rigid
     spherical probe pressed along a direction d, used to generate physical
-    contact training snapshots for reduced models (contact v2 contract §3.5).
+    contact training snapshots for reduced models (contact contract §3.5).
 
         p(r) = p₀ √(1 − r²/a²)  for r < a,   p₀ = 3F / (2π a²)       (Johnson 1985, §4.2)
         t(x) = −p(r) n(x)                                             (pushes into the body)

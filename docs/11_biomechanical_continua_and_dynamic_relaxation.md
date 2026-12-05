@@ -101,7 +101,7 @@ $$\boldsymbol{K} = \sum_e \boldsymbol{D}_e^T\big(\psi_{\boldsymbol{FF},e} + \mu_
 
 Here $\boldsymbol{Y} = \boldsymbol{M}\boldsymbol{L}$ (row $e$: $\partial\bar{J}_e/\partial\boldsymbol{u}$), column $e$ of $\boldsymbol{P}$ is $\boldsymbol{D}_e^T\psi_{\boldsymbol{F}\bar{J},e}$, and $\partial^2 J/\partial F_{iJ}\partial F_{kL} = J(F^{-1}_{Ji}F^{-1}_{Lk} - F^{-1}_{Jk}F^{-1}_{Li})$. The first sum is a standard element assembly. The coupling terms are sparse matrix products (scipy CSR), and they connect each element to the 2-ring of its nodes ([`assemble_tangent_stiffness_matrix`](../src/psierra/element/tet4_fbar.py)).
 
-**Verified** (`test_fbar_energy_gradient_and_hessian` in [`tests/test_contact_v2_strain_energy.py`](../tests/test_contact_v2_strain_energy.py)):
+**Verified** (`test_fbar_energy_gradient_and_hessian` in [`tests/test_contact_strain_energy.py`](../tests/test_contact_strain_energy.py)):
 
 - the force equals the central-difference gradient of $\Pi_{\text{int}}$ (relative error < 1e-6; measured ~5e-10);
 - the tangent equals the central-difference derivative of the force (< 1e-5; measured ~4e-10);
@@ -183,7 +183,7 @@ Standard static equilibrium solvers rely on the incremental Newton-Raphson proce
 $$\boldsymbol{K}_T(\boldsymbol{u}_k) \Delta \boldsymbol{u} = \boldsymbol{R}(\boldsymbol{u}_k) = \boldsymbol{F}_{\text{ext}} - \boldsymbol{F}_{\text{int}}(\boldsymbol{u}_k)$$
 While Newton-Raphson achieves quadratic asymptotic convergence near equilibrium, it is vulnerable to:
 1. **Tangent Singularities ($\det \boldsymbol{K}_T \le 0$)**: Local buckling, shear band localization, and tissue collapse make $\boldsymbol{K}_T$ singular or indefinite, causing sparse factorizations ($LU$ / Cholesky) to diverge.
-2. **Contact Chatter & Non-Smoothness**: Abrupt switching between contact active/inactive states creates non-differentiable residual jumps. Contact v2 smooths the contact law itself (barrier potential, [Chapter 12](12_contact_mechanics_contracts_and_baselines.md)), but see Section 7.6 for what dynamic relaxation can and cannot do with it.
+2. **Contact Chatter & Non-Smoothness**: Abrupt switching between contact active/inactive states creates non-differentiable residual jumps. The contact model smooths the contact law itself (barrier potential, [Chapter 12](12_contact_mechanics_contracts_and_baselines.md)), but see Section 7.6 for what dynamic relaxation can and cannot do with it.
 3. **Memory Footprint**: Forming and factorizing $\boldsymbol{K}_T$ for fine meshes requires $O(N^{1.5} - N^2)$ storage and large fill-in memory.
 
 ### 7.2 The Fictitious Dynamic System
@@ -235,7 +235,7 @@ print(f"Converged: {result.converged} in {result.steps_completed} steps")
 print(f"Max Displacement: {result.displacement.max():.4f} mm")
 ```
 
-### 7.6 Dynamic Relaxation with Contact (Contact v2)
+### 7.6 Dynamic Relaxation with Contact
 
 `DynamicRelaxationAnalysis.solve(contact=...)` accepts the `SurfaceContact` / `ObstacleContact` potentials of [Chapter 12](12_contact_mechanics_contracts_and_baselines.md). The contact force is $-\nabla E_c$ ([`DynamicRelaxationAnalysis._evaluate_contact_forces`](../src/psierra/analysis/dynamic_relaxation.py)), and the fictitious mass of Section 7.3 is built from the Gerschgorin row sums of $\boldsymbol{K}_{\text{int}} + \nabla^2 E_c$ ([`_compute_fictitious_diagonal_mass`](../src/psierra/analysis/dynamic_relaxation.py)), so that the stiff contact term does not violate $\omega_{\max}\Delta t \le 2$. Each pseudo-step is capped by the continuous-collision step bound `compute_max_step` (the velocity is reset on a capped step), and the mass is recomputed every pseudo-step.
 

@@ -212,7 +212,7 @@ class TestMultiBodySolverIntegration:
         assert system.get_body_dof_slice("Cube1") == slice(0, body_1.n_dofs)
         assert system.get_body_dof_slice("Cube2") == slice(body_1.n_dofs, system.n_dofs)
 
-        # 2. Contact v2 registration on the system's global numbering (second body, offset DOFs)
+        # 2. Contact registration on the system's global numbering (second body, offset DOFs)
         off = system.get_body_dof_slice("Cube2").start
         surface = ContactSurface.from_domain(body_2, body_index=1, dof_offset=off, node_offset=off // 3)
         assert surface.vertex_dofs.min() >= off

@@ -9,7 +9,7 @@ projected one by one. The energy E_c is not changed, so the matrix must satisfy:
 
 Independent references used here:
 - per-point Hessians from central second differences of the *reference*
-  energy (``ImprovedMaxReference.terms`` of ``_contact_v2_reference``: brute
+  energy (``ImprovedMaxReference.terms`` of ``_contact_reference``: brute
   force term list, independent distances and barrier), one point at a time,
   projected with ``numpy.linalg.eigh`` and assembled with dense indexing;
 - the exact (unprojected) Hessian of E_c from finite differences of the
@@ -35,19 +35,19 @@ import pytest
 import scipy.sparse as spsp
 
 import psierra.contact.model as model_module
-from _contact_v2_reference import (
+from _contact_reference import (
     barrier,
     grid_sheet,
     point_segment_distance,
     point_triangle_distance,
     segment_segment_distance,
 )
-from _contact_v2_solver_helpers import iso
+from _contact_solver_helpers import iso
 from psierra.contact.model import SurfaceContact, _TermGroup
 from psierra.contact.surface import ContactSurface
-from test_contact_v2_model import E_REF, _patch, _surface_contact
+from test_contact_model import E_REF, _patch, _surface_contact
 
-RHO = 0.3  # dhat_ratio of the shared patches (test_contact_v2_model._surface_contact)
+RHO = 0.3  # dhat_ratio of the shared patches (test_contact_model._surface_contact)
 ALPHAS = [1.0, 0.5]
 PATCHES = ["rotated", "partial_overlap", "near_vertex", "near_edge", "edge_dominated", "self_contact"]
 
@@ -395,7 +395,7 @@ def test_newton_matrix_with_offsets_and_shell_dofs() -> None:
 
 def test_newton_matrix_three_surfaces_matches_reference() -> None:
     """Lower sheet + two upper patches (three bodies): each body's points group separately."""
-    from test_contact_v2_model import _Combined
+    from test_contact_model import _Combined
 
     rng = np.random.default_rng(4)
     XL, FL = grid_sheet(5, 4, 1.0)

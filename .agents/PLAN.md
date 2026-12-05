@@ -49,7 +49,7 @@ $$\text{Forward Non-Linear Continua} \longrightarrow \text{Contact Mechanics} \l
        │
        ▼
 =================== LOOP 3: ROBUST CONTACT MECHANICS & ADVANCED MULTIPHYSICS ============
-[ Phase 1: Contact v2 (done 2026-12-02, contracts/contact_v2.md) ]
+[ Phase 1: Contact v2 (done 2026-12-02, contracts/contact.md) ]
   - IPC barrier + penalty obstacles, CCD, incremental-potential Newton, smoothed friction.
   - Hertz and ironing benchmarks; reduced contact with a 10 % full-order gate (0905, 0906, 1102, 1104).
 [ Phase 2: Loop 2 Unfinished Enhancements & Grand Showcase ]
@@ -65,7 +65,7 @@ $$\text{Forward Non-Linear Continua} \longrightarrow \text{Contact Mechanics} \l
 ## 2. Loop 3 Critical Focus: Contact Mechanics (done: contact v2)
 
 ### 2.1–2.2 Contact v2 rewrite (completed 2026-12-02)
-The staged repair of the old contact stack (Milestones 1.0–1.5: penalty/augmented-Lagrangian node-to-surface, mortar, self-contact) was abandoned after an audit found its main claims false (see OPINION §9). It was replaced by **contact v2**, contract [`contracts/contact_v2.md`](contracts/contact_v2.md):
+The staged repair of the old contact stack (Milestones 1.0–1.5: penalty/augmented-Lagrangian node-to-surface, mortar, self-contact) was abandoned after an audit found its main claims false (see OPINION §9). It was replaced by **contact v2**, contract [`contracts/contact.md`](contracts/contact.md):
 
 - [x] **Phase 1–2**: geometry kernels (distances, IPC barrier, broad phase, CCD), `SurfaceContact`, `ObstacleContact`, lagged smoothed friction; finite-difference, momentum and CCD tests.
 - [x] **Phase 3**: `IncrementalPotentialSolver` (energy line search, CCD-limited step), backward Euler dynamics, `MultiBodySystem.add_contact`.

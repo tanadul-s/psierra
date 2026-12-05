@@ -1,4 +1,4 @@
-"""Phase 1 gate: primitive squared distances (contact v2, contract §1.2, §5).
+"""Phase 1 gate: primitive squared distances (contract §1.2, §5).
 
 Independent verification of ``psierra.contact.distance``:
 

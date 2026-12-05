@@ -1,4 +1,4 @@
-"""Phase 1 gate: rigid obstacle signed distances (contact v2, contract §1.4, §5).
+"""Phase 1 gate: rigid obstacle signed distances (contract §1.4, §5).
 
 Expected values are derived independently:
 - closed-form signed distance fields (plane, sphere, capsule, infinite and

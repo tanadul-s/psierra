@@ -1,11 +1,11 @@
-"""Phase 2 gate: continuous collision detection (contact v2, contract §1.5, §5).
+"""Phase 2 gate: continuous collision detection (contract §1.5, §5).
 
 Requirement checked: for the returned α, along x + t dx for every t ∈ [0, α]
 the pair distance stays >= (1 - η) d(0) (hence > 0, no intersection).
 
 Verification is independent of the CCD internals:
 - the distance along the path is evaluated densely with the independent
-  closest-point code of ``_contact_v2_reference`` (surface pairs) or closed-form
+  closest-point code of ``_contact_reference`` (surface pairs) or closed-form
   signed distance fields written here (analytic obstacles) / brute force over
   the triangles (mesh obstacle);
 - between samples, the distance can drop by at most l Δt with l the maximum
@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 import pyvista as pv
 
-from _contact_v2_reference import (
+from _contact_reference import (
     point_segment_distance,
     point_triangle_distance,
     rotation_matrix,

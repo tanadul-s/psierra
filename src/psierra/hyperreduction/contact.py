@@ -1,5 +1,5 @@
 """
-Reduced rigid-obstacle contact for (hyper-)reduced models (contact v2 contract §3.5).
+Reduced rigid-obstacle contact for (hyper-)reduced models (contact contract §3.5).
 
 The surface of the full-order body is reconstructed from the reduced
 coordinates and the full-order penalty obstacle potential is evaluated on it:

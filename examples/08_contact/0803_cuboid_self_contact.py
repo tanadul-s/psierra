@@ -7,7 +7,7 @@ top face is pressed down in displacement control, so the slab above the slit
 moves down until the upper slit face touches the lower one. The two faces
 belong to the same body, so this needs self-contact.
 
-Contact v2 ``SurfaceContact(self_contact=True)`` with default parameters:
+``SurfaceContact(self_contact=True)`` with default parameters:
 barrier on the improved max approximator (Li et al. 2023), topological pair
 exclusion only (a point is never paired with its own faces, edges, or
 vertices). No exclusion rings, normal thresholds, candidate node lists, or
@@ -69,7 +69,7 @@ def main() -> None:
             "[bold cyan]Example 0803: Self-Contact — Closing the Slit of a Slotted Cuboid[/bold cyan]\n"
             f"[dim]top pressed {args.press} mm in {args.steps} steps | E = {args.youngs_modulus:g} Pa | "
             "default contact parameters[/dim]",
-            title="[bold blue]project-sierra — Contact v2[/bold blue]",
+            title="[bold blue]project-sierra — Contact[/bold blue]",
             border_style="cyan",
         )
     )

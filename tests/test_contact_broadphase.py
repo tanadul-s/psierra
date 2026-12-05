@@ -1,8 +1,8 @@
-"""Phase 2 gate: broad phase ⊇ brute force (contact v2, contract §2.4, §5).
+"""Phase 2 gate: broad phase ⊇ brute force (contract §2.4, §5).
 
 Reference sets are computed without the broad phase:
 - static: every (vertex, face) and (edge, edge) pair whose exact Euclidean
-  distance (independent closest-point code in ``_contact_v2_reference``) is
+  distance (independent closest-point code in ``_contact_reference``) is
   below δ;
 - swept: every pair whose exact distance at some sampled time t ∈ [0, 1] along
   x + t dx is below δ. Sampled distances are true distances, so this set is a
@@ -17,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from _contact_v2_reference import point_triangle_distance, rotation_matrix, segment_segment_distance
+from _contact_reference import point_triangle_distance, rotation_matrix, segment_segment_distance
 from psierra.contact.broadphase import CandidatePairs, SpatialHashBroadPhase
 
 

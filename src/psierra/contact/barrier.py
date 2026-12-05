@@ -1,6 +1,6 @@
 """Smooth log-barrier on squared distance.
 
-Contact v2, Phase 1 (see ``.agents/contracts/contact_v2.md`` §1.3).
+Contact (see ``.agents/contracts/contact.md`` §1.3).
 
 With squared distance s [L^2] and activation ŝ = d̂^2:
 
@@ -13,7 +13,7 @@ along a *continuous* path the energy stays finite only while s > 0. The barrier
 alone does not prevent a *discrete* step from jumping over s = 0 (tunnelling);
 that requires the continuous-collision step bound of contract §1.5
 (``contact/ccd.py``: every step is limited to α from ``compute_max_step``,
-tested in ``tests/test_contact_v2_ccd.py``).
+tested in ``tests/test_contact_ccd.py``).
 
 The pair energy is assembled by the chain rule from the squared-distance
 derivatives of ``psierra.contact.distance``:

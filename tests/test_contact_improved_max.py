@@ -34,7 +34,7 @@ import numpy as np
 import pytest
 
 import psierra.contact.model as model_module
-from _contact_v2_reference import (
+from _contact_reference import (
     ImprovedMaxReference,
     barrier,
     grid_sheet,
@@ -330,7 +330,7 @@ def test_open_boundary_point_gets_one_barrier(where: str, diagonal: str) -> None
 def _folded_strip(gap: float, nx: int = 4, ny: int = 3):
     """Strip folded into a U with fold edges of length ``gap`` (bottom z = 0, top z = gap).
 
-    Top layer vertices are shifted by (0.45, 0.3) like the patch of test_contact_v2_model,
+    Top layer vertices are shifted by (0.45, 0.3) like the patch of test_contact_model,
     except the fold column, which sits straight above the bottom fold column so the fold
     edges are vertical and of length ``gap``.
     """
@@ -600,7 +600,7 @@ def _one_sided_derivatives(alpha: float) -> tuple[float, float]:
         "Formulation property (contract §1.3a decision: no edge-edge mollifier): at α < 1 an exactly parallel, "
         "overlapping edge pair makes E_c non-differentiable (squared segment distance has a kink where the "
         "closest pair jumps between endpoints). One-sided derivatives of E_c w.r.t. the z of an upper "
-        "endpoint: -1.2105 / -1.7677 at α = 1/2 (-1.3150 / -2.1508 at α = 1/4; α = 1: -1.00161 / -1.00161); on the aligned two-sheet patch of test_contact_v2_model the FD gradient error is "
+        "endpoint: -1.2105 / -1.7677 at α = 1/2 (-1.3150 / -2.1508 at α = 1/4; α = 1: -1.00161 / -1.00161); on the aligned two-sheet patch of test_contact_model the FD gradient error is "
         "3.3e-2 (forward/backward derivatives -42814 / -47689 at one DOF, independent of the step)."
     ),
 )
@@ -626,7 +626,7 @@ def test_parallel_edge_pair_is_differentiable_for_point_fraction_one() -> None:
 def test_projected_hessian_is_psd_with_negative_weight_terms(where: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Negative-weight PE terms: the projected Newton matrix (per-point projection, caveat iv) is PSD,
     differs from the true (unprojected) Hessian, and only adds a PSD part to it. Accuracy of the
-    per-point projection is tested in test_contact_v2_point_hessian."""
+    per-point projection is tested in test_contact_point_hessian."""
     XL, FL = grid_sheet(8, 8, 1.0, diagonal="same")
     XL[:, 2] += 0.005 * np.random.default_rng(1).standard_normal(len(XL))
     sc, x, i, dhat, _ = _probe_model(XL, FL, FLAT_POSITIONS[where], 0.4, rho=0.1, z0=0.02)

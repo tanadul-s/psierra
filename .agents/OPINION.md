@@ -40,7 +40,7 @@
 ---
 
 ## 4. Contact Mechanics (contact v2, Nov–Dec 2026)
-Contract: `.agents/contracts/contact_v2.md`. Theory: `docs/12`. The old stack (RigidContact/DeformableContact/SelfContact/MortarContact, `psierra.collision`, augmented Lagrangian, mortar) was deleted; see §9.
+Contract: `.agents/contracts/contact.md`. Theory: `docs/12`. The old stack (RigidContact/DeformableContact/SelfContact/MortarContact, `psierra.collision`, augmented Lagrangian, mortar) was deleted; see §9.
 - **Formulation**: contact is a potential added to the incremental potential, minimised by `IncrementalPotentialSolver` (`analysis/newton.py`) with an energy line search and a CCD-limited step. Deformable/self contact: IPC barrier (`SurfaceContact`), d̂ = ρ_d h̄ (default ρ_d = 0.1), κ scaled with E and h̄. Rigid obstacles: `ObstacleContact` (barrier or `potential="penalty"`, k_n = κ̂ E / h̄). Friction: lagged smoothed Coulomb. Defaults are dimensionless (ρ_d, κ̂).
 - **Improved max approximator (Li et al. 2023)** needs every face altitude > d̂. A single sliver face breaks it (bunny: altitude 0.87 d̂ → example uses ρ_d = 0.08). Check the smallest altitude / h̄ of a surface before choosing ρ_d.
 - **PSD projection per point, not per term**: per-term projection drops the negative improved-max terms (curvature 1.84× too large) and stalled Newton on the folding cuboid. `SurfaceContact._point_projected_hessian` projects the summed Hessian of each point (bucketed batched `eigh`).

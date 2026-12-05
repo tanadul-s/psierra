@@ -1,4 +1,4 @@
-"""Contact mechanics v2: barrier and penalty contact potentials (contract .agents/contracts/contact_v2.md).
+"""Contact mechanics: barrier and penalty contact potentials (contract .agents/contracts/contact.md).
 
 Public entry points for user scripts:
 - ``ContactSurface``: triangulated boundary of a body on the global DOF numbering.

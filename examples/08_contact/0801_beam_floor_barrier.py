@@ -3,7 +3,7 @@ Example 0801: Barrier Contact — Flexible Cantilever Beam on a Floor.
 
 A soft silicone cantilever (E = 21 kPa, NeoHookean, total Lagrangian Tet4)
 is clamped at its root and bends down onto a floor block under its tip
-region. Contact uses the contact v2 barrier potential (Li et al., IPC 2020):
+region. Contact uses the contact barrier potential (Li et al., IPC 2020):
 surfaces never interpenetrate, every Newton step is limited by continuous
 collision detection, and the line search decreases the total potential.
 
@@ -233,7 +233,7 @@ def main() -> None:
         Panel.fit(
             "[bold cyan]Example 0801: Barrier Contact — Cantilever Beam on a Floor[/bold cyan]\n"
             f"[dim]Floor: {args.floor} | Analysis: {args.analysis} | gap {args.gap:g} mm | default contact parameters[/dim]",
-            title="[bold blue]project-sierra — Contact v2[/bold blue]",
+            title="[bold blue]project-sierra — Contact[/bold blue]",
             border_style="cyan",
         )
     )

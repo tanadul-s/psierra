@@ -59,7 +59,7 @@
 # ------------------------------------------------------------------------------
 # 08_contact: Rigid, Deformable, and Self-Contact Mechanics
 # ------------------------------------------------------------------------------
-0801    # 0801_beam_floor_penalty.py (Node-to-surface penalty contact on 3D floor)
+0801    # 0801_beam_floor_barrier.py (IPC barrier contact of a cantilever on a rigid or deformable floor)
 0802    # 0802_beam_floor_mortar.py (Segment-to-segment mortar contact on 3D floor)
 0803    # 0803_cuboid_self_contact.py (Nonlinear dynamic self-contact on slotted cuboid under gravity sag)
 0804    # 0804_bunny_self_contact.py (Nonlinear dynamic self-contact on Stanford Bunny under inclined gravity)

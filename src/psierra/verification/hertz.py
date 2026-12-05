@@ -1,7 +1,7 @@
 """Classical Hertzian Contact Mechanics: Exact Closed-Form Analytical Solutions.
 
 Analytical reference for contact examples and tests (Johnson, *Contact
-Mechanics*, 1985, §4.2 and §4.3; moved from ``psierra.contact`` in contact v2
+Mechanics*, 1985, §4.2 and §4.3; moved from ``psierra.contact`` in the contact rewrite (Nov 2026)
 Phase 4).
 Provides exact analytical ground truth for non-conforming frictionless elastic
 contact formulations, disentangled from soft-tissue large deformations:

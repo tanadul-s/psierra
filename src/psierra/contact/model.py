@@ -1,6 +1,6 @@
 """Contact potentials used by every analysis: surface (barrier) and obstacle contact.
 
-Contact v2, Phase 2 (see ``.agents/contracts/contact_v2.md`` §1.3, §1.4, §2.2–§2.5).
+Contact (see ``.agents/contracts/contact.md`` §1.3, §1.4, §2.2–§2.5).
 
 Surface contact (deformable–deformable and self-contact), barrier potential,
 improved max approximator (contract §1.3a; Li et al. 2023, §4.2–4.3):
@@ -213,7 +213,7 @@ class SurfaceContact:
     is not uniform for flat contact: an edge lying above a flat sheet gets one
     barrier per crossed sheet edge (1–3× per edge depending on direction and
     lateral offset; α = 1/2 blend 1.5–1.7× the one-barrier energy density,
-    tests/test_contact_v2_improved_max.py). The default α = 1 therefore uses
+    tests/test_contact_improved_max.py). The default α = 1 therefore uses
     Ψ_s only; edge–edge pairs then still limit the step (CCD), so edges cannot
     cross, but exert no force. No edge–edge mollifier is used (Li et al. 2023,
     §4.3); as a consequence, for α < 1 the energy is not differentiable at
@@ -236,7 +236,7 @@ class SurfaceContact:
     ``compute_hessian``): it is symmetric PSD and never below the exact
     Hessian (tested). At α = 1 its curvature along random directions is within
     ~1.0–1.4× of finite differences (per-term projection: 1.6–12.7×,
-    tests/test_contact_v2_point_hessian.py). Known limitations (strict xfails):
+    tests/test_contact_point_hessian.py). Known limitations (strict xfails):
     for α < 1 the Ψ_w corrections are grouped with the point y instead of
     their edge, so the matrix is much coarser (relative error ~3 vs 0.2–0.3
     at α = 1); and the exact Hessian is wrong laterally when a point lies

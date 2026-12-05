@@ -1,6 +1,6 @@
 """Smoothed Coulomb friction functions.
 
-Contact v2 (see ``.agents/contracts/contact_v2.md`` §1.6): scalar smoothing
+Contact (see ``.agents/contracts/contact.md`` §1.6): scalar smoothing
 (Phase 1) and the lagged friction potential ``LaggedFriction`` (Phase 3).
 
 The friction potential of one contact pair with lagged normal force λ [F],

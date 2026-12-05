@@ -1,4 +1,4 @@
-"""Independent reference geometry for the contact v2 Phase 2 tests.
+"""Independent reference geometry for the contact tests.
 
 Nothing here imports ``psierra.contact``: the distances are written from the
 textbook closest-point constructions so the tests do not inherit a bug from

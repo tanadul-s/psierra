@@ -1,5 +1,5 @@
 """
-Example 0905: Hyper-Reduced Probe Contact on a Soft Cantilever (contact v2).
+Example 0905: Hyper-Reduced Probe Contact on a Soft Cantilever.
 
 A rigid spherical probe indents the top of a soft NeoHookean cantilever
 (E = 21 kPa). The reduced model is trained only on physical contact states,
@@ -69,7 +69,7 @@ TEST_POSITIONS = [(5.0, 85.0), (-7.0, 145.0), (3.0, 175.0)]  # (x, z) of untrain
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0905: hyper-reduced probe contact on a cantilever (contact v2)")
+    parser = argparse.ArgumentParser(description="Example 0905: hyper-reduced probe contact on a cantilever")
     parser.add_argument("--cells", type=int, nargs=3, default=(6, 6, 30), help="Hex cells (x y z) before tetrahedralization")
     parser.add_argument("--probe-radius", type=float, default=15.0, help="Probe sphere radius [mm] (default: 15)")
     parser.add_argument("--indentation", type=float, default=6.0, help="Probe travel into the top face [mm] (default: 6)")
@@ -109,7 +109,7 @@ def main() -> None:
             "[bold cyan]Example 0905: Hyper-Reduced Probe Contact on a Soft Cantilever[/bold cyan]\n"
             f"[dim]probe R = {args.probe_radius} mm, δ = {args.indentation} mm | "
             f"{len(args.train_x) * len(args.train_z)} training positions | penalty contact, default parameters[/dim]",
-            title="[bold blue]project-sierra — Contact v2, Phase 5[/bold blue]",
+            title="[bold blue]project-sierra — Contact[/bold blue]",
             border_style="cyan",
         )
     )

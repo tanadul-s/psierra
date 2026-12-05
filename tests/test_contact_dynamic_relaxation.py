@@ -1,7 +1,7 @@
-"""Phase 3: dynamic relaxation with contract-v2 contact (contract §3.4).
+"""Phase 3: dynamic relaxation with barrier contact (contract §3.4).
 
 Reference: the static equilibrium of the same problem solved by
-``NonlinearStaticAnalysis`` (Newton, verified in test_contact_v2_newton.py).
+``NonlinearStaticAnalysis`` (Newton, verified in test_contact_newton.py).
 DR must reach the same state (it is a different algorithm for the same
 stationarity condition f_int = f_ext − ∇E_c), never let the surface touch the
 plane, and report contact-limited pseudo-steps.
@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from _contact_v2_solver_helpers import DirichletManager, neohookean_block, top_bottom
+from _contact_solver_helpers import DirichletManager, neohookean_block, top_bottom
 from psierra.analysis.dynamic_relaxation import DynamicRelaxationAnalysis
 from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
 from psierra.contact.model import ObstacleContact

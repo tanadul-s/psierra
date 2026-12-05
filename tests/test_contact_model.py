@@ -1,7 +1,7 @@
-"""Phase 2 gate: assembled contact potentials (contact v2, contract §1.3–1.5, §2.2–2.5, §5).
+"""Phase 2 gate: assembled contact potentials (contract §1.3–1.5, §2.2–2.5, §5).
 
 Independent references used here:
-- ``ImprovedMaxReference`` (``_contact_v2_reference``): the contract §1.3a energy
+- ``ImprovedMaxReference`` (``_contact_reference``): the contract §1.3a energy
   E_c = κ/d̂² [α Σ_x (A_x/2) Ψ_s(x) + (1 − α) Σ_e (A_e/2) Ψ_w(e)] rebuilt by brute
   force over *all* primitives (no broad phase), one vertex / edge at a time,
   with independent distances, areas, interior edges/vertices, valences, closed
@@ -19,7 +19,7 @@ Independent references used here:
 
 Flat-contact uniformity, open boundaries, closed-star exclusion, continuity
 and the concave-region error of the improved max approximator are tested in
-``test_contact_v2_improved_max.py``.
+``test_contact_improved_max.py``.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import pytest
 import pyvista as pv
 
 import psierra.contact.model as model_module
-from _contact_v2_reference import (
+from _contact_reference import (
     ImprovedMaxReference,
     barrier,
     grid_sheet,
@@ -298,7 +298,7 @@ _PARALLEL_EDGE_KINK = pytest.mark.xfail(
         "Formulation property at α < 1 (contract §1.3a decision, no edge-edge mollifier): the 'aligned' patch "
         "has exactly parallel, overlapping edge pairs, where the edge-edge squared distance has a kink. FD "
         "gradient rel. error 3.3e-2; at DOF 92 the one-sided derivatives are -42814 / -47689 for steps 1e-5 "
-        "and 1e-7 alike, so it is not FD noise. See test_contact_v2_improved_max::"
+        "and 1e-7 alike, so it is not FD noise. See test_contact_improved_max::"
         "test_parallel_edge_pair_energy_is_differentiable_for_blend."
     ),
 )
@@ -846,7 +846,7 @@ def test_energy_is_affine_in_point_fraction(name: str, monkeypatch: pytest.Monke
     affine in α when A and B have different negative eigenspaces. (Affinity held
     for the former per-term projection only because each term has a single
     fixed-sign weight and P(λM) = λ P(M) for λ > 0; positive homogeneity is
-    still checked in test_contact_v2_point_hessian.)
+    still checked in test_contact_point_hessian.)
     """
     surfaces, x, _, self_contact = _patch(name)
     sc = {a: _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=a) for a in (1.0, 0.75, 0.5)}

@@ -25,8 +25,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from _contact_v2_reference import point_triangle_distance, segment_segment_distance
-from _contact_v2_solver_helpers import (
+from _contact_reference import point_triangle_distance, segment_segment_distance
+from _contact_solver_helpers import (
     SCENARIOS,
     DirichletManager,
     LineSearchRecorder,

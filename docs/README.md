@@ -39,8 +39,8 @@ flowchart TD
         D11["11. Biomechanical Continua, Locking Alleviation & Dynamic Relaxation<br/><i>Tet4Fbar (nu -> 0.5), Flory split, nodal dilatation averaging, consistent tangent K_T</i>"]
     end
 
-    subgraph Stage7["Stage VII: Contact Mechanics v2"]
-        D12["12. Contact Mechanics v2<br/><i>IPC barrier, improved max approximator, CCD, obstacles, lagged friction, incremental-potential Newton, reduced penalty contact</i>"]
+    subgraph Stage7["Stage VII: Contact Mechanics"]
+        D12["12. Contact Mechanics<br/><i>IPC barrier, improved max approximator, CCD, obstacles, lagged friction, incremental-potential Newton, reduced penalty contact</i>"]
     end
 
     Stage1 --> Stage2
@@ -198,7 +198,7 @@ flowchart TD
 - F-bar as a potential $\Pi = \sum_e V_e \Psi(\bar{\boldsymbol{F}}_e)$: force and tangent are its exact gradient and Hessian, including the nodal $\bar{J}$ coupling.
 - Implementation map: [`Tet4Fbar`](../src/psierra/element/tet4_fbar.py).
 
-### 12. [Contact Mechanics v2: Barrier and Penalty Potentials, Incremental-Potential Solver, Reduced Contact](12_contact_mechanics_contracts_and_baselines.md)
+### 12. [Contact Mechanics: Barrier and Penalty Potentials, Incremental-Potential Solver, Reduced Contact](12_contact_mechanics_contracts_and_baselines.md)
 - Contact as a smooth potential $E_c(\boldsymbol{x})$: IPC log barrier on squared distance, $\hat d = \rho_d \bar h$, $\kappa = \hat\kappa E_{\text{ref}}/\hat d$, and the improved max approximator (Li et al. 2023) for deformable and self-contact.
 - Exact point-triangle / edge-edge / point-edge / point-point distance kernels, vectorized spatial-hash broad phase, additive-CCD step limiting.
 - Rigid obstacles as signed distance fields (plane, sphere, capsule, cylinder, mesh) with barrier or penalty potentials; lagged smoothed-Coulomb friction.
