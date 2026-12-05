@@ -32,9 +32,7 @@ from psierra.analysis import LinearDynamicAnalysis
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0301: Linear Dynamic Cantilever Beam"
-    )
+    parser = argparse.ArgumentParser(description="Example 0301: Linear Dynamic Cantilever Beam")
     parser.add_argument(
         "--steps",
         type=int,
@@ -115,13 +113,15 @@ def main() -> None:
     damping = RayleighDamping(alpha=2.0, beta=0.001)
 
     console.print(f"  • Clamped Root Face (Z_min): [green]{len(root_nodes)}[/green] nodes constrained")
-    console.print(f"  • Transverse Gravity Load  : [green]{np.abs(f_ext[1::3].sum()) * 1e-6:.2f}[/green] N ({np.abs(f_ext[1::3].sum()):.2e} g·mm/s²) along -Y")
+    console.print(
+        f"  • Transverse Gravity Load  : [green]{np.abs(f_ext[1::3].sum()) * 1e-6:.2f}[/green] N ({np.abs(f_ext[1::3].sum()):.2e} g·mm/s²) along -Y"
+    )
     console.print(f"  • Rayleigh Damping         : alpha = {damping.alpha}, beta = {damping.beta}")
 
     # 5. Solver
     console.print("\n[bold yellow][5/6] Executing Linear Dynamic Integration[/bold yellow]")
     analysis = LinearDynamicAnalysis(domain, damping=damping, spectral_radius=0.8)
-    
+
     result = analysis.solve(
         dirichlet=dirichlet,
         f_ext=f_ext,
@@ -144,13 +144,17 @@ def main() -> None:
     summary_table.add_column("Value", style="cyan")
     summary_table.add_column("Status / Note", style="green")
 
-    summary_table.add_row("Time Integrator", f"Generalized-alpha (ρ∞={analysis.spectral_radius})", "Unconditionally Stable")
+    summary_table.add_row(
+        "Time Integrator", f"Generalized-alpha (ρ∞={analysis.spectral_radius})", "Unconditionally Stable"
+    )
     summary_table.add_row("Step Size (dt)", f"{args.dt:.4f} s", "Time Increment")
     summary_table.add_row("Dynamic Steps", f"{args.steps}", f"Total Duration = {total_time:.2f} s")
     summary_table.add_row("Peak Resultant Disp", f"{max_disp:.4f} mm", "Transient Dynamic Peak")
     summary_table.add_row("Exported Animation", f"{out_dir / 'result.xdmf'}", "XDMF + HDF5 Time Series")
     console.print(summary_table)
-    console.print(f"\n[bold green]✓ ParaView animation written to:[/bold green] [cyan]{out_dir / 'result.xdmf'}[/cyan]\n")
+    console.print(
+        f"\n[bold green]✓ ParaView animation written to:[/bold green] [cyan]{out_dir / 'result.xdmf'}[/cyan]\n"
+    )
 
 
 if __name__ == "__main__":

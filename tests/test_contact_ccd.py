@@ -209,9 +209,7 @@ def _ee_cases(kind: str, seed: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 @pytest.mark.parametrize("seed", [0, 1])
-@pytest.mark.parametrize(
-    "kind", ["head_on", "vertex_through_face", "grazing", "sliding", "rotating", "both_moving"]
-)
+@pytest.mark.parametrize("kind", ["head_on", "vertex_through_face", "grazing", "sliding", "rotating", "both_moving"])
 def test_point_triangle_step_is_safe_on_whole_interval(kind: str, seed: int) -> None:
     x, dx = _pt_cases(kind, seed)
     alpha = SurfaceCCD(eta=ETA).compute_point_triangle(x, dx)
@@ -379,20 +377,27 @@ def _obstacle_cases():
         ),
         "capsule": (
             CapsuleObstacle([-0.5, 0.0, 0.0], [0.7, 0.3, 0.2], 0.3),
-            lambda P: point_segment_distance(
-                P, np.broadcast_to([-0.5, 0.0, 0.0], P.shape), np.broadcast_to([0.7, 0.3, 0.2], P.shape)
-            )
-            - 0.3,
+            lambda P: (
+                point_segment_distance(
+                    P, np.broadcast_to([-0.5, 0.0, 0.0], P.shape), np.broadcast_to([0.7, 0.3, 0.2], P.shape)
+                )
+                - 0.3
+            ),
             np.array([0.1, 0.15, 0.1]),
         ),
         "cylinder_infinite": (
             CylinderObstacle([0.0, 0.0, 0.0], [0.0, 0.3, 1.0], 0.5),
-            lambda P: np.linalg.norm(
-                P - np.outer(P @ (np.array([0, 0.3, 1.0]) / np.linalg.norm([0, 0.3, 1.0])),
-                             np.array([0, 0.3, 1.0]) / np.linalg.norm([0, 0.3, 1.0])),
-                axis=1,
-            )
-            - 0.5,
+            lambda P: (
+                np.linalg.norm(
+                    P
+                    - np.outer(
+                        P @ (np.array([0, 0.3, 1.0]) / np.linalg.norm([0, 0.3, 1.0])),
+                        np.array([0, 0.3, 1.0]) / np.linalg.norm([0, 0.3, 1.0]),
+                    ),
+                    axis=1,
+                )
+                - 0.5
+            ),
             np.array([0.0, 0.0, 0.0]),
         ),
         "cylinder_capped": (
@@ -411,9 +416,7 @@ def _obstacle_cases():
     }
 
 
-@pytest.mark.parametrize(
-    "name", ["plane", "sphere", "capsule", "cylinder_infinite", "cylinder_capped", "mesh_concave"]
-)
+@pytest.mark.parametrize("name", ["plane", "sphere", "capsule", "cylinder_infinite", "cylinder_capped", "mesh_concave"])
 @pytest.mark.parametrize("seed", [0, 1])
 def test_obstacle_step_is_safe_on_whole_interval(name: str, seed: int) -> None:
     obstacle, phi_ref, target = _obstacle_cases()[name]
@@ -546,5 +549,8 @@ def test_value_only_squared_distance_equals_full_kernel(seed: int) -> None:
         np.sqrt(EdgeEdgeDistance.compute_squared_distance(y[:, :2], y[:, 2:])), _ee_dist(y), rtol=1e-9, atol=1e-13
     )
     np.testing.assert_allclose(
-        np.sqrt(PointTriangleDistance.compute_squared_distance(far[:, 0], far[:, 1:])), _pt_dist(far), rtol=1e-9, atol=1e-13
+        np.sqrt(PointTriangleDistance.compute_squared_distance(far[:, 0], far[:, 1:])),
+        _pt_dist(far),
+        rtol=1e-9,
+        atol=1e-13,
     )

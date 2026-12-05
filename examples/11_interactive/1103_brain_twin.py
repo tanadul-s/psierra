@@ -235,7 +235,7 @@ def main() -> None:
             "[bold cyan]Example 1103: Interactive Neurosurgical Digital Twin & Multi-Modal Shape Sensing[/bold cyan]\n"
             "[white]Real-Time Inversion of Burr-Hole-Referenced Point Clouds (Surface Optical + Deep iUS)[/white]\n"
             f"[dim]Mode: {'Headless Verification Mode' if is_headless else 'Interactive PyVista 3D GUI Mode'} | "
-            f"Burr Hole Diameter: {2*args.burr_radius:.1f} mm | Modal Basis: r = {args.modes}[/dim]",
+            f"Burr Hole Diameter: {2 * args.burr_radius:.1f} mm | Modal Basis: r = {args.modes}[/dim]",
             title="[bold blue]project-sierra / interactive[/bold blue]",
             border_style="cyan",
         )
@@ -274,9 +274,7 @@ def main() -> None:
     )
 
     # 2. Targeted Surgical Burr Hole Trephination (1108 Reference)
-    console.print(
-        "\n[bold yellow][2/6] Constructing Burr Hole Trephination Reference Frame[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/6] Constructing Burr Hole Trephination Reference Frame[/bold yellow]")
     r_burr = float(args.burr_radius)
 
     # Place burr hole directly above the pathology on the cortical surface (simulation 1108 approach)
@@ -315,28 +313,24 @@ def main() -> None:
         f"  • Outward Normal n      : [{normal_burr[0]:.3f}, {normal_burr[1]:.3f}, {normal_burr[2]:.3f}]\n"
         f"  • Tangent Vectors       : t1 = [{t1_burr[0]:.3f}, {t1_burr[1]:.3f}, {t1_burr[2]:.3f}], "
         f"t2 = [{t2_burr[0]:.3f}, {t2_burr[1]:.3f}, {t2_burr[2]:.3f}]\n"
-        f"  • Aperture Radius       : {r_burr:.1f} mm (Ø {2*r_burr:.1f} mm)\n"
+        f"  • Aperture Radius       : {r_burr:.1f} mm (Ø {2 * r_burr:.1f} mm)\n"
         f"  • Exposed Cortical Nodes: [bold green]{n_surf_markers}[/bold green] nodes inside aperture opening"
     )
 
     # 3. Baseline Biomechanical Domain & Patient Modal Subspace
-    console.print(
-        "\n[bold yellow][3/6] Assembling Biomechanical Domain & ROM Modal Subspace[/bold yellow]"
-    )
+    console.print("\n[bold yellow][3/6] Assembling Biomechanical Domain & ROM Modal Subspace[/bold yellow]")
     # Cranial base clamping at brainstem / foramen magnum (Y < -20 mm)
     clamped_node_mask = mesh.nodes[:, 1] < -20.0
     clamped_nodes = np.where(clamped_node_mask)[0]
     dirichlet = DirichletManager(mesh.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0))
     free_dofs = dirichlet.free_dofs
 
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
         youngs_modulus=3000.0,  # 3.0 kPa = 3000.0 Pa (g/(mm·s²))
         poissons_ratio=0.45,
-        mass_density=1040e-6,   # 1040 kg/m³ = 1040e-6 g/mm³
+        mass_density=1040e-6,  # 1040 kg/m³ = 1040e-6 g/mm³
     )
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)
@@ -429,9 +423,9 @@ def main() -> None:
     )
 
     console.print(
-        f"  • Optical Surface Cloud : [green]{n_surf_markers}[/green] points (Weight W = {w_surf_val:.2f}, sigma = ±{args.opt_noise_std*1e3:.0f} µm)\n"
-        f"  • Deep Ultrasound Cloud : [magenta]{n_ius}[/magenta] points (Weight W = {w_ius_val:.3f}, sigma = ±{args.ius_noise_std*1e3:.0f} µm)\n"
-        f"  • Combined Fused Cloud  : [cyan]{len(fused_vol_nodes)}[/cyan] points (3 x {len(fused_vol_nodes)} = {len(fused_vol_nodes)*3} channels)"
+        f"  • Optical Surface Cloud : [green]{n_surf_markers}[/green] points (Weight W = {w_surf_val:.2f}, sigma = ±{args.opt_noise_std * 1e3:.0f} µm)\n"
+        f"  • Deep Ultrasound Cloud : [magenta]{n_ius}[/magenta] points (Weight W = {w_ius_val:.3f}, sigma = ±{args.ius_noise_std * 1e3:.0f} µm)\n"
+        f"  • Combined Fused Cloud  : [cyan]{len(fused_vol_nodes)}[/cyan] points (3 x {len(fused_vol_nodes)} = {len(fused_vol_nodes) * 3} channels)"
     )
 
     # Pre-sample reproducible measurement noise
@@ -733,8 +727,10 @@ def main() -> None:
             }.get(state["modality"], state["modality"])
 
             shift_dir_str = (
-                "Bulging outward" if state["delta_n"] > 0.05
-                else "Sagging inward" if state["delta_n"] < -0.05
+                "Bulging outward"
+                if state["delta_n"] > 0.05
+                else "Sagging inward"
+                if state["delta_n"] < -0.05
                 else "Resting posture"
             )
 
@@ -853,7 +849,9 @@ def main() -> None:
         def key_cycle_modality() -> None:
             cycle = {"fused": "surf", "surf": "ius", "ius": "fused"}
             state["modality"] = cycle.get(state["modality"], "fused")
-            console.print(f"  [bold yellow]▶ [KEY] Cycled Tracking Modality to: {state['modality'].upper()}[/bold yellow]")
+            console.print(
+                f"  [bold yellow]▶ [KEY] Cycled Tracking Modality to: {state['modality'].upper()}[/bold yellow]"
+            )
             refresh_gui()
 
         def key_preset_sagging() -> None:

@@ -82,7 +82,9 @@ def _iso(E: float = 1.0e3, nu: float = 0.3) -> IsotropicElasticParameters:
 MATERIALS: dict[str, Callable[[], object]] = {
     "hookean_svk": lambda: Hookean(_iso()),
     "neohookean": lambda: NeoHookean(_iso(nu=0.45)),
-    "mooney_rivlin": lambda: MooneyRivlin(MooneyRivlinParameters(c10=200.0, c01=50.0, bulk_modulus=3.0e3, mass_density=1.0)),
+    "mooney_rivlin": lambda: MooneyRivlin(
+        MooneyRivlinParameters(c10=200.0, c01=50.0, bulk_modulus=3.0e3, mass_density=1.0)
+    ),
     "yeoh": lambda: Yeoh(YeohParameters(c10=200.0, c20=-20.0, c30=50.0, bulk_modulus=3.0e3, mass_density=1.0)),
     "ogden_1_log": lambda: Ogden(_iso(), order=1),
     "ogden_2_quadratic": lambda: Ogden(_iso(), order=2, volumetric_model="quadratic"),
@@ -91,14 +93,24 @@ MATERIALS: dict[str, Callable[[], object]] = {
     ),
     "hgo_tension_only": lambda: HGO(
         HGOParameters.from_constants(
-            c=300.0, k1=900.0, k2=5.0, kappa=0.1,
-            fiber_directions=[[1.0, 1.0, 0.0], [1.0, -1.0, 0.3]], bulk_modulus=3.0e3, mass_density=1.0,
+            c=300.0,
+            k1=900.0,
+            k2=5.0,
+            kappa=0.1,
+            fiber_directions=[[1.0, 1.0, 0.0], [1.0, -1.0, 0.3]],
+            bulk_modulus=3.0e3,
+            mass_density=1.0,
         )
     ),
     "hgo_full_quadratic": lambda: HGO(
         HGOParameters.from_constants(
-            c=300.0, k1=900.0, k2=5.0, kappa=0.2, fiber_directions=[[0.3, 1.0, 0.2]],
-            bulk_modulus=3.0e3, mass_density=1.0,
+            c=300.0,
+            k1=900.0,
+            k2=5.0,
+            kappa=0.2,
+            fiber_directions=[[0.3, 1.0, 0.2]],
+            bulk_modulus=3.0e3,
+            mass_density=1.0,
         ),
         tension_only=False,
         volumetric_model="quadratic",
@@ -114,7 +126,13 @@ ELEMENTS: dict[str, tuple[type, int]] = {
     "Tet10TotalLagrangian": (Tet10TotalLagrangian, 2),
     "Tet10UpdatedLagrangian": (Tet10UpdatedLagrangian, 2),
 }
-NONLINEAR = ["Tet4TotalLagrangian", "Tet4UpdatedLagrangian", "Tet4Corotational", "Tet10TotalLagrangian", "Tet10UpdatedLagrangian"]
+NONLINEAR = [
+    "Tet4TotalLagrangian",
+    "Tet4UpdatedLagrangian",
+    "Tet4Corotational",
+    "Tet10TotalLagrangian",
+    "Tet10UpdatedLagrangian",
+]
 LINEAR = ["Tet4Linear", "Tet10Linear"]
 
 
@@ -141,7 +159,10 @@ def _rotation(axis: np.ndarray, angle: float) -> np.ndarray:
 
 DEFORMATIONS = {
     # finite shear/stretch with a 40° rotation, plus nodal noise
-    "shear_rotation": (np.diag([1.25, 0.9, 1.1]) + np.array([[0.0, 0.3, 0.0], [0.0, 0.0, -0.2], [0.1, 0.0, 0.0]]), 40.0),
+    "shear_rotation": (
+        np.diag([1.25, 0.9, 1.1]) + np.array([[0.0, 0.3, 0.0], [0.0, 0.0, -0.2], [0.1, 0.0, 0.0]]),
+        40.0,
+    ),
     # large uniaxial stretch with lateral contraction
     "uniaxial_stretch": (np.diag([1.6, 0.82, 0.8]), -25.0),
     # compression
@@ -262,7 +283,9 @@ def test_isochoric_split_energy_under_pure_dilatation(name: str, s: float) -> No
     """F = s I: J = s³, Ī₁ = 3, Ī₂ = 3, so Ψ = (K/2) (ln J)² exactly."""
     mat = MATERIALS[name]()
     K = mat._parameters.bulk_modulus
-    assert mat.compute_strain_energy(s * np.eye(3)) == pytest.approx(0.5 * K * (3.0 * np.log(s)) ** 2, rel=1e-12, abs=1e-12)
+    assert mat.compute_strain_energy(s * np.eye(3)) == pytest.approx(
+        0.5 * K * (3.0 * np.log(s)) ** 2, rel=1e-12, abs=1e-12
+    )
 
 
 @pytest.mark.parametrize("name", ["neohookean", "mooney_rivlin", "yeoh", "ogden_1_log", "hgo_tension_only"])
@@ -331,7 +354,9 @@ def test_energy_zero_at_rest_and_translation_invariant(element: str) -> None:
     assert abs(domain.compute_strain_energy()) < 1e-12 * scale
 
 
-@pytest.mark.parametrize("material", ["hookean_svk", "neohookean", "mooney_rivlin", "ogden_3_custom", "hgo_tension_only"])
+@pytest.mark.parametrize(
+    "material", ["hookean_svk", "neohookean", "mooney_rivlin", "ogden_3_custom", "hgo_tension_only"]
+)
 @pytest.mark.parametrize("element", NONLINEAR)
 @pytest.mark.parametrize("angle", [30.0, 90.0, 170.0])
 def test_nonlinear_energy_invariant_under_finite_rigid_rotation(element: str, material: str, angle: float) -> None:

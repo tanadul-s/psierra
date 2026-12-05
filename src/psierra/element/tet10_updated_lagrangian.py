@@ -51,11 +51,7 @@ class Tet10UpdatedLagrangian(Tet10Base):
         f_int : np.ndarray of shape (30,)
             Spatial internal force vector.
         """
-        order = (
-            self._default_quadrature_order
-            if quadrature_order is None
-            else quadrature_order
-        )
+        order = self._default_quadrature_order if quadrature_order is None else quadrature_order
         qp, qw = get_tetrahedral_quadrature(order)
 
         x = node_coords + u_nodes
@@ -70,26 +66,20 @@ class Tet10UpdatedLagrangian(Tet10Base):
             J_ref = node_coords.T @ dN_dxi
             detJ_ref = np.linalg.det(J_ref)
             if detJ_ref <= 0.0:
-                raise ValueError(
-                    f"Negative or zero reference Jacobian determinant: det(J) = {detJ_ref:.4e}."
-                )
+                raise ValueError(f"Negative or zero reference Jacobian determinant: det(J) = {detJ_ref:.4e}.")
             H = dN_dxi @ np.linalg.inv(J_ref)
 
             # Deformation gradient F
             F = x.T @ H
             detF = float(np.linalg.det(F))
             if detF <= 0.0:
-                raise ValueError(
-                    f"Element inversion detected in Tet10UpdatedLagrangian: det(F) = {detF:.4e} <= 0."
-                )
+                raise ValueError(f"Element inversion detected in Tet10UpdatedLagrangian: det(F) = {detF:.4e} <= 0.")
 
             # Current spatial Jacobian j = x^T @ dN_dxi and spatial gradients h = dN/dx
             J_curr = x.T @ dN_dxi
             detJ_curr = np.linalg.det(J_curr)
             if detJ_curr <= 0.0:
-                raise ValueError(
-                    f"Negative or zero current Jacobian determinant: det(j) = {detJ_curr:.4e}."
-                )
+                raise ValueError(f"Negative or zero current Jacobian determinant: det(j) = {detJ_curr:.4e}.")
             h = dN_dxi @ np.linalg.inv(J_curr)
 
             # Spatial strain-displacement and geometric matrices
@@ -137,7 +127,5 @@ class Tet10UpdatedLagrangian(Tet10Base):
             dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
             detF = float(np.linalg.det(x.T @ (dN_dxi @ np.linalg.inv(node_coords.T @ dN_dxi))))
             if detF <= 0.0:
-                raise ValueError(
-                    f"Element inversion detected in Tet10UpdatedLagrangian: det(F) = {detF:.4e} <= 0."
-                )
+                raise ValueError(f"Element inversion detected in Tet10UpdatedLagrangian: det(F) = {detF:.4e} <= 0.")
         return self._compute_quadrature_strain_energy(node_coords, u_nodes)

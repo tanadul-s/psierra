@@ -13,7 +13,7 @@ def linear_elastic_material() -> Hookean:
     params.set_from_youngs_poisson(
         youngs_modulus=1.0e7,  # 10 MPa (representative of stiff tissue / membrane)
         poissons_ratio=0.3,
-        mass_density=1050.0,   # 1050 kg/m^3
+        mass_density=1050.0,  # 1050 kg/m^3
     )
     return Hookean(params)
 
@@ -79,9 +79,7 @@ def test_shell3_local_coordinate_system(flat_triangle_coords: np.ndarray) -> Non
     assert X_loc[1, 0] > 0.0
 
     # Degenerate collinear triangle should raise ValueError
-    collinear_coords = np.array(
-        [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]], dtype=np.float64
-    )
+    collinear_coords = np.array([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]], dtype=np.float64)
     with pytest.raises(ValueError, match="Collinear or degenerate"):
         Shell3Linear.compute_local_coordinate_system(collinear_coords)
 
@@ -222,9 +220,9 @@ def test_shell3_cantilever_plate_bending() -> None:
     nodes = np.array(
         [
             [0.0, 0.0, 0.0],  # 0: root bottom
-            [L, 0.0, 0.0],    # 1: tip bottom
-            [L, b, 0.0],      # 2: tip top
-            [0.0, b, 0.0],    # 3: root top
+            [L, 0.0, 0.0],  # 1: tip bottom
+            [L, b, 0.0],  # 2: tip top
+            [0.0, b, 0.0],  # 3: root top
         ],
         dtype=np.float64,
     )

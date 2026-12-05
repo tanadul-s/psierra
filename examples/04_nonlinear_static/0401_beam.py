@@ -64,9 +64,7 @@ SVK_NOTE = (
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0401: Nonlinear Static Cantilever Beam Bending"
-    )
+    parser = argparse.ArgumentParser(description="Example 0401: Nonlinear Static Cantilever Beam Bending")
     parser.add_argument(
         "--formulation",
         type=str,
@@ -191,9 +189,7 @@ def run_single_case(
     params = IsotropicElasticParameters()
     # Balanced mass density for large deflection beam benchmark under Earth gravity g=-9810 mm/s^2:
     # (1100e-6 g/mm³ * 9810 mm/s² = 10.79 µN/mm³ body force => ~41.5 mm tip sag; units mm–g–s)
-    params.set_from_youngs_poisson(
-        youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1100e-6
-    )
+    params.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1100e-6)
 
     mat = build_material(
         "hookean" if formulation in ("svk", "linear") else mat_type,
@@ -282,17 +278,11 @@ def main() -> None:
     console.print(
         f"  • Nodes / Elements  : [green]{mesh.n_nodes}[/green] nodes | [green]{mesh.n_elements}[/green] tets"
     )
-    console.print(
-        f"  • Span along Z-axis : [{b[4]:.1f}, {b[5]:.1f}] mm (Span: {b[5] - b[4]:.1f} mm)"
-    )
-    console.print(
-        f"  • Gravity Load (acc): [green]{args.acc:.1f}[/green] mm/s² along Y-axis"
-    )
+    console.print(f"  • Span along Z-axis : [{b[4]:.1f}, {b[5]:.1f}] mm (Span: {b[5] - b[4]:.1f} mm)")
+    console.print(f"  • Gravity Load (acc): [green]{args.acc:.1f}[/green] mm/s² along Y-axis")
 
     if args.all:
-        console.print(
-            "\n[bold yellow]Executing Full Comparative Formulation Matrix[/bold yellow]"
-        )
+        console.print("\n[bold yellow]Executing Full Comparative Formulation Matrix[/bold yellow]")
         cases_to_run = [
             ("linear", "tet4", "hookean", False),
             ("corotational", "tet4", "neohookean", False),
@@ -305,9 +295,7 @@ def main() -> None:
         for form, el, mt, fb in cases_to_run:
             tag = f"{form}_{el}" + ("_fbar" if fb else "")
             console.print(f"  ▶ Running case: [cyan]{tag}[/cyan]...")
-            res = run_single_case(
-                mesh, form, el, mt, fb, args.steps, args.acc, out_base, console
-            )
+            res = run_single_case(mesh, form, el, mt, fb, args.steps, args.acc, out_base, console)
             results.append(res)
 
         table = Table(

@@ -58,16 +58,12 @@ class ContactAwareReducedIntegrationDomain(ReducedIntegrationDomain):
         if self.contact_element_indices is None:
             self.contact_element_indices = np.array([], dtype=np.int64)
         else:
-            self.contact_element_indices = np.asarray(
-                self.contact_element_indices, dtype=np.int64
-            ).ravel()
+            self.contact_element_indices = np.asarray(self.contact_element_indices, dtype=np.int64).ravel()
 
         if self.bulk_element_indices is None:
             self.bulk_element_indices = np.array([], dtype=np.int64)
         else:
-            self.bulk_element_indices = np.asarray(
-                self.bulk_element_indices, dtype=np.int64
-            ).ravel()
+            self.bulk_element_indices = np.asarray(self.bulk_element_indices, dtype=np.int64).ravel()
 
         self.n_contact_elements_in_full_mesh = int(self.n_contact_elements_in_full_mesh)
 
@@ -107,9 +103,7 @@ class ContactAwareReducedIntegrationDomain(ReducedIntegrationDomain):
             relative_error=np.array([self.relative_error], dtype=np.float64),
             contact_element_indices=self.contact_element_indices,
             bulk_element_indices=self.bulk_element_indices,
-            n_contact_elements_in_full_mesh=np.array(
-                [self.n_contact_elements_in_full_mesh], dtype=np.int64
-            ),
+            n_contact_elements_in_full_mesh=np.array([self.n_contact_elements_in_full_mesh], dtype=np.int64),
             metadata=meta,
         )
         return out_path
@@ -127,19 +121,13 @@ class ContactAwareReducedIntegrationDomain(ReducedIntegrationDomain):
             n_total_elements = int(data["n_total_elements"][0])
             relative_error = float(data["relative_error"][0])
             contact_elem_indices = (
-                data["contact_element_indices"]
-                if "contact_element_indices" in data
-                else np.array([], dtype=np.int64)
+                data["contact_element_indices"] if "contact_element_indices" in data else np.array([], dtype=np.int64)
             )
             bulk_elem_indices = (
-                data["bulk_element_indices"]
-                if "bulk_element_indices" in data
-                else np.array([], dtype=np.int64)
+                data["bulk_element_indices"] if "bulk_element_indices" in data else np.array([], dtype=np.int64)
             )
             n_contact_full = (
-                int(data["n_contact_elements_in_full_mesh"][0])
-                if "n_contact_elements_in_full_mesh" in data
-                else 0
+                int(data["n_contact_elements_in_full_mesh"][0]) if "n_contact_elements_in_full_mesh" in data else 0
             )
             metadata = data["metadata"].item() if "metadata" in data else {}
 
@@ -241,9 +229,7 @@ class ContactAwareECSWTrainingMatrix:
 
         n_dofs, m_snapshots = snap_mat.shape
         if n_dofs != domain.n_dofs:
-            raise ValueError(
-                f"Snapshot DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs})."
-            )
+            raise ValueError(f"Snapshot DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs}).")
 
         r = basis.n_modes
         n_elems = domain.mesh.n_elements
@@ -259,10 +245,7 @@ class ContactAwareECSWTrainingMatrix:
         for e in range(n_elems):
             elem_nodes = elements[e]
             edofs = np.concatenate(
-                [
-                    np.arange(dofs_per_node * nid, dofs_per_node * nid + dofs_per_node)
-                    for nid in elem_nodes
-                ]
+                [np.arange(dofs_per_node * nid, dofs_per_node * nid + dofs_per_node) for nid in elem_nodes]
             )
             elem_dofs_list.append(edofs)
             Phi_e_list.append(Phi[edofs, :])
@@ -282,9 +265,7 @@ class ContactAwareECSWTrainingMatrix:
                 coords = nodes[elem_nodes]
                 u_elem = u_k_nodes[elem_nodes]
 
-                _, f_int_e = elem_form.compute_nonlinear_force_and_tangent_stiffness(
-                    coords, u_elem
-                )
+                _, f_int_e = elem_form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
                 f_int_e = f_int_e.ravel()
 
                 Phi_e = Phi_e_list[e]
@@ -302,11 +283,7 @@ class ContactAwareECSWTrainingMatrix:
 
         if has_contact_data:
             if isinstance(contact_forces, np.ndarray):
-                fc_mat = (
-                    contact_forces
-                    if contact_forces.ndim == 2
-                    else contact_forces.reshape(-1, 1)
-                )
+                fc_mat = contact_forces if contact_forces.ndim == 2 else contact_forces.reshape(-1, 1)
             elif isinstance(contact_forces, (list, tuple)):
                 fc_mat = np.column_stack(contact_forces)
             else:
@@ -329,9 +306,7 @@ class ContactAwareECSWTrainingMatrix:
             valences_safe = np.maximum(valences, 1)
 
             # Identify contact elements (elements touching candidate contact nodes)
-            c_elem_list = [
-                e for e in range(n_elems) if any(nid in c_nodes_set for nid in elements[e])
-            ]
+            c_elem_list = [e for e in range(n_elems) if any(nid in c_nodes_set for nid in elements[e])]
             contact_elem_indices = np.array(c_elem_list, dtype=np.int64)
 
             # Assemble A_contact: (m_contact * r, N_e)
@@ -363,9 +338,7 @@ class ContactAwareECSWTrainingMatrix:
         resolved_alpha_c = 1.0
         if has_contact_data and A_contact.shape[0] > 0:
             norm_vol = float(np.linalg.norm(A_vol)) / np.sqrt(max(A_vol.shape[0], 1))
-            norm_contact = float(np.linalg.norm(A_contact)) / np.sqrt(
-                max(A_contact.shape[0], 1)
-            )
+            norm_contact = float(np.linalg.norm(A_contact)) / np.sqrt(max(A_contact.shape[0], 1))
             if alpha_c is not None:
                 resolved_alpha_c = float(alpha_c)
             elif norm_vol > 1e-12 and norm_contact > 1e-12:
@@ -387,15 +360,11 @@ class ContactAwareECSWTrainingMatrix:
             triu_idx = np.triu_indices(r)
             n_triu = len(triu_idx[0])
             A_stiff = np.zeros((n_triu, n_elems), dtype=np.float64)
-            u_zero = np.zeros(
-                (elem_form.nodes_per_element, elem_form.dofs_per_node), dtype=np.float64
-            )
+            u_zero = np.zeros((elem_form.nodes_per_element, elem_form.dofs_per_node), dtype=np.float64)
 
             for e in range(n_elems):
                 coords = nodes[elements[e]]
-                K_0_e, _ = elem_form.compute_nonlinear_force_and_tangent_stiffness(
-                    coords, u_zero
-                )
+                K_0_e, _ = elem_form.compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
                 Phi_e = Phi_e_list[e]
                 K_r_e = Phi_e.T @ K_0_e @ Phi_e
                 A_stiff[:, e] = K_r_e[triu_idx]
@@ -403,9 +372,7 @@ class ContactAwareECSWTrainingMatrix:
             s_force = float(np.linalg.norm(A_joint)) / np.sqrt(max(A_joint.shape[0], 1))
             s_stiff = float(np.linalg.norm(A_stiff)) / np.sqrt(max(n_triu, 1))
             if s_force > 1e-12 and s_stiff > 1e-12:
-                weight = (
-                    float(stiffness_weight) if stiffness_weight is not None else 1.0
-                )
+                weight = float(stiffness_weight) if stiffness_weight is not None else 1.0
                 A_stiff *= (s_force / s_stiff) * weight
 
             A_joint = np.vstack([A_joint, A_stiff])
@@ -467,9 +434,7 @@ class ContactAwareECSWOptimizer:
         if tolerance <= 0.0:
             raise ValueError(f"tolerance must be strictly positive, got {tolerance}")
         if contact_priority_weight < 1.0:
-            raise ValueError(
-                f"contact_priority_weight must be >= 1.0, got {contact_priority_weight}"
-            )
+            raise ValueError(f"contact_priority_weight must be >= 1.0, got {contact_priority_weight}")
         self.tolerance = float(tolerance)
         self.max_elements = int(max_elements) if max_elements is not None else None
         self.contact_priority_weight = float(contact_priority_weight)
@@ -548,7 +513,7 @@ class ContactAwareECSWOptimizer:
         if self.verbose:
             print(
                 f"[Contact-ECSW] Starting joint NNLS cubature: {n_elems:,} total elements "
-                f"({n_contact_total:,} in contact zone), target error <= {tol*100:.2f}%, "
+                f"({n_contact_total:,} in contact zone), target error <= {tol * 100:.2f}%, "
                 f"max elements = {p_max}, priority boost = {self.contact_priority_weight:.2f}"
             )
 
@@ -595,14 +560,12 @@ class ContactAwareECSWOptimizer:
             residual = b - A[:, active_indices] @ weights
             rel_error = float(np.linalg.norm(residual) / norm_b)
 
-            if self.verbose and (
-                iteration % 5 == 0 or rel_error <= tol or iteration == p_max
-            ):
+            if self.verbose and (iteration % 5 == 0 or rel_error <= tol or iteration == p_max):
                 n_c_act = sum(1 for idx in active_indices if idx in c_elem_set)
                 print(
                     f"  • Iteration {iteration:3d}: {len(active_indices):3d} elements "
-                    f"({n_c_act:2d} contact, {len(active_indices)-n_c_act:2d} bulk) | "
-                    f"Relative error = {rel_error*100:.3f}%"
+                    f"({n_c_act:2d} contact, {len(active_indices) - n_c_act:2d} bulk) | "
+                    f"Relative error = {rel_error * 100:.3f}%"
                 )
 
             # Check termination
@@ -622,7 +585,7 @@ class ContactAwareECSWOptimizer:
             print(
                 f"[Contact-ECSW] Completed in {t_elapsed:.3f} s: {len(act_arr):,}/{n_elems:,} "
                 f"elements ({len(contact_retained):,} contact, {len(bulk_retained):,} bulk) | "
-                f"Final error = {rel_error*100:.3f}%"
+                f"Final error = {rel_error * 100:.3f}%"
             )
 
         return ContactAwareReducedIntegrationDomain(
@@ -687,9 +650,7 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
         """Whether the model utilizes an EnrichedPODBasis with localized contact modes."""
         return isinstance(self.basis, EnrichedPODBasis)
 
-    def evaluate_contact(
-        self, u_r: np.ndarray, v_r: np.ndarray | None = None
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate_contact(self, u_r: np.ndarray, v_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates projected contact forces and symmetric tangent stiffness in R^r.
 
@@ -708,9 +669,7 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
             Projected symmetric contact tangent stiffness matrix (K_r_c = K_r_c^T).
         """
         if self.contact is None:
-            return np.zeros(self.r, dtype=np.float64), np.zeros(
-                (self.r, self.r), dtype=np.float64
-            )
+            return np.zeros(self.r, dtype=np.float64), np.zeros((self.r, self.r), dtype=np.float64)
         return self.contact.evaluate_reduced_forces_and_stiffness(u_r, v_r)
 
     def evaluate_total_residual_and_tangent(

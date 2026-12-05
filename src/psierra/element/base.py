@@ -67,9 +67,7 @@ class Element:
         k_e : np.ndarray of shape (dofs_per_element, dofs_per_element)
             Local stiffness matrix.
         """
-        raise NotImplementedError(
-            "Subclasses must implement compute_linear_stiffness_matrix."
-        )
+        raise NotImplementedError("Subclasses must implement compute_linear_stiffness_matrix.")
 
     def compute_mass_matrix(self, volume: float) -> np.ndarray:
         """
@@ -112,9 +110,7 @@ class Element:
         f_int : np.ndarray of shape (dofs_per_element,)
             Internal force vector.
         """
-        raise NotImplementedError(
-            "Subclasses must implement compute_nonlinear_force_and_tangent_stiffness."
-        )
+        raise NotImplementedError("Subclasses must implement compute_nonlinear_force_and_tangent_stiffness.")
 
     def compute_strain_energy(
         self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None

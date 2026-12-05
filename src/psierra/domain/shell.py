@@ -50,25 +50,15 @@ class ShellDomain(Domain):
         self.a = np.zeros(self._n_dofs, dtype=np.float64)  # Acceleration
 
         # 2. Precompute element DOF map & COO sparsity indices
-        self._element_dofs = compute_element_dofs(
-            self.mesh.elements, dofs_per_node=self.element.dofs_per_node
-        )
-        self._sparsity_rows, self._sparsity_cols = create_coo_sparsity_indices(
-            self._element_dofs
-        )
+        self._element_dofs = compute_element_dofs(self.mesh.elements, dofs_per_node=self.element.dofs_per_node)
+        self._sparsity_rows, self._sparsity_cols = create_coo_sparsity_indices(self._element_dofs)
 
         # 3. Preallocated local element buffers
         n_elems = self.mesh.n_elements
         n_elem_dofs = self.element.dofs_per_element
-        self._k_local_buffer = np.zeros(
-            (n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64
-        )
-        self._m_local_buffer = np.zeros(
-            (n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64
-        )
-        self._f_local_buffer = np.zeros(
-            (n_elems, n_elem_dofs), dtype=np.float64
-        )
+        self._k_local_buffer = np.zeros((n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64)
+        self._m_local_buffer = np.zeros((n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64)
+        self._f_local_buffer = np.zeros((n_elems, n_elem_dofs), dtype=np.float64)
 
     # =========================================================================
     # Properties
@@ -173,9 +163,7 @@ class ShellDomain(Domain):
             elem_nodes = elements[e]
             coords = nodes[elem_nodes]
             u_elem = u_reshaped[elem_nodes]
-            _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(
-                coords, u_elem
-            )
+            _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             self._f_local_buffer[e] = f_int_elem
 
         return assemble_vector(
@@ -217,9 +205,7 @@ class ShellDomain(Domain):
             elem_nodes = elements[e]
             coords = nodes[elem_nodes]
             u_elem = u_reshaped[elem_nodes]
-            k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(
-                coords, u_elem
-            )
+            k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             self._k_local_buffer[e] = k_tan_elem
 
         return assemble_sparse_matrix(

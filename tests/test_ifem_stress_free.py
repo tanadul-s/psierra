@@ -46,12 +46,8 @@ def beam_linear_setup():
 
     # Clamped root at Z_min
     z_min = mesh.bounds[4]
-    root_nodes = select_nodes_by_bounds(
-        mesh, bounds=(-100, 100, -100, 100, z_min - 1, z_min + 5)
-    )
-    clamp = DirichletConstraint(
-        node_indices=root_nodes, components=(0, 1, 2), value=0.0
-    )
+    root_nodes = select_nodes_by_bounds(mesh, bounds=(-100, 100, -100, 100, z_min - 1, z_min + 5))
+    clamp = DirichletConstraint(node_indices=root_nodes, components=(0, 1, 2), value=0.0)
     dirichlet = DirichletManager(domain.mesh.n_dofs)
     dirichlet.add_constraint(clamp)
 
@@ -202,9 +198,7 @@ class TestStressFreeSolverInitialization:
         assert isinstance(solver._dirichlet, DirichletManager)
 
     @pytest.mark.parametrize("invalid_omega", [0.0, -0.5, 1.5, 2.0])
-    def test_invalid_relaxation_factor_raises(
-        self, beam_linear_setup, invalid_omega
-    ) -> None:
+    def test_invalid_relaxation_factor_raises(self, beam_linear_setup, invalid_omega) -> None:
         domain = beam_linear_setup["domain"]
         gravity = beam_linear_setup["gravity"]
         dirichlet = beam_linear_setup["dirichlet"]
@@ -386,7 +380,9 @@ class TestDoubleGravityBiasElimination:
         dom_unbiased = SolidDomain(unbiased_mesh, material, element)
         M_unbiased = dom_unbiased.assemble_mass_matrix()
         f_surg_unbiased = gravity_surgery.compute_force_vector(mass_matrix=M_unbiased)
-        res_unbiased = LinearStaticAnalysis(dom_unbiased).solve(dirichlet=dirichlet, f_ext=f_surg_unbiased, verbose=False)
+        res_unbiased = LinearStaticAnalysis(dom_unbiased).solve(
+            dirichlet=dirichlet, f_ext=f_surg_unbiased, verbose=False
+        )
         x_unbiased_operative = X_0_star + res_unbiased.displacement.reshape(-1, 3)
 
         # B. Biased State (naive simulation taking X_scan directly as reference geometry):

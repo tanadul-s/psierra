@@ -46,8 +46,9 @@ def _plane_block(z0: float = 0.03, load: float = 200.0):
     dom = neohookean_block((2, 2, 2), origin=(0.0, 0.0, z0))
     X = dom.mesh.nodes
     top, _ = top_bottom(X)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])], youngs_modulus=1.0e3, n_dofs=dom.n_dofs
+    )
     fixed = np.sort(np.concatenate([3 * top, 3 * top + 1]))
     free = np.setdiff1d(np.arange(dom.n_dofs), fixed)
     f = np.zeros(dom.n_dofs)
@@ -103,8 +104,10 @@ _GROWTH_XFAIL = {
 
 @pytest.mark.parametrize(
     "name",
-    [pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=_GROWTH_XFAIL[n])) if n in _GROWTH_XFAIL else n
-     for n in SCENARIOS],
+    [
+        pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=_GROWTH_XFAIL[n])) if n in _GROWTH_XFAIL else n
+        for n in SCENARIOS
+    ],
 )
 def test_gate_no_accepted_non_predictor_step_grows_residual(name: str, monkeypatch) -> None:  # noqa: ANN001
     _, _, _, result, rec = _run_recorded(name, monkeypatch)
@@ -213,8 +216,9 @@ def test_failed_static_step_restores_last_accepted_state() -> None:
     # Too few iterations: step 1 fails and must leave the start state (u = 0).
     dom2, contacts2, mgr2, f2, _ = scenario("plane_displacement")
     u0 = dom2.u.copy()
-    res = NonlinearStaticAnalysis(dom2).solve(mgr2, f_ext=f2, contact=contacts2, n_steps=2, nr_iterations=2,
-                                               verbose=False, save_history=False)
+    res = NonlinearStaticAnalysis(dom2).solve(
+        mgr2, f_ext=f2, contact=contacts2, n_steps=2, nr_iterations=2, verbose=False, save_history=False
+    )
     assert not res.converged
     assert res.steps_completed == 0
     assert res.failure_reason
@@ -225,8 +229,9 @@ def test_failed_static_step_restores_last_accepted_state() -> None:
 def test_failed_static_second_step_restores_first_step_state() -> None:
     """A converged state, then a further solve that fails: the converged state must be kept."""
     dom1, c1, m1, f1, _ = scenario("plane_displacement")
-    r1 = NonlinearStaticAnalysis(dom1).solve(m1, f_ext=f1, contact=c1, n_steps=2, nr_iterations=60,
-                                              verbose=False, save_history=False)
+    r1 = NonlinearStaticAnalysis(dom1).solve(
+        m1, f_ext=f1, contact=c1, n_steps=2, nr_iterations=60, verbose=False, save_history=False
+    )
     assert r1.converged
     # Continue to a deeper indentation with a single iteration allowed: fails, keeps u_acc.
     u_acc = dom1.u.copy()
@@ -235,22 +240,25 @@ def test_failed_static_second_step_restores_first_step_state() -> None:
     m2 = DirichletManager(dom1.n_dofs)
     m2.prescribe_dofs(np.concatenate([3 * top, 3 * top + 1]), 0.0)
     m2.prescribe_dofs(3 * top + 2, -0.4)
-    r2 = NonlinearStaticAnalysis(dom1).solve(m2, f_ext=f1, contact=c1, n_steps=1, nr_iterations=1,
-                                              verbose=False, save_history=False)
+    r2 = NonlinearStaticAnalysis(dom1).solve(
+        m2, f_ext=f1, contact=c1, n_steps=1, nr_iterations=1, verbose=False, save_history=False
+    )
     assert not r2.converged
     np.testing.assert_array_equal(dom1.u, u_acc)
 
 
 def test_failed_dynamic_step_restores_state() -> None:
     dom = neohookean_block((2, 2, 2), origin=(0.0, 0.0, 0.03))
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])], youngs_modulus=1.0e3, n_dofs=dom.n_dofs
+    )
     v0 = np.tile([0.0, 0.0, -2.0], dom.mesh.n_nodes)
     dom.update_state(v=v0)
     u0, a0 = dom.u.copy(), dom.a.copy()
     mgr = DirichletManager(dom.n_dofs)
-    res = NonlinearDynamicAnalysis(dom).solve(mgr, np.zeros(dom.n_dofs), dt=0.05, n_steps=3, contact=[oc],
-                                              nr_iterations=1, verbose=False)
+    res = NonlinearDynamicAnalysis(dom).solve(
+        mgr, np.zeros(dom.n_dofs), dt=0.05, n_steps=3, contact=[oc], nr_iterations=1, verbose=False
+    )
     assert not res.converged
     assert res.steps_completed == 0
     np.testing.assert_array_equal(dom.u, u0)
@@ -271,8 +279,9 @@ def test_residual_backtracking_fallback_without_energy(monkeypatch) -> None:  # 
     rec = LineSearchRecorder().install(monkeypatch)
     dom, contacts, mgr, f, n_steps = scenario("plane_force_in_contact_no_energy")
     assert not IncrementalPotential(dom, contacts).has_energy
-    res = NonlinearStaticAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, n_steps=n_steps, nr_iterations=60,
-                                              verbose=False, save_history=False)
+    res = NonlinearStaticAnalysis(dom).solve(
+        mgr, f_ext=f, contact=contacts, n_steps=n_steps, nr_iterations=60, verbose=False, save_history=False
+    )
     assert res.converged, res.failure_reason
     assert all(not h.energy_line_search for h in res.newton_history)
     assert rec.records and all(not r.energy_mode for r in rec.records)
@@ -302,12 +311,20 @@ def test_prescribed_rigid_translation_without_load_converges(with_contact: bool)
     mgr.prescribe_dofs(np.concatenate([3 * bot, 3 * bot + 1]), 0.0)
     mgr.prescribe_dofs(3 * bot + 2, 0.05)
     contacts = (
-        [ObstacleContact(ContactSurface.from_domain(dom), [SphereObstacle([0, 0, 5.0], 1.0)],
-                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs)]
-        if with_contact else []
+        [
+            ObstacleContact(
+                ContactSurface.from_domain(dom),
+                [SphereObstacle([0, 0, 5.0], 1.0)],
+                youngs_modulus=1.0e3,
+                n_dofs=dom.n_dofs,
+            )
+        ]
+        if with_contact
+        else []
     )
-    res = NonlinearStaticAnalysis(dom).solve(mgr, contact=contacts, n_steps=1, nr_iterations=25, verbose=False,
-                                              save_history=False)
+    res = NonlinearStaticAnalysis(dom).solve(
+        mgr, contact=contacts, n_steps=1, nr_iterations=25, verbose=False, save_history=False
+    )
     assert res.converged, f"{res.failure_reason}; residuals {res.newton_history[0].residual_history[:5]}"
     np.testing.assert_allclose(dom.displacement[:, 2], 0.05, atol=1e-12)
 
@@ -345,8 +362,9 @@ def test_roundoff_floor_does_not_declare_false_convergence() -> None:
         system.update_state(u=u0)
         f = np.zeros(system.n_dofs)
         f[3 * top + 2] = -100.0 / len(top)
-        res = NonlinearStaticAnalysis(system).solve(mgr, f_ext=f, n_steps=1, nr_iterations=30, nr_tol=1e-10,
-                                                     verbose=False, save_history=False)
+        res = NonlinearStaticAnalysis(system).solve(
+            mgr, f_ext=f, n_steps=1, nr_iterations=30, nr_tol=1e-10, verbose=False, save_history=False
+        )
         return res.converged, system.u[: soft.n_dofs].copy()
 
     ok_ref, u_ref = run(1.0e3, 0.0)

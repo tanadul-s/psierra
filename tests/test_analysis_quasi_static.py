@@ -29,17 +29,13 @@ class TestQuasiStaticAnalysis:
         dom1 = SolidDomain(mesh1, neohookean_material, elem1)
 
         fixed_nodes = select_nodes_by_plane(mesh1, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh1.n_dofs)
         dirichlet.add_constraint(clamp)
 
         top_nodes = select_nodes_by_plane(mesh1, plane="xy", bound="max")
         total_fz = 50.0
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh1.n_dofs)
 
         # 1. Nonlinear Static Solve (4 steps)
@@ -91,17 +87,13 @@ class TestQuasiStaticAnalysis:
         dom = SolidDomain(mesh, visco_mat, elem)
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         total_fz = 40.0
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         # Solve 10 steps of dt = 0.05s under constant held load f_ext
@@ -147,9 +139,7 @@ class TestQuasiStaticAnalysis:
         dom = SolidDomain(mesh, neohookean_material, elem)
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
@@ -159,9 +149,7 @@ class TestQuasiStaticAnalysis:
         def dynamic_f_ext(t: float) -> np.ndarray:
             # Triangular load pulse: ramp up to t=0.2, then ramp down to 0 at t=0.4
             factor = t / 0.2 if t <= 0.2 else max(0.0, (0.4 - t) / 0.2)
-            load = NodalForce(
-                node_indices=top_nodes, force_vector=[0.0, 0.0, factor * base_fz / len(top_nodes)]
-            )
+            load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, factor * base_fz / len(top_nodes)])
             return load.compute_force_vector(mesh.n_dofs)
 
         solver = QuasiStaticAnalysis(dom)
@@ -193,17 +181,13 @@ class TestQuasiStaticAnalysis:
         dom = SolidDomain(mesh, neohookean_material, elem)
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         total_fz = 45.0
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         solver = QuasiStaticAnalysis(dom)
@@ -220,7 +204,6 @@ class TestQuasiStaticAnalysis:
         # Equilibrium in Z: sum(R_z) + sum(F_ext_z) = 0
         assert np.isclose(rxn_z + total_fz, 0.0, atol=1e-3)
 
-
     def test_quasi_static_adaptive_cutback(
         self, five_tet_cube_mesh: VolumetricMesh, neohookean_material: NeoHookean
     ) -> None:
@@ -230,17 +213,13 @@ class TestQuasiStaticAnalysis:
         dom = SolidDomain(mesh, neohookean_material, elem)
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         total_fz = 60.0
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         # With nr_iterations=3 and adaptive_stepping=True, cutback recovers and solves

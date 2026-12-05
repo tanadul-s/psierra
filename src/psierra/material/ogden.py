@@ -48,14 +48,10 @@ class Ogden(Material):
         elif isinstance(parameters, OgdenParameters):
             self._parameters = parameters
         else:
-            raise TypeError(
-                f"Expected OgdenParameters or IsotropicElasticParameters, got {type(parameters).__name__}"
-            )
+            raise TypeError(f"Expected OgdenParameters or IsotropicElasticParameters, got {type(parameters).__name__}")
 
         if volumetric_model not in ("log", "quadratic"):
-            raise ValueError(
-                f"volumetric_model must be 'log' or 'quadratic', got '{volumetric_model}'"
-            )
+            raise ValueError(f"volumetric_model must be 'log' or 'quadratic', got '{volumetric_model}'")
         self._volumetric_model: Literal["log", "quadratic"] = volumetric_model
 
     @property
@@ -172,21 +168,13 @@ class Ogden(Material):
         for a in range(3):
             for b in range(3):
                 delta_ab = 1.0 if a == b else 0.0
-                T[a, b] = (
-                    h[a] * delta_ab
-                    - (1.0 / 3.0) * (h[a] + h[b])
-                    + (1.0 / 3.0) * h_bar
-                    + kappa_vol
-                )
+                T[a, b] = h[a] * delta_ab - (1.0 / 3.0) * (h[a] + h[b]) + (1.0 / 3.0) * h_bar + kappa_vol
 
         D = np.zeros((3, 3), dtype=np.float64)
         for a in range(3):
             for b in range(3):
                 delta_ab = 1.0 if a == b else 0.0
-                D[a, b] = (
-                    T[a, b] / (Lambda[a] * Lambda[b])
-                    - (2.0 * s[a] / Lambda[a]) * delta_ab
-                )
+                D[a, b] = T[a, b] / (Lambda[a] * Lambda[b]) - (2.0 * s[a] / Lambda[a]) * delta_ab
 
         # 6. Eigenbasis 4th-Order Tangent C_hat with closed-form coalescent handling
         C_hat = np.zeros((3, 3, 3, 3), dtype=np.float64)

@@ -21,9 +21,7 @@ class Tet4TotalLagrangian(Tet4Base):
         super().__init__(material)
         self.supports_element_indexing = True
 
-    def compute_nonlinear_B_matrix(
-        self, H: np.ndarray, u_nodes: np.ndarray
-    ) -> np.ndarray:
+    def compute_nonlinear_B_matrix(self, H: np.ndarray, u_nodes: np.ndarray) -> np.ndarray:
         """
         Computes the Total Lagrangian strain-displacement matrix B(u) = B_L + B_NL(u).
 
@@ -112,9 +110,7 @@ class Tet4TotalLagrangian(Tet4Base):
             raise ValueError(f"Element inversion detected: det(F) = {J:.4e} <= 0.")
 
         # Query material for constitutive tangent C and 2nd PK stress S
-        if elem_index is not None and getattr(
-            self._material, "supports_element_indexing", False
-        ):
+        if elem_index is not None and getattr(self._material, "supports_element_indexing", False):
             C, S = self._material.compute_stress_and_tangent(F, elem_index=elem_index)
         else:
             C, S = self._material.compute_stress_and_tangent(F)

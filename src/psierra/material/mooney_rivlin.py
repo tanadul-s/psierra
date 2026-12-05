@@ -86,9 +86,7 @@ class MooneyRivlin(Material):
             + 0.5 * p.bulk_modulus * np.log(J) ** 2
         )
 
-    def compute_stress_and_tangent(
-        self, deformation_gradient: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def compute_stress_and_tangent(self, deformation_gradient: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Computes the 6x6 tangent constitutive matrix C (Voigt notation)
         and 3x3 Second Piola-Kirchhoff stress S for the current deformation gradient.
@@ -133,18 +131,13 @@ class MooneyRivlin(Material):
 
         # 2. 4th-Order Material Tangent Elasticity Tensor C4
         C_inv_outer = np.einsum("ij,kl->ijkl", C_inv, C_inv)
-        I_Cinv = 0.5 * (
-            np.einsum("ik,jl->ijkl", C_inv, C_inv)
-            + np.einsum("il,jk->ijkl", C_inv, C_inv)
-        )
+        I_Cinv = 0.5 * (np.einsum("ik,jl->ijkl", C_inv, C_inv) + np.einsum("il,jk->ijkl", C_inv, C_inv))
 
         # Volumetric contribution
         C4_vol = K_bulk * C_inv_outer - 2.0 * K_bulk * np.log(J) * I_Cinv
 
         # Isochoric contribution from I1_bar
-        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum(
-            "ij,kl->ijkl", I3, C_inv
-        )
+        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum("ij,kl->ijkl", I3, C_inv)
         C4_iso1 = (
             -(2.0 / 3.0) * factor1 * C_inv_I
             + (2.0 / 9.0) * factor1 * I1 * C_inv_outer
@@ -153,14 +146,9 @@ class MooneyRivlin(Material):
 
         # Isochoric contribution from I2_bar
         I_outer = np.einsum("ij,kl->ijkl", I3, I3)
-        I_sym = 0.5 * (
-            np.einsum("ik,jl->ijkl", I3, I3)
-            + np.einsum("il,jk->ijkl", I3, I3)
-        )
+        I_sym = 0.5 * (np.einsum("ik,jl->ijkl", I3, I3) + np.einsum("il,jk->ijkl", I3, I3))
         B2 = I1 * I3 - C
-        C_inv_B2 = np.einsum("ij,kl->ijkl", C_inv, B2) + np.einsum(
-            "ij,kl->ijkl", B2, C_inv
-        )
+        C_inv_B2 = np.einsum("ij,kl->ijkl", C_inv, B2) + np.einsum("ij,kl->ijkl", B2, C_inv)
         C4_iso2 = (c01 * (J ** (-4.0 / 3.0))) * (
             4.0 * (I_outer - I_sym)
             - (8.0 / 3.0) * C_inv_B2

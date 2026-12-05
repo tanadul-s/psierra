@@ -2,9 +2,7 @@ from __future__ import annotations
 import numpy as np
 
 
-def node_indices_to_dof_indices(
-    node_indices: np.ndarray, dofs_per_node: int = 3
-) -> np.ndarray:
+def node_indices_to_dof_indices(node_indices: np.ndarray, dofs_per_node: int = 3) -> np.ndarray:
     """
     Maps 1D array of node indices to 1D array of global degree of freedom (DOF) indices.
 

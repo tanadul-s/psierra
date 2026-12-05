@@ -28,8 +28,14 @@ def _problem(z0: float, load: float, with_contact: bool = True):  # noqa: ANN202
     mgr.prescribe_dofs(np.concatenate([3 * top, 3 * top + 1]), 0.0)
     contacts = []
     if with_contact:
-        contacts = [ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                                    youngs_modulus=1.0e3, n_dofs=dom.n_dofs)]
+        contacts = [
+            ObstacleContact(
+                ContactSurface.from_domain(dom),
+                [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+                youngs_modulus=1.0e3,
+                n_dofs=dom.n_dofs,
+            )
+        ]
     else:
         mgr.prescribe_dofs(3 * bot + 2, 0.0)
     f = np.zeros(dom.n_dofs)
@@ -39,8 +45,9 @@ def _problem(z0: float, load: float, with_contact: bool = True):  # noqa: ANN202
 
 def _static(z0: float, load: float, with_contact: bool = True) -> np.ndarray:
     dom, contacts, mgr, f = _problem(z0, load, with_contact)
-    res = NonlinearStaticAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, n_steps=3, nr_iterations=60,
-                                              nr_tol=1e-8, verbose=False, save_history=False)
+    res = NonlinearStaticAnalysis(dom).solve(
+        mgr, f_ext=f, contact=contacts, n_steps=3, nr_iterations=60, nr_tol=1e-8, verbose=False, save_history=False
+    )
     assert res.converged
     return dom.u.copy()
 
@@ -80,8 +87,7 @@ def test_dr_block_pressed_on_plane_matches_newton(z0: float) -> None:
     """
     u_ref = _static(z0, 300.0)
     dom, contacts, mgr, f = _problem(z0, 300.0)
-    res = DynamicRelaxationAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, tol=1e-6, max_steps=6000,
-                                               verbose=False)
+    res = DynamicRelaxationAnalysis(dom).solve(mgr, f_ext=f, contact=contacts, tol=1e-6, max_steps=6000, verbose=False)
     assert res.converged
     x = dom.current_nodes
     assert x[:, 2].min() > 0.0

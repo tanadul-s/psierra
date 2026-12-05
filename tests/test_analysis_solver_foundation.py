@@ -72,7 +72,9 @@ class SpringDomain(Domain):
         return sp.eye(2, format="csr") * self.mass
 
     def update_state(
-        self, u: np.ndarray | None = None, v: np.ndarray | None = None,
+        self,
+        u: np.ndarray | None = None,
+        v: np.ndarray | None = None,
         a: np.ndarray | None = None,
     ) -> None:
         if u is not None:
@@ -176,8 +178,13 @@ def test_nonzero_support_equilibrium_and_steady_state(
     domain = SpringDomain()
     domain.update_state(u=np.array([0.0, 0.5]))  # BC must apply before force evaluation.
     result = analysis_type(domain).solve(
-        constraints(0.5), np.zeros(2), dt=0.1, n_steps=5,
-        steady_state_tol=1e-10, consecutive_hold_steps=1, verbose=False,
+        constraints(0.5),
+        np.zeros(2),
+        dt=0.1,
+        n_steps=5,
+        steady_state_tol=1e-10,
+        consecutive_hold_steps=1,
+        verbose=False,
     )
     assert result.converged
     assert result.steady_state_converged
@@ -191,15 +198,20 @@ def test_nonzero_support_equilibrium_and_steady_state(
 @pytest.mark.parametrize("n_steps", [0, 4])
 def test_initial_state_export_and_output_invariance(
     analysis_type: type[LinearDynamicAnalysis] | type[NonlinearDynamicAnalysis],
-    n_steps: int, tmp_path: Path,
+    n_steps: int,
+    tmp_path: Path,
 ) -> None:
     states: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
     for output in (False, True):
         domain = SpringDomain()
         domain.update_state(u=np.array([9.0, 0.8]), v=np.array([8.0, 0.3]), a=np.array([7.0, 6.0]))
         result = analysis_type(domain).solve(
-            constraints(0.5), np.array([0.0, 0.2]), dt=0.05, n_steps=n_steps,
-            save_directory=tmp_path if output else None, verbose=False,
+            constraints(0.5),
+            np.array([0.0, 0.2]),
+            dt=0.05,
+            n_steps=n_steps,
+            save_directory=tmp_path if output else None,
+            verbose=False,
         )
         assert result.converged
         states.append((domain.u.copy(), domain.v.copy(), domain.a.copy()))
@@ -230,13 +242,17 @@ def test_oscillator_second_order_and_cross_solver_agreement(spectral_radius: flo
             analysis = analysis_type(domain, spectral_radius=spectral_radius)
             kwargs = {"nr_tol": 1e-12} if analysis_type is NonlinearDynamicAnalysis else {}
             result = analysis.solve(
-                constraints(), np.zeros(2), dt=dt, n_steps=round(1.0 / dt), verbose=False, **kwargs,
+                constraints(),
+                np.zeros(2),
+                dt=dt,
+                n_steps=round(1.0 / dt),
+                verbose=False,
+                **kwargs,
             )
             assert result.converged
             endpoints.append(np.array([domain.u[1], domain.v[1]]))
         np.testing.assert_allclose(endpoints[0], endpoints[1], atol=1e-11)
-        exact = np.array([0.2 * np.cos(2.0) + 0.15 * np.sin(2.0),
-                          -0.4 * np.sin(2.0) + 0.3 * np.cos(2.0)])
+        exact = np.array([0.2 * np.cos(2.0) + 0.15 * np.sin(2.0), -0.4 * np.sin(2.0) + 0.3 * np.cos(2.0)])
         errors.append(float(np.linalg.norm(endpoints[0] - exact)))
     # Asymptotic ratio for a second-order method is 4; allow pre-asymptotic terms.
     assert errors[0] / errors[1] > 3.3
@@ -245,15 +261,21 @@ def test_oscillator_second_order_and_cross_solver_agreement(spectral_radius: flo
 
 @pytest.mark.parametrize("analysis_type", DYNAMIC_ANALYSES)
 def test_undamped_midpoint_oscillator_energy(
-    analysis_type: type[LinearDynamicAnalysis] | type[NonlinearDynamicAnalysis], tmp_path: Path,
+    analysis_type: type[LinearDynamicAnalysis] | type[NonlinearDynamicAnalysis],
+    tmp_path: Path,
 ) -> None:
     domain = SpringDomain(k=4.0)
     domain.update_state(u=np.array([0.0, 0.2]), v=np.array([0.0, 0.3]))
     result = analysis_type(domain, spectral_radius=1.0).solve(
-        constraints(), np.zeros(2), dt=0.1, n_steps=100, save_directory=tmp_path, verbose=False,
+        constraints(),
+        np.zeros(2),
+        dt=0.1,
+        n_steps=100,
+        save_directory=tmp_path,
+        verbose=False,
     )
     assert result.converged
-    energy = np.array([0.5 * v[1]**2 + 2.0 * u[1]**2 for u, v, _ in domain.snapshots])
+    energy = np.array([0.5 * v[1] ** 2 + 2.0 * u[1] ** 2 for u, v, _ in domain.snapshots])
     np.testing.assert_allclose(energy, 0.125, rtol=1e-10, atol=1e-12)
 
 
@@ -264,8 +286,13 @@ def test_cubic_spring_newton_overshoot_requires_residual_backtracking(dynamic: b
     domain.update_state(u=np.array([0.0, 0.1]))
     if dynamic:
         result = NonlinearDynamicAnalysis(domain, spectral_radius=1.0).solve(
-            constraints(), np.array([0.0, 1.0]), dt=1.0, n_steps=1,
-            nr_iterations=10, nr_tol=1e-10, verbose=False,
+            constraints(),
+            np.array([0.0, 1.0]),
+            dt=1.0,
+            n_steps=1,
+            nr_iterations=10,
+            nr_tol=1e-10,
+            verbose=False,
         )
         # Midpoint inertia + cubic internal force must balance the applied unit force.
         midpoint_u = 0.5 * (0.1 + domain.u[1])
@@ -273,8 +300,12 @@ def test_cubic_spring_newton_overshoot_requires_residual_backtracking(dynamic: b
         assert abs(1.0 - 0.001 * midpoint_a - midpoint_u**3) < 1e-9
     else:
         result = NonlinearStaticAnalysis(domain).solve(
-            constraints(), np.array([0.0, 1.0]), n_steps=1,
-            nr_iterations=10, nr_tol=1e-10, verbose=False,
+            constraints(),
+            np.array([0.0, 1.0]),
+            n_steps=1,
+            nr_iterations=10,
+            nr_tol=1e-10,
+            verbose=False,
         )
         np.testing.assert_allclose(domain.u[1], 1.0, atol=1e-9)
     assert result.converged
@@ -295,8 +326,14 @@ def test_backtracking_uses_contact_force_in_complete_residual(dynamic: bool) -> 
     contact = CubicContact()
     if dynamic:
         result = NonlinearDynamicAnalysis(domain, spectral_radius=1.0).solve(
-            constraints(), np.array([0.0, 1.0]), contact=[contact],
-            dt=1.0, n_steps=1, nr_iterations=30, nr_tol=1e-10, verbose=False,
+            constraints(),
+            np.array([0.0, 1.0]),
+            contact=[contact],
+            dt=1.0,
+            n_steps=1,
+            nr_iterations=30,
+            nr_tol=1e-10,
+            verbose=False,
         )
         # Contact dynamics use backward Euler (decision D2 revised 2026-11-29):
         #   v_{n+1} = (u_{n+1} - u_n)/dt,  a_{n+1} = (v_{n+1} - v_n)/dt,
@@ -307,10 +344,15 @@ def test_backtracking_uses_contact_force_in_complete_residual(dynamic: bool) -> 
         assert abs(1.0 - 0.001 * a1 - 0.01 * u1 - u1**3) < 1e-9
     else:
         result = NonlinearStaticAnalysis(domain).solve(
-            constraints(), np.array([0.0, 1.0]), contact=[contact],
-            n_steps=1, nr_iterations=30, nr_tol=1e-10, verbose=False,
+            constraints(),
+            np.array([0.0, 1.0]),
+            contact=[contact],
+            n_steps=1,
+            nr_iterations=30,
+            nr_tol=1e-10,
+            verbose=False,
         )
-        assert abs(1.0 - 0.01 * domain.u[1] - domain.u[1]**3) < 1e-9
+        assert abs(1.0 - 0.01 * domain.u[1] - domain.u[1] ** 3) < 1e-9
         newton = result.newton_history[0]
         assert not newton.energy_line_search  # SpringDomain has no strain energy
         assert min(newton.step_history) < 1.0  # the overshoot was cut back
@@ -330,8 +372,14 @@ def test_contact_dynamics_ignore_spectral_radius(spectral_radius: float) -> None
         domain = SpringDomain(k=0.5, mass=0.2)
         domain.update_state(u=np.array([0.0, 0.1]), v=np.array([0.0, 0.4]))
         result = NonlinearDynamicAnalysis(domain, spectral_radius=rho).solve(
-            constraints(), np.array([0.0, 1.0]), contact=[CubicContact()],
-            dt=0.05, n_steps=10, nr_iterations=30, nr_tol=1e-12, verbose=False,
+            constraints(),
+            np.array([0.0, 1.0]),
+            contact=[CubicContact()],
+            dt=0.05,
+            n_steps=10,
+            nr_iterations=30,
+            nr_tol=1e-12,
+            verbose=False,
         )
         assert result.converged
         endpoints.append(np.concatenate([domain.u, domain.v, domain.a]))
@@ -342,8 +390,14 @@ def test_dynamic_rejects_invalid_endpoint_even_with_valid_midpoint(tmp_path: Pat
     domain = BoundedSpringDomain(k=0.0)
     domain.update_state(v=np.array([0.0, 1.0]))
     result = NonlinearDynamicAnalysis(domain, spectral_radius=1.0).solve(
-        constraints(), np.zeros(2), dt=1.0, n_steps=1,
-        nr_iterations=8, nr_tol=1e-10, save_directory=tmp_path, verbose=False,
+        constraints(),
+        np.zeros(2),
+        dt=1.0,
+        n_steps=1,
+        nr_iterations=8,
+        nr_tol=1e-10,
+        save_directory=tmp_path,
+        verbose=False,
     )
     # The unconstrained exact endpoint is u=1, but its midpoint u=.5 is valid.
     assert not result.converged
@@ -367,8 +421,12 @@ def test_invalid_prescribed_step_restores_last_accepted_domain_state() -> None:
 
     with pytest.raises(ValueError, match="admissible"):
         NonlinearStaticAnalysis(domain).solve(
-            moving_support, np.zeros(2), n_steps=2,
-            nr_iterations=4, nr_tol=1e-10, verbose=False,
+            moving_support,
+            np.zeros(2),
+            n_steps=2,
+            nr_iterations=4,
+            nr_tol=1e-10,
+            verbose=False,
         )
     np.testing.assert_allclose(domain.u, [0.5, 0.5], atol=1e-12)
     np.testing.assert_array_equal(domain.v, [0.0, 0.3])
@@ -378,7 +436,8 @@ def test_invalid_prescribed_step_restores_last_accepted_domain_state() -> None:
 @pytest.mark.parametrize("dynamic", [False, True])
 @pytest.mark.parametrize("invalid_value", [np.nan, np.inf])
 def test_nonfinite_newton_direction_is_rejected_without_state_contamination(
-    dynamic: bool, invalid_value: float,
+    dynamic: bool,
+    invalid_value: float,
 ) -> None:
     domain = SpringDomain()
     domain.update_state(u=np.array([0.0, 0.2]), v=np.array([0.0, 0.3]), a=np.array([0.0, 0.4]))
@@ -401,7 +460,9 @@ def test_nonfinite_newton_direction_is_rejected_without_state_contamination(
 @pytest.mark.parametrize("accepted_steps", [0, 1])
 @pytest.mark.parametrize("dynamic", [False, True])
 def test_failed_increment_restores_accepted_state_and_finalizes_pvd(
-    accepted_steps: int, dynamic: bool, tmp_path: Path,
+    accepted_steps: int,
+    dynamic: bool,
+    tmp_path: Path,
 ) -> None:
     domain = SpringDomain()
     initial = (np.array([0.0, 0.2]), np.array([0.0, 0.3]), np.array([0.0, 0.4]))
@@ -411,16 +472,27 @@ def test_failed_increment_restores_accepted_state_and_finalizes_pvd(
         # Initialization consumes one mass solve, each linear Newton step one solve.
         solver = ReversedDirectionSolver(1 + accepted_steps)
         result = NonlinearDynamicAnalysis(domain, linear_solver=solver).solve(
-            constraints(), load, dt=0.1, n_steps=2, nr_iterations=4,
-            nr_tol=1e-10, save_directory=tmp_path, verbose=False,
+            constraints(),
+            load,
+            dt=0.1,
+            n_steps=2,
+            nr_iterations=4,
+            nr_tol=1e-10,
+            save_directory=tmp_path,
+            verbose=False,
         )
         assert result.time[-1] == pytest.approx(accepted_steps * 0.1)
         assert len(result.time) == accepted_steps + 1
     else:
         solver = ReversedDirectionSolver(accepted_steps)
         result = NonlinearStaticAnalysis(domain, linear_solver=solver).solve(
-            constraints(), load, n_steps=2, nr_iterations=4,
-            nr_tol=1e-10, save_directory=tmp_path, verbose=False,
+            constraints(),
+            load,
+            n_steps=2,
+            nr_iterations=4,
+            nr_tol=1e-10,
+            save_directory=tmp_path,
+            verbose=False,
         )
         np.testing.assert_allclose(result.displacement, domain.u, atol=1e-12)
         accepted_load = (accepted_steps / 2.0) * load
@@ -447,12 +519,19 @@ def test_failed_increment_restores_accepted_state_and_finalizes_pvd(
 
 
 @pytest.mark.parametrize("analysis_type", [LinearDynamicAnalysis, NonlinearDynamicAnalysis, NonlinearStaticAnalysis])
-@pytest.mark.parametrize("parameter,value", [
-    ("n_steps", -1), ("n_steps", 1.5), ("save_interval", 0),
-    ("save_interval", 1.5),
-])
+@pytest.mark.parametrize(
+    "parameter,value",
+    [
+        ("n_steps", -1),
+        ("n_steps", 1.5),
+        ("save_interval", 0),
+        ("save_interval", 1.5),
+    ],
+)
 def test_invalid_common_parameters_do_not_mutate_state(
-    analysis_type: type, parameter: str, value: float,
+    analysis_type: type,
+    parameter: str,
+    value: float,
 ) -> None:
     domain = SpringDomain()
     domain.update_state(u=np.array([0.0, 0.2]), v=np.array([0.0, 0.3]), a=np.array([0.0, 0.4]))
@@ -470,23 +549,39 @@ def test_invalid_common_parameters_do_not_mutate_state(
 def test_zero_optional_tolerances_accept_exact_equilibrium(analysis_type: type) -> None:
     domain = SpringDomain()
     result = analysis_type(domain).solve(
-        constraints(), np.zeros(2), dt=0.1, n_steps=1,
-        steady_state_tol=0.0, kinetic_energy_tol=0.0,
-        consecutive_hold_steps=1, verbose=False,
+        constraints(),
+        np.zeros(2),
+        dt=0.1,
+        n_steps=1,
+        steady_state_tol=0.0,
+        kinetic_energy_tol=0.0,
+        consecutive_hold_steps=1,
+        verbose=False,
     )
     assert result.converged
     assert result.steady_state_converged
 
 
 @pytest.mark.parametrize("analysis_type", DYNAMIC_ANALYSES)
-@pytest.mark.parametrize("parameter,value", [
-    ("dt", 0.0), ("dt", -0.1), ("dt", np.nan), ("dt", np.inf),
-    ("steady_state_tol", -1e-4), ("steady_state_tol", np.nan),
-    ("kinetic_energy_tol", -1.0), ("kinetic_energy_tol", np.inf),
-    ("consecutive_hold_steps", 0), ("consecutive_hold_steps", 1.5),
-])
+@pytest.mark.parametrize(
+    "parameter,value",
+    [
+        ("dt", 0.0),
+        ("dt", -0.1),
+        ("dt", np.nan),
+        ("dt", np.inf),
+        ("steady_state_tol", -1e-4),
+        ("steady_state_tol", np.nan),
+        ("kinetic_energy_tol", -1.0),
+        ("kinetic_energy_tol", np.inf),
+        ("consecutive_hold_steps", 0),
+        ("consecutive_hold_steps", 1.5),
+    ],
+)
 def test_invalid_dynamic_parameters(
-    analysis_type: type, parameter: str, value: float,
+    analysis_type: type,
+    parameter: str,
+    value: float,
 ) -> None:
     kwargs: dict[str, Any] = {"dt": 0.1, "n_steps": 1, parameter: value, "verbose": False}
     domain = SpringDomain()
@@ -498,10 +593,17 @@ def test_invalid_dynamic_parameters(
 
 
 @pytest.mark.parametrize("analysis_type", [NonlinearStaticAnalysis, NonlinearDynamicAnalysis])
-@pytest.mark.parametrize("parameter,value", [
-    ("nr_iterations", 0), ("nr_iterations", 1.5), ("nr_tol", 0.0),
-    ("nr_tol", -1e-4), ("nr_tol", np.nan), ("nr_tol", np.inf),
-])
+@pytest.mark.parametrize(
+    "parameter,value",
+    [
+        ("nr_iterations", 0),
+        ("nr_iterations", 1.5),
+        ("nr_tol", 0.0),
+        ("nr_tol", -1e-4),
+        ("nr_tol", np.nan),
+        ("nr_tol", np.inf),
+    ],
+)
 def test_invalid_newton_parameters(analysis_type: type, parameter: str, value: float) -> None:
     domain = SpringDomain()
     kwargs: dict[str, Any] = {"n_steps": 1, parameter: value, "verbose": False}

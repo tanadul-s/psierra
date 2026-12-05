@@ -131,7 +131,8 @@ class LineSearchRecorder:
 
 
 def top_bottom(X):
-    return np.flatnonzero(np.isclose(X[:,2], X[:,2].max())), np.flatnonzero(np.isclose(X[:,2], X[:,2].min()))
+    return np.flatnonzero(np.isclose(X[:, 2], X[:, 2].max())), np.flatnonzero(np.isclose(X[:, 2], X[:, 2].min()))
+
 
 SCENARIOS = ["plane_force", "plane_force_in_contact", "plane_displacement", "sphere_indent", "two_blocks"]
 
@@ -149,41 +150,69 @@ def scenario(name: str):  # noqa: ANN201
     two_blocks             small block pressed onto a larger one (SurfaceContact,
                            offset so edges and faces of both meet).
     """
-    if name in ("plane_force", "plane_force_fbar", "plane_force_in_contact", "plane_force_in_contact_fbar",
-                "plane_force_in_contact_no_energy"):
+    if name in (
+        "plane_force",
+        "plane_force_fbar",
+        "plane_force_in_contact",
+        "plane_force_in_contact_fbar",
+        "plane_force_in_contact_no_energy",
+    ):
         el = Tet4Fbar if name.endswith("fbar") else Tet4TotalLagrangian
         z0 = 0.03 if "in_contact" in name else 0.08
         dcls = NoEnergyDomain if name.endswith("no_energy") else SolidDomain
-        dom = neohookean_block((2,2,2), origin=(0,0,z0), element=el, domain_cls=dcls)
-        X = dom.mesh.nodes; top, _ = top_bottom(X)
-        oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0,0,0],[0,0,1])], youngs_modulus=1e3, n_dofs=dom.n_dofs)
-        m = DirichletManager(dom.n_dofs); m.prescribe_dofs(np.concatenate([3*top,3*top+1]), 0.0)
-        f = np.zeros(dom.n_dofs); f[3*top+2] = -300.0/len(top)
+        dom = neohookean_block((2, 2, 2), origin=(0, 0, z0), element=el, domain_cls=dcls)
+        X = dom.mesh.nodes
+        top, _ = top_bottom(X)
+        oc = ObstacleContact(
+            ContactSurface.from_domain(dom),
+            [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+            youngs_modulus=1e3,
+            n_dofs=dom.n_dofs,
+        )
+        m = DirichletManager(dom.n_dofs)
+        m.prescribe_dofs(np.concatenate([3 * top, 3 * top + 1]), 0.0)
+        f = np.zeros(dom.n_dofs)
+        f[3 * top + 2] = -300.0 / len(top)
         return dom, [oc], m, f, 3
     if name == "plane_displacement":
-        dom = neohookean_block((2,2,2), origin=(0,0,0.08))
-        X = dom.mesh.nodes; top, _ = top_bottom(X)
-        oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0,0,0],[0,0,1])], youngs_modulus=1e3, n_dofs=dom.n_dofs)
-        m = DirichletManager(dom.n_dofs); m.prescribe_dofs(np.concatenate([3*top,3*top+1]), 0.0); m.prescribe_dofs(3*top+2, -0.25)
+        dom = neohookean_block((2, 2, 2), origin=(0, 0, 0.08))
+        X = dom.mesh.nodes
+        top, _ = top_bottom(X)
+        oc = ObstacleContact(
+            ContactSurface.from_domain(dom),
+            [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+            youngs_modulus=1e3,
+            n_dofs=dom.n_dofs,
+        )
+        m = DirichletManager(dom.n_dofs)
+        m.prescribe_dofs(np.concatenate([3 * top, 3 * top + 1]), 0.0)
+        m.prescribe_dofs(3 * top + 2, -0.25)
         return dom, [oc], m, np.zeros(dom.n_dofs), 3
     if name == "sphere_indent":
-        dom = neohookean_block((4,4,2), size=(1.5,1.5,1.0), origin=(-0.75,-0.75,-1.0))
-        X = dom.mesh.nodes; _, bot = top_bottom(X)
-        sph = SphereObstacle([0,0,0.6+0.02], 0.6)  # 0.02 above the top-centre node (d̂ ≈ 0.04)
+        dom = neohookean_block((4, 4, 2), size=(1.5, 1.5, 1.0), origin=(-0.75, -0.75, -1.0))
+        X = dom.mesh.nodes
+        _, bot = top_bottom(X)
+        sph = SphereObstacle([0, 0, 0.6 + 0.02], 0.6)  # 0.02 above the top-centre node (d̂ ≈ 0.04)
         oc = ObstacleContact(ContactSurface.from_domain(dom), [sph], youngs_modulus=1e3, n_dofs=dom.n_dofs)
-        m = DirichletManager(dom.n_dofs); m.prescribe_dofs(np.concatenate([3*bot,3*bot+1]), 0.0); m.prescribe_dofs(3*bot+2, 0.15)
+        m = DirichletManager(dom.n_dofs)
+        m.prescribe_dofs(np.concatenate([3 * bot, 3 * bot + 1]), 0.0)
+        m.prescribe_dofs(3 * bot + 2, 0.15)
         return dom, [oc], m, np.zeros(dom.n_dofs), 3
     if name == "two_blocks":
-        b1 = neohookean_block((2,2,1), size=(1,1,0.5), origin=(0,0,0))
-        b2 = neohookean_block((2,2,1), size=(0.8,0.8,0.5), origin=(0.13,0.07,0.53))
-        sysm = MultiBodySystem([b1,b2])
+        b1 = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0, 0, 0))
+        b2 = neohookean_block((2, 2, 1), size=(0.8, 0.8, 0.5), origin=(0.13, 0.07, 0.53))
+        sysm = MultiBodySystem([b1, b2])
         s1 = ContactSurface.from_domain(b1, body_index=0)
         s2 = ContactSurface.from_domain(b2, body_index=1, dof_offset=b1.n_dofs, node_offset=b1.mesh.n_nodes)
-        sc = SurfaceContact([s1,s2], self_contact=False, youngs_modulus=1e3, n_dofs=sysm.n_dofs)
-        X1=b1.mesh.nodes; X2=b2.mesh.nodes
-        _, bot = top_bottom(X1); top, _ = top_bottom(X2); top = top + b1.mesh.n_nodes
+        sc = SurfaceContact([s1, s2], self_contact=False, youngs_modulus=1e3, n_dofs=sysm.n_dofs)
+        X1 = b1.mesh.nodes
+        X2 = b2.mesh.nodes
+        _, bot = top_bottom(X1)
+        top, _ = top_bottom(X2)
+        top = top + b1.mesh.n_nodes
         m = DirichletManager(sysm.n_dofs)
-        m.prescribe_dofs(np.concatenate([3*bot,3*bot+1,3*bot+2]), 0.0)
-        m.prescribe_dofs(np.concatenate([3*top,3*top+1]), 0.0); m.prescribe_dofs(3*top+2, -0.08)
+        m.prescribe_dofs(np.concatenate([3 * bot, 3 * bot + 1, 3 * bot + 2]), 0.0)
+        m.prescribe_dofs(np.concatenate([3 * top, 3 * top + 1]), 0.0)
+        m.prescribe_dofs(3 * top + 2, -0.08)
         return sysm, [sc], m, np.zeros(sysm.n_dofs), 3
     raise KeyError(name)

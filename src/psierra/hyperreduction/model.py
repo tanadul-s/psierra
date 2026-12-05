@@ -147,9 +147,7 @@ class HyperReducedECSWModel:
                 if e_int < n_solid_elems:
                     enodes = solid_elems[e_int]
                     coords = solid_nodes[enodes]
-                    edofs = np.concatenate(
-                        [np.arange(3 * nid, 3 * nid + 3) for nid in enodes]
-                    )
+                    edofs = np.concatenate([np.arange(3 * nid, 3 * nid + 3) for nid in enodes])
                     Phi_e = Phi_full[edofs, :]
                     self._cached_elements.append(
                         _CachedElementECSW(
@@ -192,10 +190,7 @@ class HyperReducedECSWModel:
                 elem_nodes = elements[elem_idx]
                 coords = nodes[elem_nodes]
                 edofs = np.concatenate(
-                    [
-                        np.arange(dofs_per_node * nid, dofs_per_node * nid + dofs_per_node)
-                        for nid in elem_nodes
-                    ]
+                    [np.arange(dofs_per_node * nid, dofs_per_node * nid + dofs_per_node) for nid in elem_nodes]
                 )
                 Phi_e = Phi_full[edofs, :]
 
@@ -221,9 +216,7 @@ class HyperReducedECSWModel:
             try:
                 surf_node_idx = domain.mesh.surface.node_indices
                 if surf_node_idx is not None:
-                    self.surface_basis = basis.extract_surface_basis(
-                        surf_node_idx, is_node_indices=True
-                    )
+                    self.surface_basis = basis.extract_surface_basis(surf_node_idx, is_node_indices=True)
                 else:
                     self.surface_basis = None
             except Exception:
@@ -251,9 +244,7 @@ class HyperReducedECSWModel:
         """Theoretical speedup based on reduced element evaluation count."""
         return self.rid.speedup_factor
 
-    def evaluate_forces_and_stiffness(
-        self, u_r: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate_forces_and_stiffness(self, u_r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the hyper-reduced nonlinear internal force vector and symmetric
         tangent stiffness matrix using ONLY the elements in the Reduced Integration Domain:
@@ -299,9 +290,7 @@ class HyperReducedECSWModel:
                 )
             except (TypeError, ValueError) as err:
                 if isinstance(err, TypeError) or "elem_index" in str(err):
-                    k_tan_e, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(
-                        coords, u_elem_nodes
-                    )
+                    k_tan_e, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem_nodes)
                 else:
                     raise
             f_int_e = f_int_e.ravel()
@@ -317,9 +306,7 @@ class HyperReducedECSWModel:
         K_r_t = 0.5 * (K_r_t + K_r_t.T)
         return f_r_int, K_r_t
 
-    def evaluate_residual(
-        self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate_residual(self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the reduced static equilibrium residual vector and tangent stiffness:
             r_r(u_r) = f_r_int(u_r) - f_ext_r
@@ -334,11 +321,7 @@ class HyperReducedECSWModel:
         residual : np.ndarray of shape (r,)
         K_r_t : np.ndarray of shape (r, r)
         """
-        f_target = (
-            np.asarray(f_ext_r, dtype=np.float64).ravel()
-            if f_ext_r is not None
-            else self.f_r_base
-        )
+        f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.f_r_base
         f_r_int, K_r_t = self.evaluate_forces_and_stiffness(u_r)
         residual = f_r_int - f_target
         return residual, K_r_t

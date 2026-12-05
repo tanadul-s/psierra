@@ -35,9 +35,7 @@ class LinearStaticAnalysis(Analysis):
         linear_solver: SparseLinearSolver | None = None,
     ) -> None:
         self.domain = domain
-        self.linear_solver = (
-            linear_solver if linear_solver is not None else DirectSolver()
-        )
+        self.linear_solver = linear_solver if linear_solver is not None else DirectSolver()
 
     def solve(
         self,
@@ -88,21 +86,15 @@ class LinearStaticAnalysis(Analysis):
         u_p = manager.prescribed_values
 
         if len(free_dofs) == 0:
-            raise ValueError(
-                "All degrees of freedom are constrained. Nothing to solve."
-            )
+            raise ValueError("All degrees of freedom are constrained. Nothing to solve.")
 
         save_dir = Path(save_directory) if save_directory is not None else None
         if save_dir is not None:
             save_dir.mkdir(parents=True, exist_ok=True)
 
         if verbose:
-            print(
-                "[bold cyan]Linear Static Analysis (Direct Sparse Factorization)[/bold cyan]"
-            )
-            print(
-                f"Total DOFs: {self.domain.n_dofs} | Free DOFs: {len(free_dofs)} | Constrained DOFs: {len(p_dofs)}\n"
-            )
+            print("[bold cyan]Linear Static Analysis (Direct Sparse Factorization)[/bold cyan]")
+            print(f"Total DOFs: {self.domain.n_dofs} | Free DOFs: {len(free_dofs)} | Constrained DOFs: {len(p_dofs)}\n")
 
         # 1. Assemble Global Stiffness Matrix K
         K = self.domain.assemble_stiffness_matrix()
@@ -173,9 +165,7 @@ class LinearStaticAnalysis(Analysis):
                     saved_file = writer.exported_files[0]
 
         if verbose:
-            print(
-                "[bold green]✓ Linear Static Analysis converged successfully.[/bold green]\n"
-            )
+            print("[bold green]✓ Linear Static Analysis converged successfully.[/bold green]\n")
 
         return LinearStaticResult(
             displacement=u_full,

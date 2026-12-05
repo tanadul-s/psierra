@@ -63,9 +63,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gravity", type=float, default=9810.0, help="|g| [mm/s²] (default: 9810)")
     parser.add_argument("--pitch", type=float, default=20.0, help="Pitch [deg], + tilts nose up (default: 20)")
     parser.add_argument("--roll", type=float, default=15.0, help="Roll [deg], + banks right (default: 15)")
-    parser.add_argument("--clamp-height", type=float, default=34.0, help="Clamp nodes with z below this [mm] (default: 34)")
     parser.add_argument(
-        "--dhat-ratio", type=float, default=0.08,
+        "--clamp-height", type=float, default=34.0, help="Clamp nodes with z below this [mm] (default: 34)"
+    )
+    parser.add_argument(
+        "--dhat-ratio",
+        type=float,
+        default=0.08,
         help="ρ_d = d̂ / h̄ (default 0.08: below the smallest face altitude / h̄ of this mesh, see docstring)",
     )
     parser.add_argument("--damping-beta", type=float, default=0.002, help="Rayleigh β (stiffness) (default: 0.002)")
@@ -97,17 +101,24 @@ def main() -> None:
     # 2. Material & element
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=args.youngs_modulus, poissons_ratio=args.poisson, mass_density=args.density)
+    params.set_from_youngs_poisson(
+        youngs_modulus=args.youngs_modulus, poissons_ratio=args.poisson, mass_density=args.density
+    )
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)
-    console.print(f"  • NeoHookean E = {args.youngs_modulus:g} Pa, ν = {args.poisson}, ρ = {args.density:g}; Tet4TotalLagrangian")
+    console.print(
+        f"  • NeoHookean E = {args.youngs_modulus:g} Pa, ν = {args.poisson}, ρ = {args.density:g}; Tet4TotalLagrangian"
+    )
 
     # 3. Domain and self-contact
     console.print("\n[bold yellow][3/6] Setting Up Physical Domain & Contact[/bold yellow]")
     domain = SolidDomain(mesh, material, element)
     surface = ContactSurface.from_domain(domain)
     contact = SurfaceContact(
-        [surface], self_contact=True, youngs_modulus=args.youngs_modulus, n_dofs=domain.n_dofs,
+        [surface],
+        self_contact=True,
+        youngs_modulus=args.youngs_modulus,
+        n_dofs=domain.n_dofs,
         dhat_ratio=args.dhat_ratio,  # see module docstring (acceptable d̂ on this mesh)
     )
     contact.update_candidates(domain.current_nodes)
@@ -125,7 +136,9 @@ def main() -> None:
     g_vec = args.gravity * np.array([np.sin(r), np.sin(p), -np.cos(p) * np.cos(r)])
     M = domain.assemble_mass_matrix()
     f_ext = GravityLoad(acceleration=tuple(g_vec)).compute_force_vector(M)
-    console.print(f"  • Clamped below z = {args.clamp_height} mm: {len(base)} nodes; g = {np.round(g_vec, 1).tolist()} mm/s²")
+    console.print(
+        f"  • Clamped below z = {args.clamp_height} mm: {len(base)} nodes; g = {np.round(g_vec, 1).tolist()} mm/s²"
+    )
 
     # 5. Time stepping
     console.print("\n[bold yellow][5/6] Executing Simulation Solver[/bold yellow]")
@@ -138,8 +151,16 @@ def main() -> None:
     t0 = time.perf_counter()
     for k in range(args.steps):
         res = analysis.solve(
-            dirichlet, f_ext, dt=args.dt, n_steps=1, contact=[contact], nr_iterations=60, verbose=False,
-            writer=writer, initial_step=k, initial_time=k * args.dt,
+            dirichlet,
+            f_ext,
+            dt=args.dt,
+            n_steps=1,
+            contact=[contact],
+            nr_iterations=60,
+            verbose=False,
+            writer=writer,
+            initial_step=k,
+            initial_time=k * args.dt,
         )
         if not res.converged:
             converged = False
@@ -151,8 +172,13 @@ def main() -> None:
         diag = contact.compute_diagnostics(x)
         min_seen = min(min_seen, diag.min_distance)
         table.add_row(
-            str(k + 1), f"{(k + 1) * args.dt:.2f}", str(iters[-1]), f"{diag.min_distance:.3g}", str(diag.n_active),
-            f"{np.linalg.norm(domain.displacement, axis=1).max():.2f}", f"{0.5 * float(domain.v @ (M @ domain.v)):.4g}",
+            str(k + 1),
+            f"{(k + 1) * args.dt:.2f}",
+            str(iters[-1]),
+            f"{diag.min_distance:.3g}",
+            str(diag.n_active),
+            f"{np.linalg.norm(domain.displacement, axis=1).max():.2f}",
+            f"{0.5 * float(domain.v @ (M @ domain.v)):.4g}",
         )
     runtime = time.perf_counter() - t0
     console.print(table)

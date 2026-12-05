@@ -88,9 +88,7 @@ def beam_simulation_setup():
 class TestFullOrderShapeSensing:
     """Tests for Full-Order Model (FOM) variational shape sensing solver."""
 
-    def test_fom_solver_initialization_and_properties(
-        self, beam_simulation_setup
-    ) -> None:
+    def test_fom_solver_initialization_and_properties(self, beam_simulation_setup) -> None:
         mesh = beam_simulation_setup["mesh"]
         K = beam_simulation_setup["K"]
 
@@ -103,9 +101,7 @@ class TestFullOrderShapeSensing:
         assert solver.alpha == 1e-3
         assert solver.system_matrix.shape == (mesh.n_dofs, mesh.n_dofs)
 
-    def test_fom_exact_reconstruction_from_clean_observations(
-        self, beam_simulation_setup
-    ) -> None:
+    def test_fom_exact_reconstruction_from_clean_observations(self, beam_simulation_setup) -> None:
         mesh = beam_simulation_setup["mesh"]
         K = beam_simulation_setup["K"]
         u_truth = beam_simulation_setup["u_truth"]
@@ -165,9 +161,7 @@ class TestFullOrderShapeSensing:
 class TestReducedOrderShapeSensing:
     """Tests for Reduced-Order Model (ROM) variational shape sensing solver."""
 
-    def test_rom_reconstruction_and_fom_comparison(
-        self, beam_simulation_setup
-    ) -> None:
+    def test_rom_reconstruction_and_fom_comparison(self, beam_simulation_setup) -> None:
         mesh = beam_simulation_setup["mesh"]
         K = beam_simulation_setup["K"]
         u_truth = beam_simulation_setup["u_truth"]
@@ -202,9 +196,7 @@ class TestReducedOrderShapeSensing:
         rel_diff = np.linalg.norm(res_rom.displacement - u_truth) / np.linalg.norm(u_truth)
         assert rel_diff < 0.02, f"Discrepancy to truth is too large: {rel_diff:.4f}"
 
-    def test_target_internal_displacement_reconstruction(
-        self, beam_simulation_setup
-    ) -> None:
+    def test_target_internal_displacement_reconstruction(self, beam_simulation_setup) -> None:
         mesh = beam_simulation_setup["mesh"]
         K = beam_simulation_setup["K"]
         u_truth = beam_simulation_setup["u_truth"]
@@ -275,9 +267,7 @@ class TestReducedOrderShapeSensing:
         dt_per_solve = (t1 - t0) / n_iters
         print(f"reduced iFEM solve: {dt_per_solve * 1e6:.2f} us ({1.0 / dt_per_solve:.0f} Hz), not asserted")
 
-    def test_dynamic_trajectory_shape_sensing_and_target_tracking(
-        self, beam_simulation_setup
-    ) -> None:
+    def test_dynamic_trajectory_shape_sensing_and_target_tracking(self, beam_simulation_setup) -> None:
         """Tests continuous dynamic time-series reconstruction and deep internal landmark tracking."""
         mesh = beam_simulation_setup["mesh"]
         base_domain = beam_simulation_setup["domain"]
@@ -322,9 +312,7 @@ class TestReducedOrderShapeSensing:
             sensor_points.append(smesh.nodes[best_idx])
         sensor_points = np.array(sensor_points)
 
-        op_full = SensorObservationOperator.from_surface_coordinates(
-            mesh, sensor_points
-        )
+        op_full = SensorObservationOperator.from_surface_coordinates(mesh, sensor_points)
         op_rom = op_full.reduce(basis)
         solver = ReducedOrderShapeSensingSolver(op_rom, K_r, basis, alpha=1e-8)
 
@@ -336,16 +324,11 @@ class TestReducedOrderShapeSensing:
         for u_t in u_traj:
             d_hat = op_full.observe(u_t)
             res = solver.solve(d_hat, reconstruct_full_field=False)
-            u_tgt = solver.reconstruct_target_displacement(
-                res.reduced_coordinates, [internal_node]
-            )[0]
-            target_errors.append(
-                np.linalg.norm(u_tgt - u_t.reshape(-1, 3)[internal_node])
-            )
+            u_tgt = solver.reconstruct_target_displacement(res.reduced_coordinates, [internal_node])[0]
+            target_errors.append(np.linalg.norm(u_tgt - u_t.reshape(-1, 3)[internal_node]))
 
         assert np.max(target_errors) < 0.01, f"Max target error {np.max(target_errors)} exceeds 0.01 mm"
         assert np.mean(target_errors) < 0.005, f"Mean target error {np.mean(target_errors)} exceeds 0.005 mm"
-
 
 
 class TestShapeSensingAdversarialAndErrors:
@@ -397,7 +380,7 @@ class TestShapeSensingAdversarialAndErrors:
         op_fused = SensorObservationOperator.from_node_indices(mesh, all_nodes)
 
         d_surf = op_surf.observe(u_true)
-        d_deep = op_fused.observe(u_true)[len(surf_nodes) * 3:]
+        d_deep = op_fused.observe(u_true)[len(surf_nodes) * 3 :]
         d_fused = np.concatenate([d_surf, d_deep])
 
         # Channel weights: High weight for surface, lower weight for noisy deep
@@ -417,9 +400,7 @@ class TestShapeSensingAdversarialAndErrors:
         # Fused multi-modal tracking improves internal target accuracy
         assert err_fused_deep <= err_surf_deep + 1e-6
 
-    def test_interactive_burr_hole_point_cloud_inversion(
-        self, beam_simulation_setup: dict[str, Any]
-    ) -> None:
+    def test_interactive_burr_hole_point_cloud_inversion(self, beam_simulation_setup: dict[str, Any]) -> None:
         """
         Validates real-time ROM inverse identification under burr-hole-referenced
         point cloud translations (normal sagging vs. bulging, and tangential shear).
@@ -431,8 +412,8 @@ class TestShapeSensingAdversarialAndErrors:
 
         # Synthetic burr hole coordinate basis aligned with beam deflection (X-axis)
         normal_burr = np.array([1.0, 0.0, 0.0])  # Normal along X
-        t1 = np.array([0.0, 1.0, 0.0])           # Tangent along Y
-        t2 = np.array([0.0, 0.0, 1.0])           # Tangent along Z
+        t1 = np.array([0.0, 1.0, 0.0])  # Tangent along Y
+        t2 = np.array([0.0, 0.0, 1.0])  # Tangent along Z
 
         # Aperture surface nodes at tip & mid-span target nodes (non-clamped free nodes)
         tip_nodes = np.where(mesh.nodes[:, 2] > mesh.bounds[5] - 10.0)[0]
@@ -494,5 +475,3 @@ class TestShapeSensingAdversarialAndErrors:
         assert mean_x_bulge > mean_x_sag
         # Reconstructed shift should be monotonic with point cloud translation (> 500 mm diff)
         assert mean_x_bulge - mean_x_sag > 500.0
-
-

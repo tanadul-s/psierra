@@ -67,9 +67,7 @@ def get_tetrahedral_quadrature(points: int = 4) -> tuple[np.ndarray, np.ndarray]
         )
         return qp, qw
 
-    raise ValueError(
-        f"Unsupported tetrahedral quadrature points: {points}. Supported: 1, 4, 5."
-    )
+    raise ValueError(f"Unsupported tetrahedral quadrature points: {points}. Supported: 1, 4, 5.")
 
 
 def get_triangle_quadrature(points: int = 3) -> tuple[np.ndarray, np.ndarray]:
@@ -131,6 +129,4 @@ def get_triangle_quadrature(points: int = 3) -> tuple[np.ndarray, np.ndarray]:
         )
         return qp, qw
 
-    raise ValueError(
-        f"Unsupported triangular quadrature points: {points}. Supported: 1, 3, 4."
-    )
+    raise ValueError(f"Unsupported triangular quadrature points: {points}. Supported: 1, 3, 4.")

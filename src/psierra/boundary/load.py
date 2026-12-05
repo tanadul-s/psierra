@@ -30,9 +30,7 @@ class NodalForce(NeumannBoundaryCondition):
         self.dofs_per_node = dofs_per_node
 
         if self.force_vector.shape != (self.dofs_per_node,):
-            raise ValueError(
-                f"force_vector must have shape ({self.dofs_per_node},), got {self.force_vector.shape}"
-            )
+            raise ValueError(f"force_vector must have shape ({self.dofs_per_node},), got {self.force_vector.shape}")
 
     def compute_force_vector(self, total_dofs: int) -> np.ndarray:
         """Computes and returns the assembled concentrated nodal force vector."""
@@ -136,9 +134,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         self.fluid_density = float(fluid_density)
         self.acceleration = np.asarray(acceleration, dtype=np.float64)
         if self.acceleration.shape != (3,):
-            raise ValueError(
-                f"acceleration must have shape (3,), got {self.acceleration.shape}"
-            )
+            raise ValueError(f"acceleration must have shape (3,), got {self.acceleration.shape}")
 
         g_norm = float(np.linalg.norm(self.acceleration))
         if g_norm < 1e-12:
@@ -227,9 +223,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         f_hydro : np.ndarray of shape (total_dofs,)
             Assembled global nodal hydrostatic force vector.
         """
-        smesh, total_dofs = self._resolve_surface_and_dofs(
-            domain_or_mesh, total_dofs, current_configuration
-        )
+        smesh, total_dofs = self._resolve_surface_and_dofs(domain_or_mesh, total_dofs, current_configuration)
 
         surf_coords = smesh.nodes
         elems = smesh.elements[:, :3]  # Linear 3-node triangular facets
@@ -251,11 +245,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         z3 = np.dot(p3, self.u_up)
 
         # Automatic fluid level (top of surface mesh if None)
-        h_fluid = (
-            self.fluid_level
-            if self.fluid_level is not None
-            else float(np.max([z1.max(), z2.max(), z3.max()]))
-        )
+        h_fluid = self.fluid_level if self.fluid_level is not None else float(np.max([z1.max(), z2.max(), z3.max()]))
 
         # Submerged depths below free fluid surface
         d1 = np.maximum(0.0, h_fluid - z1)
@@ -306,16 +296,10 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         --------
         pressures : np.ndarray of shape (N_facets,)
         """
-        smesh, _ = self._resolve_surface_and_dofs(
-            domain_or_mesh, None, current_configuration
-        )
+        smesh, _ = self._resolve_surface_and_dofs(domain_or_mesh, None, current_configuration)
         centroids = smesh.centroids
         z_c = np.dot(centroids, self.u_up)
-        h_fluid = (
-            self.fluid_level
-            if self.fluid_level is not None
-            else float(np.max(np.dot(smesh.nodes, self.u_up)))
-        )
+        h_fluid = self.fluid_level if self.fluid_level is not None else float(np.max(np.dot(smesh.nodes, self.u_up)))
         depths = np.maximum(0.0, h_fluid - z_c)
         return self.fluid_density * self.g_mag * depths
 
@@ -334,9 +318,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
         buoyant_magnitude : float
             Net upward vertical buoyant force along u_up in Newtons.
         """
-        f_vec = self.compute_force_vector(
-            domain_or_mesh, current_configuration=current_configuration
-        )
+        f_vec = self.compute_force_vector(domain_or_mesh, current_configuration=current_configuration)
         res_3d = f_vec.reshape(-1, self.dofs_per_node).sum(axis=0)
         buoyant_mag = float(np.dot(res_3d, self.u_up))
         return res_3d, buoyant_mag
@@ -386,9 +368,7 @@ class BuoyancyLoad(NeumannBoundaryCondition):
         self.fluid_density = float(fluid_density)
         self.acceleration = np.asarray(acceleration, dtype=np.float64)
         if self.acceleration.shape != (3,):
-            raise ValueError(
-                f"acceleration must have shape (3,), got {self.acceleration.shape}"
-            )
+            raise ValueError(f"acceleration must have shape (3,), got {self.acceleration.shape}")
 
         g_norm = float(np.linalg.norm(self.acceleration))
         if g_norm < 1e-12:
@@ -431,11 +411,7 @@ class BuoyancyLoad(NeumannBoundaryCondition):
         f_buoyancy : np.ndarray of shape (total_dofs,)
         """
         # Fast path for fully submerged body with pre-assembled consistent mass matrix
-        if (
-            mass_matrix is not None
-            and solid_density is not None
-            and self.fluid_level is None
-        ):
+        if mass_matrix is not None and solid_density is not None and self.fluid_level is None:
             total_dofs = mass_matrix.shape[0]
             n_nodes = total_dofs // self.dofs_per_node
             buoyant_accel = -self.acceleration * (self.fluid_density / solid_density)
@@ -451,9 +427,7 @@ class BuoyancyLoad(NeumannBoundaryCondition):
                 vmesh = domain_or_mesh
 
         if vmesh is None:
-            raise ValueError(
-                "BuoyancyLoad requires a SolidDomain or VolumetricMesh to compute element volumes."
-            )
+            raise ValueError("BuoyancyLoad requires a SolidDomain or VolumetricMesh to compute element volumes.")
 
         coords = vmesh.nodes
         elems = vmesh.elements[:, :4]  # Tet4 elements
@@ -464,10 +438,7 @@ class BuoyancyLoad(NeumannBoundaryCondition):
         p3 = coords[elems[:, 3]]
 
         # Element volumes via 6x6 determinant
-        v_elem = (
-            np.abs(np.linalg.det(np.stack([p1 - p0, p2 - p0, p3 - p0], axis=-1)))
-            / 6.0
-        )
+        v_elem = np.abs(np.linalg.det(np.stack([p1 - p0, p2 - p0, p3 - p0], axis=-1))) / 6.0
 
         # Immersion fraction per element
         if self.fluid_level is None:
@@ -505,7 +476,6 @@ class BuoyancyLoad(NeumannBoundaryCondition):
         res_3d = f_vec.reshape(-1, self.dofs_per_node).sum(axis=0)
         buoyant_mag = float(np.dot(res_3d, self.u_up))
         return res_3d, buoyant_mag
-
 
 
 class HertzPatchLoad(NeumannBoundaryCondition):

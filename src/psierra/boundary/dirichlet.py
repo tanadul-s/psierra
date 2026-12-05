@@ -48,9 +48,7 @@ class DirichletConstraint(DirichletBoundaryCondition):
         # Compute the global DOF indices for this constraint
         dofs_list: list[np.ndarray] = []
         for comp in self.components:
-            dofs_list.append(
-                self.dof_offset + self.node_indices * self.dofs_per_node + comp
-            )
+            dofs_list.append(self.dof_offset + self.node_indices * self.dofs_per_node + comp)
 
         self.dofs = np.sort(np.concatenate(dofs_list))
 

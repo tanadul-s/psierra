@@ -41,10 +41,12 @@ def main() -> None:
     mesh_path = Path("data/beam1/mesh/beam1.vtk")
     if not mesh_path.exists():
         raise FileNotFoundError(f"Mesh not found at: {mesh_path}")
-    
+
     mesh = VolumetricMesh(mesh_path)
     b = mesh.bounds
-    console.print(f"  • Ingested Native Mesh : [green]{mesh.n_nodes}[/green] nodes | [green]{mesh.n_elements}[/green] elements")
+    console.print(
+        f"  • Ingested Native Mesh : [green]{mesh.n_nodes}[/green] nodes | [green]{mesh.n_elements}[/green] elements"
+    )
     console.print(f"  • Length along Z-axis  : [{b[4]:.1f}, {b[5]:.1f}] mm (Total span: {b[5] - b[4]:.1f} mm)")
 
     # 2. Material & Element
@@ -58,7 +60,9 @@ def main() -> None:
     )
     material = Hookean(params)
     element = Tet4Linear(material)
-    console.print("  • Material : [cyan]Hookean Linear Elasticity[/cyan] (E = 21.0 kPa, nu = 0.35, rho = 1100e-6 g/mm³)")
+    console.print(
+        "  • Material : [cyan]Hookean Linear Elasticity[/cyan] (E = 21.0 kPa, nu = 0.35, rho = 1100e-6 g/mm³)"
+    )
     console.print("  • Element  : [cyan]Tet4Linear[/cyan] (Constant Strain Tetrahedron)")
 
     # 3. Domain
@@ -77,13 +81,13 @@ def main() -> None:
     console.print("\n[bold yellow][5/6] Updating Physical Kinematic State[/bold yellow]")
     z_span = b[5] - b[4]
     z_norm = (mesh.nodes[:, 2] - b[4]) / z_span  # 0 at root, 1 at tip
-    
+
     synthetic_disp = np.zeros((mesh.n_nodes, 3))
-    synthetic_disp[:, 1] = -15.0 * (z_norm ** 2)  # -15 mm tip sag along Y
-    
+    synthetic_disp[:, 1] = -15.0 * (z_norm**2)  # -15 mm tip sag along Y
+
     # Synthetic element von Mises stress
     synthetic_vonmises = 120.0 * np.abs(mesh.centroids[:, 2] / b[5])  # MPa
-    
+
     domain.update_state(u=synthetic_disp.ravel())
     console.print(f"  • Maximum Deflection   : [green]{np.abs(synthetic_disp[:, 1]).max():.2f}[/green] mm along -Y")
 

@@ -412,4 +412,3 @@ class TestOgdenElementIntegration:
         assert C.shape == (6, 6)
         assert S.shape == (3, 3)
         assert np.allclose(C, C.T, atol=1e-8)
-

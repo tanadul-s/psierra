@@ -65,7 +65,9 @@ from psierra.multibody import MultiBodySystem
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Example 0807: two-body ironing with Coulomb friction")
     parser.add_argument("--friction", type=float, default=0.25, help="Coulomb coefficient μ (default: 0.25)")
-    parser.add_argument("--indentation", type=float, default=0.15, help="Indentation δz after first touch [mm] (default: 0.15)")
+    parser.add_argument(
+        "--indentation", type=float, default=0.15, help="Indentation δz after first touch [mm] (default: 0.15)"
+    )
     parser.add_argument("--sliding-distance", type=float, default=3.0, help="Sliding distance [mm] (default: 3)")
     parser.add_argument("--gap", type=float, default=0.1, help="Start gap slider–slab [mm], > 0 (default: 0.1)")
     parser.add_argument("--indent-steps", type=int, default=3, help="Indentation steps (default: 3)")
@@ -94,11 +96,13 @@ def cylinder_mesh(
     """
     box = box_mesh((-1.0, 1.0, -0.5, 0.5, -1.0, 1.0), (cross_cells, length_cells, cross_cells))
     u, y, v = box.nodes[:, 0], box.nodes[:, 1], box.nodes[:, 2]
-    pts = np.column_stack([
-        center[0] + radius * u * np.sqrt(1.0 - 0.5 * v**2),
-        center[1] + length * y,
-        center[2] + radius * v * np.sqrt(1.0 - 0.5 * u**2),
-    ])
+    pts = np.column_stack(
+        [
+            center[0] + radius * u * np.sqrt(1.0 - 0.5 * v**2),
+            center[1] + length * y,
+            center[2] + radius * v * np.sqrt(1.0 - 0.5 * u**2),
+        ]
+    )
     ugrid = box.ugrid.copy()
     ugrid.points = pts
     return VolumetricMesh(ugrid)
@@ -106,7 +110,9 @@ def cylinder_mesh(
 
 def make_solid(mesh: VolumetricMesh, youngs_modulus: float) -> SolidDomain:
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=youngs_modulus, poissons_ratio=0.35, mass_density=1100e-6)  # g/mm³ (unused: static)
+    params.set_from_youngs_poisson(
+        youngs_modulus=youngs_modulus, poissons_ratio=0.35, mass_density=1100e-6
+    )  # g/mm³ (unused: static)
     material = NeoHookean(params)
     return SolidDomain(mesh, material, Tet4TotalLagrangian(material))
 
@@ -182,15 +188,29 @@ def main() -> None:
     writer = SimulationWriter(output_path=out_dir / "ironing.pvd", mesh=system.mesh, format="pvd")
     slider_dofs = slice(o_slider, o_slider + slider.n_dofs)
     table = Table(title="Ironing: per-step contact response (forces on the slider)", border_style="cyan")
-    for col in ("Step", "u_x [mm]", "u_z [mm]", "F_z [µN]", "F_x [µN]", "|F_x|/F_z", "W_fric [nJ]", "Min dist [mm]", "Newton"):
+    for col in (
+        "Step",
+        "u_x [mm]",
+        "u_z [mm]",
+        "F_z [µN]",
+        "F_x [µN]",
+        "|F_x|/F_z",
+        "W_fric [nJ]",
+        "Min dist [mm]",
+        "Newton",
+    ):
         table.add_column(col.replace("[", "\\["), justify="right")
     records, prev_ux, work, converged = [], 0.0, 0.0, True
     t0 = time.perf_counter()
     for k, (ux, uz) in enumerate(schedule, start=1):
-        res = analysis.solve(boundary(ux, uz), contact=[contact], n_steps=1, nr_iterations=60, verbose=False, save_history=False)
+        res = analysis.solve(
+            boundary(ux, uz), contact=[contact], n_steps=1, nr_iterations=60, verbose=False, save_history=False
+        )
         if not res.converged:
             converged = False
-            console.print(f"  [bold red]✗ Step {k} (u_x = {ux:.3g}, u_z = {uz:.3g}) did not converge: {res.failure_reason}[/bold red]")
+            console.print(
+                f"  [bold red]✗ Step {k} (u_x = {ux:.3g}, u_z = {uz:.3g}) did not converge: {res.failure_reason}[/bold red]"
+            )
             break
         x = system.current_nodes
         contact.update_candidates(x)
@@ -203,12 +223,22 @@ def main() -> None:
         ratio = abs(Fx) / Fz if Fz > 0.0 else 0.0
         records.append(dict(sliding=ux > 0.0, ratio=ratio, dW=dW, min_d=diag.min_distance))
         table.add_row(
-            str(k), f"{ux:.3f}", f"{uz:.3f}", f"{Fz:.4g}", f"{Fx:.4g}", f"{ratio:.4f}",
-            f"{work:.4g}", f"{diag.min_distance:.3g}",
+            str(k),
+            f"{ux:.3f}",
+            f"{uz:.3f}",
+            f"{Fz:.4g}",
+            f"{Fx:.4g}",
+            f"{ratio:.4f}",
+            f"{work:.4g}",
+            f"{diag.min_distance:.3g}",
             str(sum(res.iteration_history)),
         )
-        writer.add_timestep(time=float(k), step_index=k, displacement=system.displacement,
-                            point_data={"ContactForce": (-contact.compute_gradient(x)).reshape(-1, 3)})
+        writer.add_timestep(
+            time=float(k),
+            step_index=k,
+            displacement=system.displacement,
+            point_data={"ContactForce": (-contact.compute_gradient(x)).reshape(-1, 3)},
+        )
     writer.close()
     runtime = time.perf_counter() - t0
     console.print(table)
@@ -224,10 +254,14 @@ def main() -> None:
     summary.add_row("All steps converged", f"{converged} ({len(records)}/{len(schedule)})", "True")
     if steady:
         c = np.array([r["ratio"] for r in steady])
-        summary.add_row("|F_x| / F_z while sliding (mean, min–max)", f"{c.mean():.4f} ({c.min():.4f}–{c.max():.4f})", f"≈ μ = {mu}")
+        summary.add_row(
+            "|F_x| / F_z while sliding (mean, min–max)", f"{c.mean():.4f} ({c.min():.4f}–{c.max():.4f})", f"≈ μ = {mu}"
+        )
     summary.add_row("Friction work every sliding step < 0", f"{all(r['dW'] < 0 for r in sliding)}", "True")
     summary.add_row("Total friction work on slider \\[nJ]", f"{work:.4g}", "< 0")
-    summary.add_row("Min distance over all steps \\[mm]", f"{min(r['min_d'] for r in records):.3g}" if records else "-", "> 0")
+    summary.add_row(
+        "Min distance over all steps \\[mm]", f"{min(r['min_d'] for r in records):.3g}" if records else "-", "> 0"
+    )
     summary.add_row("Wall time \\[s]", f"{runtime:.1f}", "")
     console.print(summary)
     console.print(f"  • Exported: [cyan]{out_dir / 'ironing.pvd'}[/cyan]")

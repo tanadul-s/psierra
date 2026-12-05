@@ -34,18 +34,14 @@ class TestNonlinearAnalysis:
 
         # Clamp bottom face (Z = 0)
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
         # Apply tensile force on top face (Z = 1)
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         total_fz = 50.0  # Moderate load for 10 kPa material
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, total_fz / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         analysis = NonlinearStaticAnalysis(domain)
@@ -81,9 +77,7 @@ class TestNonlinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(top_nodes, [0.0, 0.0, 20.0 / len(top_nodes)])
@@ -122,9 +116,7 @@ class TestNonlinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(top_nodes, [0.0, 0.0, 15.0 / len(top_nodes)])
@@ -177,16 +169,10 @@ class TestNonlinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(
-                node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-            )
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, 20.0 / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, 20.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         out_dir = tmp_path / "nl_static_snaps"
@@ -225,14 +211,10 @@ class TestNonlinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, 30.0 / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, 30.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         analysis = NonlinearStaticAnalysis(domain)
@@ -268,14 +250,10 @@ class TestNonlinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, 30.0 / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, 30.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         analysis = NonlinearStaticAnalysis(domain)
@@ -328,9 +306,7 @@ class TestNonlinearAnalysis:
         # Verify solve works cleanly with custom rho_inf = 0.5 (HHT-alpha)
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0))
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, 10.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
@@ -415,16 +391,12 @@ class TestNonlinearAnalysis:
 
         # 1. Total Lagrangian
         dom_tl = SolidDomain(mesh10.copy(), neohookean_material, Tet10TotalLagrangian(neohookean_material))
-        res_tl = NonlinearStaticAnalysis(dom_tl).solve(
-            dirichlet=dm, f_ext=f_ext, n_steps=2, nr_tol=1e-4, verbose=False
-        )
+        res_tl = NonlinearStaticAnalysis(dom_tl).solve(dirichlet=dm, f_ext=f_ext, n_steps=2, nr_tol=1e-4, verbose=False)
         assert res_tl.converged is True
 
         # 2. Updated Lagrangian
         dom_ul = SolidDomain(mesh10.copy(), neohookean_material, Tet10UpdatedLagrangian(neohookean_material))
-        res_ul = NonlinearStaticAnalysis(dom_ul).solve(
-            dirichlet=dm, f_ext=f_ext, n_steps=2, nr_tol=1e-4, verbose=False
-        )
+        res_ul = NonlinearStaticAnalysis(dom_ul).solve(dirichlet=dm, f_ext=f_ext, n_steps=2, nr_tol=1e-4, verbose=False)
         assert res_ul.converged is True
 
         # Machine-precision equivalence between TL and UL

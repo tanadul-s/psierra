@@ -172,9 +172,7 @@ class DEIMForceBasis:
 
     def __post_init__(self) -> None:
         self.basis = np.asarray(self.basis, dtype=np.float64)
-        self.interpolation_indices = np.asarray(
-            self.interpolation_indices, dtype=np.int64
-        ).ravel()
+        self.interpolation_indices = np.asarray(self.interpolation_indices, dtype=np.int64).ravel()
         self.singular_values = np.asarray(self.singular_values, dtype=np.float64).ravel()
         self.cumulative_energy = float(self.cumulative_energy)
         self.total_energy = float(self.total_energy)
@@ -183,9 +181,7 @@ class DEIMForceBasis:
             raise ValueError(f"Basis matrix must be 2D, got shape {self.basis.shape}")
         if self.interpolation_indices.size == 0:
             raise ValueError("Interpolation indices cannot be empty.")
-        if np.any(self.interpolation_indices < 0) or np.any(
-            self.interpolation_indices >= self.basis.shape[0]
-        ):
+        if np.any(self.interpolation_indices < 0) or np.any(self.interpolation_indices >= self.basis.shape[0]):
             raise ValueError("Interpolation indices out of bounds for basis dimension.")
 
     @property
@@ -388,9 +384,7 @@ class ForceSnapshotManager:
         if self.n_dofs is None:
             self.n_dofs = f_arr.size
         elif f_arr.size != self.n_dofs:
-            raise ValueError(
-                f"Snapshot size ({f_arr.size}) does not match expected n_dofs ({self.n_dofs})."
-            )
+            raise ValueError(f"Snapshot size ({f_arr.size}) does not match expected n_dofs ({self.n_dofs}).")
 
         if self._h5_dataset is not None:
             self._stream_snapshot_to_h5(f_arr)
@@ -410,9 +404,7 @@ class ForceSnapshotManager:
         if self.n_dofs is None:
             self.n_dofs = n
         elif n != self.n_dofs:
-            raise ValueError(
-                f"Snapshot row count ({n}) does not match expected n_dofs ({self.n_dofs})."
-            )
+            raise ValueError(f"Snapshot row count ({n}) does not match expected n_dofs ({self.n_dofs}).")
 
         for col in range(m):
             self.add_snapshot(F_arr[:, col])
@@ -426,9 +418,7 @@ class ForceSnapshotManager:
         if self._h5_dataset is not None:
             return np.asarray(self._h5_dataset[:], dtype=np.float64)
         if not self._snapshots:
-            raise RuntimeError(
-                "Cannot construct snapshot matrix: no snapshots have been collected."
-            )
+            raise RuntimeError("Cannot construct snapshot matrix: no snapshots have been collected.")
         return np.column_stack(self._snapshots)
 
     def collect_from_displacements(
@@ -462,23 +452,17 @@ class ForceSnapshotManager:
             elif displacements.ndim == 2:
                 disp_mat = displacements
             else:
-                raise ValueError(
-                    f"Displacements array must be 1D or 2D, got shape {displacements.shape}"
-                )
+                raise ValueError(f"Displacements array must be 1D or 2D, got shape {displacements.shape}")
         elif isinstance(displacements, (list, tuple)):
             if len(displacements) == 0:
                 raise ValueError("Displacements sequence cannot be empty.")
             disp_mat = np.column_stack(displacements)
         else:
-            raise ValueError(
-                f"Displacements must be 2D array or sequence of 1D vectors, got {type(displacements)}"
-            )
+            raise ValueError(f"Displacements must be 2D array or sequence of 1D vectors, got {type(displacements)}")
 
         n_dofs, m_snapshots = disp_mat.shape
         if n_dofs != domain.n_dofs:
-            raise ValueError(
-                f"Displacement DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs})."
-            )
+            raise ValueError(f"Displacement DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs}).")
 
         original_u = domain.u.copy()
 
@@ -528,9 +512,7 @@ class ForceSnapshotManager:
         basis : DEIMForceBasis
         """
         if not (0.0 < energy_threshold <= 1.0):
-            raise ValueError(
-                f"energy_threshold must be in (0.0, 1.0], got {energy_threshold}"
-            )
+            raise ValueError(f"energy_threshold must be in (0.0, 1.0], got {energy_threshold}")
         if max_modes is not None and max_modes < 1:
             raise ValueError(f"max_modes must be >= 1, got {max_modes}")
 
@@ -720,9 +702,7 @@ class HyperReducedDEIMModel:
             in_free = np.isin(raw_wp, self.free_dofs)
             if np.all(in_free):
                 sorter = np.argsort(self.free_dofs)
-                wp_free = sorter[
-                    np.searchsorted(self.free_dofs, raw_wp, sorter=sorter)
-                ]
+                wp_free = sorter[np.searchsorted(self.free_dofs, raw_wp, sorter=sorter)]
                 self.sampled_free_dofs = wp_free
                 self.sampled_global_dofs = raw_wp
             else:
@@ -778,9 +758,7 @@ class HyperReducedDEIMModel:
             try:
                 surf_node_idx = domain.mesh.surface.node_indices
                 if surf_node_idx is not None:
-                    self.surface_basis = basis.extract_surface_basis(
-                        surf_node_idx, is_node_indices=True
-                    )
+                    self.surface_basis = basis.extract_surface_basis(surf_node_idx, is_node_indices=True)
                 else:
                     self.surface_basis = None
             except Exception:
@@ -790,15 +768,11 @@ class HyperReducedDEIMModel:
 
     def _build_mesh_cache(self) -> None:
         """Identifies elements touching sampled DOFs and precomputes scatter indices."""
-        is_coupled = hasattr(self.domain, "solid_domain") and hasattr(
-            self.domain, "shell_domain"
-        )
+        is_coupled = hasattr(self.domain, "solid_domain") and hasattr(self.domain, "shell_domain")
         Phi_full = self.basis.basis_matrix
 
         # Fast lookup mapping: global DOF -> sample index (0..m_p - 1)
-        dof_to_sample: dict[int, int] = {
-            int(gdof): idx for idx, gdof in enumerate(self.sampled_global_dofs)
-        }
+        dof_to_sample: dict[int, int] = {int(gdof): idx for idx, gdof in enumerate(self.sampled_global_dofs)}
         sampled_nodes_set: set[int] = set()
 
         if is_coupled:
@@ -824,9 +798,7 @@ class HyperReducedDEIMModel:
                     continue
 
                 coords = solid_nodes[enodes]
-                edofs = np.concatenate(
-                    [np.arange(3 * nid, 3 * nid + 3) for nid in enodes]
-                )
+                edofs = np.concatenate([np.arange(3 * nid, 3 * nid + 3) for nid in enodes])
                 Phi_e = Phi_full[edofs, :]
 
                 # Identify which local DOFs hit sampled DOFs
@@ -948,13 +920,8 @@ class HyperReducedDEIMModel:
     @property
     def total_elements(self) -> int:
         """Total number of elements in the full physical mesh."""
-        if hasattr(self.domain, "solid_domain") and hasattr(
-            self.domain, "shell_domain"
-        ):
-            return (
-                self.domain.solid_domain.mesh.n_elements
-                + self.domain.shell_domain.mesh.n_elements
-            )
+        if hasattr(self.domain, "solid_domain") and hasattr(self.domain, "shell_domain"):
+            return self.domain.solid_domain.mesh.n_elements + self.domain.shell_domain.mesh.n_elements
         return self.domain.mesh.n_elements
 
     @property
@@ -967,9 +934,7 @@ class HyperReducedDEIMModel:
         """Theoretical speedup based on element evaluation count."""
         return float(self.total_elements / max(self.n_sampled_elements, 1))
 
-    def evaluate_forces_and_stiffness(
-        self, u_r: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate_forces_and_stiffness(self, u_r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the hyper-reduced nonlinear internal force vector and tangent
         stiffness matrix using DEIM:
@@ -989,9 +954,7 @@ class HyperReducedDEIMModel:
         """
         u_r_vec = np.asarray(u_r, dtype=np.float64).ravel()
         if u_r_vec.size != self.r:
-            raise ValueError(
-                f"u_r size ({u_r_vec.size}) must match reduced dimension ({self.r})."
-            )
+            raise ValueError(f"u_r size ({u_r_vec.size}) must match reduced dimension ({self.r}).")
 
         f_sample = np.zeros(self.m_p, dtype=np.float64)
         K_sample_Phi = np.zeros((self.m_p, self.r), dtype=np.float64)
@@ -1014,9 +977,7 @@ class HyperReducedDEIMModel:
                 )
             except (TypeError, ValueError) as err:
                 if isinstance(err, TypeError) or "elem_index" in str(err):
-                    k_tan_e, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(
-                        coords, u_elem_nodes
-                    )
+                    k_tan_e, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem_nodes)
                 else:
                     raise
             f_int_e = f_int_e.ravel()
@@ -1036,18 +997,12 @@ class HyperReducedDEIMModel:
 
         return f_r_int, K_r_t
 
-    def evaluate_residual(
-        self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def evaluate_residual(self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the reduced static equilibrium residual vector and tangent stiffness:
             r_r(u_r) = f_r_int(u_r) - f_ext_r
         """
-        f_target = (
-            np.asarray(f_ext_r, dtype=np.float64).ravel()
-            if f_ext_r is not None
-            else self.f_r_base
-        )
+        f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.f_r_base
         f_r_int, K_r_t = self.evaluate_forces_and_stiffness(u_r)
         residual = f_r_int - f_target
         return residual, K_r_t
@@ -1066,9 +1021,7 @@ class HyperReducedDEIMModel:
     def reconstruct_surface_displacement(self, u_r: np.ndarray) -> np.ndarray:
         """Reconstructs 3D boundary surface displacement vectors in microseconds."""
         if self.surface_basis is None:
-            raise RuntimeError(
-                "Surface basis is not initialized. Provide surface_nodes at construction."
-            )
+            raise RuntimeError("Surface basis is not initialized. Provide surface_nodes at construction.")
         return self.surface_basis.reconstruct_surface_displacements(u_r)
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:

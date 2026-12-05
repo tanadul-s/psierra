@@ -40,13 +40,9 @@ class PronyTerm:
         g = float(self.relative_modulus)
         tau = float(self.relaxation_time)
         if not (0.0 < g < 1.0):
-            raise ValueError(
-                f"Prony relative modulus g_m must satisfy 0 < g_m < 1, got {g}"
-            )
+            raise ValueError(f"Prony relative modulus g_m must satisfy 0 < g_m < 1, got {g}")
         if tau <= 0.0:
-            raise ValueError(
-                f"Prony relaxation time tau_m must be strictly positive, got {tau}"
-            )
+            raise ValueError(f"Prony relaxation time tau_m must be strictly positive, got {tau}")
 
 
 class Viscoelastic(Material):
@@ -97,9 +93,7 @@ class Viscoelastic(Material):
             preserving an undamped elastic bulk response.
         """
         if not isinstance(base_material, Material):
-            raise TypeError(
-                f"base_material must be an instance of Material, got {type(base_material)}"
-            )
+            raise TypeError(f"base_material must be an instance of Material, got {type(base_material)}")
         self._base_material = base_material
         self._deviatoric_only = bool(deviatoric_only)
 
@@ -111,9 +105,7 @@ class Viscoelastic(Material):
             elif isinstance(term, (tuple, list)) and len(term) == 2:
                 parsed_terms.append(PronyTerm(float(term[0]), float(term[1])))
             else:
-                raise TypeError(
-                    f"Expected PronyTerm or (g_m, tau_m) tuple, got {term}"
-                )
+                raise TypeError(f"Expected PronyTerm or (g_m, tau_m) tuple, got {term}")
 
         if not parsed_terms:
             raise ValueError("prony_series must contain at least one relaxation term.")

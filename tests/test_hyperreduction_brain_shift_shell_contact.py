@@ -195,7 +195,7 @@ def test_coupled_dual_obstacle_contact(coupled_test_domain):
     g = oc.compute_gradient(x)
     H = oc.compute_hessian(x).toarray()
     assert oc.compute_diagnostics(x).n_active > 0
-    assert np.all(g[3 * n_solid:] == 0.0)  # no contact force on shell rotations
+    assert np.all(g[3 * n_solid :] == 0.0)  # no contact force on shell rotations
     np.testing.assert_allclose(f_r_c, -q.T @ g, rtol=1e-12, atol=1e-12 * np.abs(q.T @ g).max())
     np.testing.assert_allclose(K_r_c, q.T @ H @ q, rtol=1e-12, atol=1e-12 * np.abs(K_r_c).max())
     assert np.array_equal(K_r_c, K_r_c.T)

@@ -131,11 +131,7 @@ class SimulationCheckpoint:
         u = domain.u.copy()
         v = domain.v.copy()
         a = domain.a.copy()
-        hist_vars = (
-            domain.get_history_variables()
-            if hasattr(domain, "get_history_variables")
-            else {}
-        )
+        hist_vars = domain.get_history_variables() if hasattr(domain, "get_history_variables") else {}
         return cls(
             step=step,
             time=time,

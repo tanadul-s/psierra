@@ -36,13 +36,10 @@ class SurfacePODBasis:
 
     def __post_init__(self) -> None:
         if self.basis.ndim != 2:
-            raise ValueError(
-                f"Surface basis matrix must be 2D of shape (n_surface_dofs, r), got {self.basis.shape}"
-            )
+            raise ValueError(f"Surface basis matrix must be 2D of shape (n_surface_dofs, r), got {self.basis.shape}")
         if len(self.surface_dofs) != self.basis.shape[0]:
             raise ValueError(
-                f"Length of surface_dofs ({len(self.surface_dofs)}) does not match "
-                f"basis rows ({self.basis.shape[0]})."
+                f"Length of surface_dofs ({len(self.surface_dofs)}) does not match basis rows ({self.basis.shape[0]})."
             )
 
     @property
@@ -123,17 +120,12 @@ class PODBasis:
 
     def __post_init__(self) -> None:
         if self.basis.ndim != 2:
-            raise ValueError(
-                f"POD basis matrix must be 2D of shape (n_dofs, r), got {self.basis.shape}"
-            )
+            raise ValueError(f"POD basis matrix must be 2D of shape (n_dofs, r), got {self.basis.shape}")
         if self.singular_values.ndim != 1:
-            raise ValueError(
-                f"Singular values must be a 1D vector of length r, got {self.singular_values.shape}"
-            )
+            raise ValueError(f"Singular values must be a 1D vector of length r, got {self.singular_values.shape}")
         if self.basis.shape[1] != len(self.singular_values):
             raise ValueError(
-                f"Basis columns ({self.basis.shape[1]}) must match singular value count "
-                f"({len(self.singular_values)})."
+                f"Basis columns ({self.basis.shape[1]}) must match singular value count ({len(self.singular_values)})."
             )
 
     @property
@@ -168,9 +160,7 @@ class PODBasis:
         """
         u_arr = np.asarray(u, dtype=np.float64).ravel()
         if u_arr.size != self.n_dofs:
-            raise ValueError(
-                f"Cannot project vector of size {u_arr.size} onto basis with {self.n_dofs} DOFs."
-            )
+            raise ValueError(f"Cannot project vector of size {u_arr.size} onto basis with {self.n_dofs} DOFs.")
         return self.basis.T @ u_arr
 
     def reconstruct(self, u_r: np.ndarray) -> np.ndarray:
@@ -190,9 +180,7 @@ class PODBasis:
         """
         u_r_arr = np.asarray(u_r, dtype=np.float64).ravel()
         if u_r_arr.size != self.n_modes:
-            raise ValueError(
-                f"Cannot reconstruct state from {u_r_arr.size} modes on basis with {self.n_modes} modes."
-            )
+            raise ValueError(f"Cannot reconstruct state from {u_r_arr.size} modes on basis with {self.n_modes} modes.")
         return self.basis @ u_r_arr
 
     def project_matrix(self, A: spsp.spmatrix | np.ndarray) -> np.ndarray:
@@ -280,9 +268,7 @@ class PODBasis:
             surface_dofs = np.asarray(surface_nodes_or_dofs, dtype=np.int64).ravel()
 
         if np.any(surface_dofs < 0) or np.any(surface_dofs >= self.n_dofs):
-            raise IndexError(
-                f"Surface DOF indices out of range [0, {self.n_dofs - 1}]."
-            )
+            raise IndexError(f"Surface DOF indices out of range [0, {self.n_dofs - 1}].")
 
         sliced_matrix = self.basis[surface_dofs, :].copy()
         return SurfacePODBasis(surface_dofs=surface_dofs, basis=sliced_matrix)

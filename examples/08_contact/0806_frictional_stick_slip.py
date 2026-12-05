@@ -77,7 +77,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--duration-factor", type=float, default=1.5, help="Simulated time as a multiple of t* (default: 1.5)"
     )
-    parser.add_argument("--output-dir", default="results/08_contact/0806_frictional_stick_slip", help="Output directory")
+    parser.add_argument(
+        "--output-dir", default="results/08_contact/0806_frictional_stick_slip", help="Output directory"
+    )
     return parser.parse_args()
 
 
@@ -113,7 +115,9 @@ def main() -> None:
     h_bar = ContactSurface.from_arrays(*_surface_arrays(block_mesh(size, cells, 0.0))).mean_edge_length
     z0 = 0.999 * 0.1 * h_bar  # 0.999 d̂ with the default ρ_d = 0.1
     mesh = block_mesh(size, cells, z0)
-    console.print(f"  • Block {size} mm, {cells} cells → {mesh.n_nodes} nodes, {mesh.n_elements} Tet4; bottom at z = {z0:.4g} mm")
+    console.print(
+        f"  • Block {size} mm, {cells} cells → {mesh.n_nodes} nodes, {mesh.n_elements} Tet4; bottom at z = {z0:.4g} mm"
+    )
 
     # 2. Material & element
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
@@ -135,8 +139,7 @@ def main() -> None:
         friction_smoothing_velocity=1e-3 * v0,  # ε_v: see module docstring
     )
     console.print(
-        f"  • Rigid plane z = 0, barrier d̂ = {contact.activation_distance:.4g} mm, μ = {mu}, "
-        f"ε_v = {1e-3 * v0:g} mm/s"
+        f"  • Rigid plane z = 0, barrier d̂ = {contact.activation_distance:.4g} mm, μ = {mu}, ε_v = {1e-3 * v0:g} mm/s"
     )
 
     # 4. Loads and initial state
@@ -157,8 +160,16 @@ def main() -> None:
     t0 = time.perf_counter()
     for k in range(n_steps):
         res = analysis.solve(
-            dirichlet, f_ext, dt=dt, n_steps=1, contact=[contact], nr_iterations=40, verbose=False,
-            writer=writer, initial_step=k, initial_time=k * dt,
+            dirichlet,
+            f_ext,
+            dt=dt,
+            n_steps=1,
+            contact=[contact],
+            nr_iterations=40,
+            verbose=False,
+            writer=writer,
+            initial_step=k,
+            initial_time=k * dt,
         )
         if not res.converged:
             converged = False
@@ -190,19 +201,40 @@ def main() -> None:
     table.add_column("FE", justify="right", style="cyan")
     table.add_column("Analytical", justify="right")
     table.add_column("Error", justify="right", style="bold yellow")
-    table.add_row("Deceleration (fit, 0.1–0.8 t*) \\[mm/s²]", f"{decel:.5g}", f"{mu * G:.5g}", f"{100 * (decel / (mu * G) - 1):+.2f} %")
-    table.add_row("Stop time (v < 1 % v0) \\[s]", f"{times[i_stop]:.4f}", f"{t_stop:.4f}", f"{100 * (times[i_stop] / t_stop - 1):+.2f} %")
-    table.add_row("Displacement at end \\[mm]", f"{xs[-1]:.4f}", f"{x_stop:.4f}", f"{100 * (xs[-1] / x_stop - 1):+.2f} %")
-    table.add_row("Mean |f_T| / f_N while sliding", f"{ratio_ft_fn[mid].mean():.4f}", f"{mu}", f"{100 * (ratio_ft_fn[mid].mean() / mu - 1):+.2f} %")
+    table.add_row(
+        "Deceleration (fit, 0.1–0.8 t*) \\[mm/s²]",
+        f"{decel:.5g}",
+        f"{mu * G:.5g}",
+        f"{100 * (decel / (mu * G) - 1):+.2f} %",
+    )
+    table.add_row(
+        "Stop time (v < 1 % v0) \\[s]",
+        f"{times[i_stop]:.4f}",
+        f"{t_stop:.4f}",
+        f"{100 * (times[i_stop] / t_stop - 1):+.2f} %",
+    )
+    table.add_row(
+        "Displacement at end \\[mm]", f"{xs[-1]:.4f}", f"{x_stop:.4f}", f"{100 * (xs[-1] / x_stop - 1):+.2f} %"
+    )
+    table.add_row(
+        "Mean |f_T| / f_N while sliding",
+        f"{ratio_ft_fn[mid].mean():.4f}",
+        f"{mu}",
+        f"{100 * (ratio_ft_fn[mid].mean() / mu - 1):+.2f} %",
+    )
     table.add_row("Mean f_N / weight while sliding", f"{np.mean(np.array(fns)[1:][mid]) / weight:.4f}", "1", "")
     after = times >= times[i_stop]
     table.add_row(
-        "Position range after the stop \\[mm] (stick)", f"{np.ptp(xs[after]):.3g}", "0",
+        "Position range after the stop \\[mm] (stick)",
+        f"{np.ptp(xs[after]):.3g}",
+        "0",
         f"max |v| {np.abs(vs[after]).max():.3g} mm/s",
     )
     table.add_section()
     table.add_row("Max |v − v_ana| \\[mm/s]", f"{np.abs(vs - v_ana).max():.3g}", "", "")
-    table.add_row("Min distance to floor \\[mm] (> 0)", f"{contact.compute_min_distance(domain.current_nodes):.3g}", "", "")
+    table.add_row(
+        "Min distance to floor \\[mm] (> 0)", f"{contact.compute_min_distance(domain.current_nodes):.3g}", "", ""
+    )
     table.add_row("Newton iterations total / max per step", f"{sum(iters)} / {max(iters) if iters else 0}", "", "")
     table.add_row("Completed / converged", f"{len(times) - 1}/{n_steps} / {converged}", "", "")
     table.add_row("Wall time \\[s]", f"{runtime:.1f}", "", "")

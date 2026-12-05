@@ -118,7 +118,9 @@ class _Combined:
     def distances(self, x: np.ndarray, self_contact: bool):
         y = x[self.rows]
         pt, ee = self.pairs(self_contact)
-        dpt = point_triangle_distance(y[pt[:, 0]], y[self.F[pt[:, 1], 0]], y[self.F[pt[:, 1], 1]], y[self.F[pt[:, 1], 2]])
+        dpt = point_triangle_distance(
+            y[pt[:, 0]], y[self.F[pt[:, 1], 0]], y[self.F[pt[:, 1], 1]], y[self.F[pt[:, 1], 2]]
+        )
         ea, eb = self.E[ee[:, 0]], self.E[ee[:, 1]]
         dee = segment_segment_distance(y[ea[:, 0]], y[ea[:, 1]], y[eb[:, 0]], y[eb[:, 1]])
         return pt, dpt, ee, dee
@@ -168,8 +170,9 @@ def _upper_patch(kind: str, rng: np.random.Generator) -> tuple[np.ndarray, np.nd
     else:
         XU, FU = grid_sheet(3, 3, 1.0)
         FU = FU[:, [0, 2, 1]]  # facing down
-        theta = {"rotated": 0.4, "aligned": 0.0, "near_parallel": 0.01, "partial_overlap": 0.3,
-                 "edge_dominated": 0.2}[kind]
+        theta = {"rotated": 0.4, "aligned": 0.0, "near_parallel": 0.01, "partial_overlap": 0.3, "edge_dominated": 0.2}[
+            kind
+        ]
         R = rotation_matrix([0, 0, 1], theta)
         XU = XU @ R.T
         shift = {"partial_overlap": [2.8, 0.4, 0.0]}.get(kind, [0.3, 0.2, 0.0])
@@ -218,14 +221,22 @@ def _self_contact_patch(seed: int = 0):
 
 
 def _surface_contact(surfaces, x, *, self_contact: bool, rho: float = 0.3, **kw) -> SurfaceContact:
-    sc = SurfaceContact(surfaces, self_contact=self_contact, youngs_modulus=E_REF, n_dofs=3 * len(x), dhat_ratio=rho, **kw)
+    sc = SurfaceContact(
+        surfaces, self_contact=self_contact, youngs_modulus=E_REF, n_dofs=3 * len(x), dhat_ratio=rho, **kw
+    )
     sc.update_candidates(x)
     return sc
 
 
 TWO_BODY = [
-    "rotated", "aligned", "near_parallel", "partial_overlap", "edge_dominated", "vertex_dominated",
-    "near_vertex", "near_edge",
+    "rotated",
+    "aligned",
+    "near_parallel",
+    "partial_overlap",
+    "edge_dominated",
+    "vertex_dominated",
+    "near_vertex",
+    "near_edge",
 ]
 ALPHAS = [1.0, 0.5]  # point_fraction: default (Ψ_s only) and the blend of Li et al. (2023)
 
@@ -343,9 +354,7 @@ def test_surface_gradient_and_hessian_match_finite_differences(
 
 @pytest.mark.parametrize("alpha", ALPHAS)
 @pytest.mark.parametrize("name", TWO_BODY + ["self_contact"])
-def test_projection_only_removes_negative_directions(
-    name: str, alpha: float, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_projection_only_removes_negative_directions(name: str, alpha: float, monkeypatch: pytest.MonkeyPatch) -> None:
     surfaces, x, _, self_contact = _patch(name)
     sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     Hp = sc.compute_hessian(x).toarray()
@@ -414,7 +423,8 @@ def test_momentum_balance_under_large_rigid_motion(name: str, alpha: float) -> N
     # Gradient rotates with the body.
     sc0 = _surface_contact(surfaces, x, self_contact=False, point_fraction=alpha)
     np.testing.assert_allclose(
-        sc.compute_gradient(y).reshape(-1, 3), sc0.compute_gradient(x).reshape(-1, 3) @ R.T,
+        sc.compute_gradient(y).reshape(-1, 3),
+        sc0.compute_gradient(x).reshape(-1, 3) @ R.T,
         atol=1e-8 * np.abs(sc0.compute_gradient(x)).max(),
     )
 
@@ -429,12 +439,20 @@ def test_compute_methods_are_pure(name: str, alpha: float) -> None:
     pt0, ee0 = sc._pt.copy(), sc._ee.copy()
     terms0 = [(v.copy(), w.copy()) for v, w, _ in sc._term_vertices()]
     first = (
-        sc.compute_energy(x), sc.compute_gradient(x), sc.compute_hessian(x).toarray(),
-        sc.compute_max_step(x, dx), sc.compute_min_distance(x), sc.compute_diagnostics(x),
+        sc.compute_energy(x),
+        sc.compute_gradient(x),
+        sc.compute_hessian(x).toarray(),
+        sc.compute_max_step(x, dx),
+        sc.compute_min_distance(x),
+        sc.compute_diagnostics(x),
     )
     second = (
-        sc.compute_energy(x), sc.compute_gradient(x), sc.compute_hessian(x).toarray(),
-        sc.compute_max_step(x, dx), sc.compute_min_distance(x), sc.compute_diagnostics(x),
+        sc.compute_energy(x),
+        sc.compute_gradient(x),
+        sc.compute_hessian(x).toarray(),
+        sc.compute_max_step(x, dx),
+        sc.compute_min_distance(x),
+        sc.compute_diagnostics(x),
     )
     assert first[0] == second[0]
     np.testing.assert_array_equal(first[1], second[1])
@@ -478,8 +496,10 @@ def _single_pair_surfaces(kind: str, d: float):
 @pytest.mark.parametrize("ratio", [0.05, 0.5, 0.95])
 def test_single_point_triangle_closed_form(ratio: float) -> None:
     surfaces, x, XL, XU = _single_pair_surfaces("pt", 1.0)
-    hbar = np.mean([np.linalg.norm(XL[i] - XL[j]) for i, j in ((0, 1), (1, 2), (0, 2))]
-                   + [np.linalg.norm(XU[i] - XU[j]) for i, j in ((0, 1), (1, 2), (0, 2))])
+    hbar = np.mean(
+        [np.linalg.norm(XL[i] - XL[j]) for i, j in ((0, 1), (1, 2), (0, 2))]
+        + [np.linalg.norm(XU[i] - XU[j]) for i, j in ((0, 1), (1, 2), (0, 2))]
+    )
     rho = 0.01
     dhat = rho * hbar
     d = ratio * dhat
@@ -551,7 +571,9 @@ def test_single_edge_edge_point_fraction_one_has_no_force_but_limits_the_step(ra
     sc = _surface_contact(surfaces, x, self_contact=False, rho=rho)
     assert sc.point_fraction == 1.0
     # The crossed pair AB–PQ (nodes 0-1 and 3-4) is a candidate (the broad phase may add more) ...
-    ee_rows = {frozenset(map(frozenset, (sc.vertex_nodes[sc.edges[a]], sc.vertex_nodes[sc.edges[b]]))) for a, b in sc._ee}
+    ee_rows = {
+        frozenset(map(frozenset, (sc.vertex_nodes[sc.edges[a]], sc.vertex_nodes[sc.edges[b]]))) for a, b in sc._ee
+    }
     assert frozenset([frozenset([0, 1]), frozenset([3, 4])]) in ee_rows
     assert sc.compute_energy(x) == 0.0  # ... without energy
     assert np.all(sc.compute_gradient(x) == 0.0)
@@ -685,7 +707,9 @@ def test_uniform_rescaling_of_geometry_and_modulus(lam: float, mu: float) -> Non
     surfaces, x, _, _ = _patch("rotated")
     sc = _surface_contact(surfaces, x, self_contact=False)
     scaled = [
-        ContactSurface.from_arrays(lam * s.reference_positions, s.faces, vertex_nodes=s.vertex_nodes, body_index=s.body_index)
+        ContactSurface.from_arrays(
+            lam * s.reference_positions, s.faces, vertex_nodes=s.vertex_nodes, body_index=s.body_index
+        )
         for s in surfaces
     ]
     sc2 = SurfaceContact(scaled, self_contact=False, youngs_modulus=mu * E_REF, n_dofs=3 * len(x), dhat_ratio=0.3)
@@ -693,8 +717,12 @@ def test_uniform_rescaling_of_geometry_and_modulus(lam: float, mu: float) -> Non
     sc2.update_candidates(y)
     assert sc2.activation_distance == pytest.approx(lam * sc.activation_distance, rel=1e-13)
     assert sc2.compute_energy(y) == pytest.approx(mu * lam**3 * sc.compute_energy(x), rel=1e-9)
-    np.testing.assert_allclose(sc2.compute_gradient(y), mu * lam**2 * sc.compute_gradient(x),
-                               rtol=1e-8, atol=1e-10 * mu * lam**2 * np.abs(sc.compute_gradient(x)).max())
+    np.testing.assert_allclose(
+        sc2.compute_gradient(y),
+        mu * lam**2 * sc.compute_gradient(x),
+        rtol=1e-8,
+        atol=1e-10 * mu * lam**2 * np.abs(sc.compute_gradient(x)).max(),
+    )
     H1, H2 = sc.compute_hessian(x).toarray(), sc2.compute_hessian(y).toarray()
     np.testing.assert_allclose(H2, mu * lam * H1, atol=1e-8 * mu * lam * np.abs(H1).max())
     dx = 0.2 * np.random.default_rng(0).standard_normal(x.shape)
@@ -767,8 +795,12 @@ def test_model_max_step_keeps_every_pair_safe(name: str, seed: int) -> None:
 
 
 def test_intersecting_surfaces_raise() -> None:
-    A = ContactSurface.from_arrays(np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0.0]]), [[0, 1, 2]], vertex_nodes=[0, 1, 2])
-    B = ContactSurface.from_arrays(np.array([[0, -0.2, -1], [0, 0.2, -1], [0, 0, 1.0]]), [[0, 1, 2]], vertex_nodes=[3, 4, 5])
+    A = ContactSurface.from_arrays(
+        np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0.0]]), [[0, 1, 2]], vertex_nodes=[0, 1, 2]
+    )
+    B = ContactSurface.from_arrays(
+        np.array([[0, -0.2, -1], [0, 0.2, -1], [0, 0, 1.0]]), [[0, 1, 2]], vertex_nodes=[3, 4, 5]
+    )
     x = np.vstack([A.reference_positions, B.reference_positions])
     sc = SurfaceContact([A, B], self_contact=False, youngs_modulus=1.0, n_dofs=18, dhat_ratio=0.05)
     # Detected when the candidate set is built (the transversal crossing has no PT/EE pair
@@ -810,8 +842,11 @@ def test_surface_contact_validation() -> None:
             SurfaceContact(surfaces, self_contact=False, youngs_modulus=1.0, n_dofs=n, **kw)
     # Phase 3: friction is supported; invalid μ or ρ_f must be rejected (contract §1.6).
     for kw in (
-        dict(friction=-0.1), dict(friction=np.nan), dict(friction=np.inf),
-        dict(friction=0.3, friction_smoothing_ratio=0.0), dict(friction=0.3, friction_smoothing_ratio=-1e-3),
+        dict(friction=-0.1),
+        dict(friction=np.nan),
+        dict(friction=np.inf),
+        dict(friction=0.3, friction_smoothing_ratio=0.0),
+        dict(friction=0.3, friction_smoothing_ratio=-1e-3),
         dict(friction=0.3, friction_smoothing_ratio=np.nan),
     ):
         with pytest.raises(ValueError):
@@ -866,8 +901,13 @@ def test_surface_contact_with_offsets_and_shell_dofs() -> None:
     n_nodes = len(x) + pad
     rows = [s.vertex_nodes + pad for s in surfaces]
     shell = [
-        ContactSurface.from_arrays(s.reference_positions, s.faces, vertex_nodes=r,
-                                   vertex_dofs=6 * r[:, None] + np.arange(3), body_index=s.body_index)
+        ContactSurface.from_arrays(
+            s.reference_positions,
+            s.faces,
+            vertex_nodes=r,
+            vertex_dofs=6 * r[:, None] + np.arange(3),
+            body_index=s.body_index,
+        )
         for s, r in zip(surfaces, rows)
     ]
     y = np.vstack([np.full((pad, 3), 1e3), x])  # far-away rows of another body
@@ -906,6 +946,7 @@ def _place_above(X: np.ndarray, normal: np.ndarray, base: np.ndarray, heights: n
 
 def _obstacle_setups():
     """(obstacle, reference φ, patch positions builder) for each type."""
+
     def plane():
         ob = PlaneObstacle([0.0, 0.0, -0.1], [0.2, -0.1, 1.0])
         n = np.array([0.2, -0.1, 1.0]) / np.linalg.norm([0.2, -0.1, 1.0])
@@ -913,7 +954,12 @@ def _obstacle_setups():
 
     def sphere():
         ob = SphereObstacle([0.1, 0.0, -1.0], 1.0)
-        return ob, (lambda P: np.linalg.norm(P - [0.1, 0.0, -1.0], axis=1) - 1.0), np.array([0, 0, 1.0]), np.array([0.1, 0, 0.0])
+        return (
+            ob,
+            (lambda P: np.linalg.norm(P - [0.1, 0.0, -1.0], axis=1) - 1.0),
+            np.array([0, 0, 1.0]),
+            np.array([0.1, 0, 0.0]),
+        )
 
     def capsule():
         p0, p1 = np.array([-1.0, 0.0, -0.5]), np.array([1.0, 0.2, -0.5])
@@ -1126,10 +1172,20 @@ def test_obstacle_contact_purity_and_pose_untouched() -> None:
     pose = ob.get_pose()
     cand = [c.copy() for c in oc._candidates]
     dx = -0.05 * np.ones_like(P)
-    r1 = (oc.compute_energy(P), oc.compute_gradient(P), oc.compute_hessian(P).toarray(),
-          oc.compute_max_step(P, dx), oc.compute_diagnostics(P))
-    r2 = (oc.compute_energy(P), oc.compute_gradient(P), oc.compute_hessian(P).toarray(),
-          oc.compute_max_step(P, dx), oc.compute_diagnostics(P))
+    r1 = (
+        oc.compute_energy(P),
+        oc.compute_gradient(P),
+        oc.compute_hessian(P).toarray(),
+        oc.compute_max_step(P, dx),
+        oc.compute_diagnostics(P),
+    )
+    r2 = (
+        oc.compute_energy(P),
+        oc.compute_gradient(P),
+        oc.compute_hessian(P).toarray(),
+        oc.compute_max_step(P, dx),
+        oc.compute_diagnostics(P),
+    )
     assert r1[0] == r2[0] and r1[3] == r2[3] and r1[4] == r2[4]
     np.testing.assert_array_equal(r1[1], r2[1])
     np.testing.assert_array_equal(r1[2], r2[2])
@@ -1162,8 +1218,10 @@ def test_obstacle_contact_validation() -> None:
         ObstacleContact(s, [ob], youngs_modulus=0.0, n_dofs=n)
     # Phase 3: friction is supported; invalid μ or ρ_f must be rejected (contract §1.6).
     for kw in (
-        dict(friction=-0.2), dict(friction=np.nan),
-        dict(friction=0.2, friction_smoothing_ratio=0.0), dict(friction=0.2, friction_smoothing_ratio=-1.0),
+        dict(friction=-0.2),
+        dict(friction=np.nan),
+        dict(friction=0.2, friction_smoothing_ratio=0.0),
+        dict(friction=0.2, friction_smoothing_ratio=-1.0),
     ):
         with pytest.raises(ValueError):
             ObstacleContact(s, [ob], youngs_modulus=E_REF, n_dofs=n, **kw)
@@ -1210,15 +1268,17 @@ def test_two_solid_bodies_from_domain() -> None:
     s1 = ContactSurface.from_domain(d1, body_index=0)
     s2 = ContactSurface.from_domain(d2, body_index=1, dof_offset=d1.n_dofs, node_offset=n1)
     rho = 0.1
-    probe = SurfaceContact([s1, s2], self_contact=False, youngs_modulus=E_REF, n_dofs=d1.n_dofs + d2.n_dofs,
-                           dhat_ratio=rho)
+    probe = SurfaceContact(
+        [s1, s2], self_contact=False, youngs_modulus=E_REF, n_dofs=d1.n_dofs + d2.n_dofs, dhat_ratio=rho
+    )
     gap = 0.3 * probe.activation_distance
     x = np.vstack([d1.mesh.nodes, d2.mesh.nodes + [0.2, 0.15, 1.0 + gap]])
     x[n1:, :2] += 0.01 * np.random.default_rng(0).standard_normal((n1, 2))  # break exact alignment
     results = []
     for self_contact in (False, True):
-        sc = SurfaceContact([s1, s2], self_contact=self_contact, youngs_modulus=E_REF,
-                            n_dofs=d1.n_dofs + d2.n_dofs, dhat_ratio=rho)
+        sc = SurfaceContact(
+            [s1, s2], self_contact=self_contact, youngs_modulus=E_REF, n_dofs=d1.n_dofs + d2.n_dofs, dhat_ratio=rho
+        )
         sc.update_candidates(x)
         results.append((sc.compute_energy(x), sc.compute_gradient(x), sc))
     (E0, g0, sc0), (E1, g1, _) = results

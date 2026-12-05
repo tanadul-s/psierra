@@ -92,11 +92,14 @@ class TestViscoelasticAsymptoticLimits:
 
         assert np.isclose(mat.algorithmic_factor, 1.0, atol=1e-6)
 
-        F = np.array([
-            [1.1, 0.05, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0 / (1.1)],
-        ], dtype=np.float64)
+        F = np.array(
+            [
+                [1.1, 0.05, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0 / (1.1)],
+            ],
+            dtype=np.float64,
+        )
 
         C_base, S_base = base.compute_stress_and_tangent(F)
         C_visco, S_visco = mat.compute_stress_and_tangent(F)
@@ -112,11 +115,14 @@ class TestViscoelasticAsymptoticLimits:
         g_inf = mat.g_infinity  # 0.4
         assert np.isclose(mat.algorithmic_factor, g_inf, atol=1e-6)
 
-        F = np.array([
-            [1.1, 0.05, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0 / (1.1)],
-        ], dtype=np.float64)
+        F = np.array(
+            [
+                [1.1, 0.05, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0 / (1.1)],
+            ],
+            dtype=np.float64,
+        )
 
         C_base, S_base = base.compute_stress_and_tangent(F)
         C_visco, S_visco = mat.compute_stress_and_tangent(F)
@@ -174,11 +180,14 @@ class TestStepStrainStressRelaxation:
         dt = 0.01
         mat.set_time_step(dt)
 
-        F_step = np.array([
-            [1.1, 0.1, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
-        ], dtype=np.float64)
+        F_step = np.array(
+            [
+                [1.1, 0.1, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+            dtype=np.float64,
+        )
 
         _, S0 = base.compute_stress_and_tangent(F_step)
 
@@ -195,8 +204,7 @@ class TestStepStrainStressRelaxation:
             mat.commit_state()
 
             factor_exact = mat.g_infinity + sum(
-                terms[i][0] * betas[i] * (gammas[i] ** (step - 1))
-                for i in range(len(terms))
+                terms[i][0] * betas[i] * (gammas[i] ** (step - 1)) for i in range(len(terms))
             )
             np.testing.assert_allclose(S, factor_exact * S0, rtol=1e-12)
 
@@ -219,11 +227,14 @@ class TestViscoelasticCyclicEnergyDissipation:
         for step in range(1, n_steps + 1):
             t = step * dt
             gamma = 0.05 * np.sin(omega * t)
-            F = np.array([
-                [1.0, gamma, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ], dtype=np.float64)
+            F = np.array(
+                [
+                    [1.0, gamma, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, 1.0],
+                ],
+                dtype=np.float64,
+            )
 
             _, S = mat.compute_stress_and_tangent(F, elem_index=0)
             mat.commit_state()
@@ -266,9 +277,7 @@ class TestContinuumDomainIntegration:
         domain.reset_state()
         assert np.allclose(mat._Q, 0.0)
 
-    def test_viscoelastic_beam_nonlinear_dynamic_solve(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_viscoelastic_beam_nonlinear_dynamic_solve(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         params = IsotropicElasticParameters()
         params.set_from_youngs_poisson(1000.0, 0.3, 1e-3)
         base = NeoHookean(params)
@@ -306,9 +315,7 @@ class TestContinuumDomainIntegration:
         assert result.steps_completed == 4
         assert np.linalg.norm(domain.displacement) > 0.0
 
-    def test_viscoelastic_updated_lagrangian_dynamic_solve(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_viscoelastic_updated_lagrangian_dynamic_solve(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies full domain dynamic solve with Tet4UpdatedLagrangian and Viscoelasticity."""
         params = IsotropicElasticParameters()
         params.set_from_youngs_poisson(1000.0, 0.3, 1e-3)
@@ -345,4 +352,3 @@ class TestContinuumDomainIntegration:
         assert result.converged
         assert result.steps_completed == 4
         assert np.linalg.norm(domain.displacement) > 0.0
-

@@ -52,4 +52,3 @@ class Domain(ABC):
     def save_state(self, filepath: Path, **kwargs) -> None:
         """Exports the current deformed state to disk as a VTK/VTU unstructured mesh."""
         ...
-

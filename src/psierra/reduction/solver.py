@@ -71,9 +71,7 @@ class ReducedLinearDynamicSolver:
         if dt <= 0.0:
             raise ValueError(f"Time step dt must be positive, got {dt}")
         if not (0.0 <= spectral_radius <= 1.0):
-            raise ValueError(
-                f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}"
-            )
+            raise ValueError(f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}")
 
         self.model = model
         self.dt = float(dt)
@@ -162,9 +160,7 @@ class ReducedLinearDynamicSolver:
         """
         f_arr = np.asarray(f_perturbation_r, dtype=np.float64).ravel()
         if f_arr.size != self.r:
-            raise ValueError(
-                f"Perturbation force vector size {f_arr.size} must match mode count {self.r}."
-            )
+            raise ValueError(f"Perturbation force vector size {f_arr.size} must match mode count {self.r}.")
         self._f_perturbation_r[:] = f_arr
 
     def clear_perturbation(self) -> None:
@@ -212,12 +208,8 @@ class ReducedLinearDynamicSolver:
             u_r_next = spla.lu_solve(self._lu_factor, f_eff)
 
         # 4. Newmark kinematic acceleration & velocity updates
-        a_r_next = (
-            self.a0 * (u_r_next - self.u_r) - self.a2 * self.v_r - self.a3 * self.a_r
-        )
-        v_r_next = self.v_r + self.dt * (
-            (1.0 - self.gamma) * self.a_r + self.gamma * a_r_next
-        )
+        a_r_next = self.a0 * (u_r_next - self.u_r) - self.a2 * self.v_r - self.a3 * self.a_r
+        v_r_next = self.v_r + self.dt * ((1.0 - self.gamma) * self.a_r + self.gamma * a_r_next)
 
         # 5. Commit state updates
         self.u_r[:] = u_r_next
@@ -273,11 +265,7 @@ class ReducedLinearDynamicSolver:
 
     def get_stats(self) -> ReducedSolverStats:
         """Returns comprehensive real-time execution statistics."""
-        avg_ms = (
-            (self._total_step_time / self.steps_completed) * 1000.0
-            if self.steps_completed > 0
-            else 0.0
-        )
+        avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
         e_k = self.compute_kinetic_energy()
         e_s = self.compute_strain_energy()
@@ -351,9 +339,7 @@ class ReducedLinearStaticSolver:
             f_vec = self.model.f_r_base
 
         if f_vec.size != self.r:
-            raise ValueError(
-                f"Force vector size {f_vec.size} must match mode count {self.r}."
-            )
+            raise ValueError(f"Force vector size {f_vec.size} must match mode count {self.r}.")
 
         if self._cho_factor is not None:
             self.u_r = spla.cho_solve(self._cho_factor, f_vec)
@@ -389,4 +375,3 @@ class ReducedLinearStaticSolver:
             E_s = 0.5 * u_r^T @ K_r @ u_r
         """
         return float(0.5 * self.u_r.T @ (self.model.K_r @ self.u_r))
-

@@ -67,9 +67,7 @@ def build_plate_mesh_linear(L: float, N: int) -> SurfaceMesh:
             n3 = node_map[(ix, iy + 1)]
             faces.extend([3, n0, n1, n2, 3, n0, n2, n3])
 
-    poly = pv.PolyData(
-        np.array(points, dtype=np.float64), np.array(faces, dtype=np.int64)
-    )
+    poly = pv.PolyData(np.array(points, dtype=np.float64), np.array(faces, dtype=np.int64))
     return SurfaceMesh(poly)
 
 
@@ -115,9 +113,7 @@ def build_plate_mesh_quadratic(L: float, N: int) -> SurfaceMesh:
 
             cells.extend([6, *conn1])
             cells.extend([6, *conn2])
-            cell_types.extend(
-                [pv.CellType.QUADRATIC_TRIANGLE, pv.CellType.QUADRATIC_TRIANGLE]
-            )
+            cell_types.extend([pv.CellType.QUADRATIC_TRIANGLE, pv.CellType.QUADRATIC_TRIANGLE])
 
     grid = pv.UnstructuredGrid(cells, cell_types, np.array(points, dtype=np.float64))
     return SurfaceMesh(grid)
@@ -136,9 +132,7 @@ def run_plate_case(
 ) -> dict:
     tol = 1e-6
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(
-        youngs_modulus=E, poissons_ratio=nu, mass_density=rho
-    )
+    params.set_from_youngs_poisson(youngs_modulus=E, poissons_ratio=nu, mass_density=rho)
     material = Hookean(params)
 
     if elem_type == "shell3":
@@ -167,18 +161,12 @@ def run_plate_case(
         | (np.abs(nodes[:, 1] - (L / 2)) < tol)
     )
     bound_nodes = np.where(bound_mask)[0]
-    corner_mask = (np.abs(nodes[:, 0]) > L / 2 - tol) & (
-        np.abs(nodes[:, 1]) > L / 2 - tol
-    )
+    corner_mask = (np.abs(nodes[:, 0]) > L / 2 - tol) & (np.abs(nodes[:, 1]) > L / 2 - tol)
     corner_nodes = np.where(corner_mask)[0]
 
     dm = DirichletManager(domain.n_dofs)
-    dm.add_constraint(
-        DirichletConstraint(bound_nodes, components=(2,), value=0.0, dofs_per_node=6)
-    )
-    dm.add_constraint(
-        DirichletConstraint(corner_nodes, components=(0, 1), value=0.0, dofs_per_node=6)
-    )
+    dm.add_constraint(DirichletConstraint(bound_nodes, components=(2,), value=0.0, dofs_per_node=6))
+    dm.add_constraint(DirichletConstraint(corner_nodes, components=(0, 1), value=0.0, dofs_per_node=6))
 
     # Equivalent consistent pressure load
     f_ext = np.zeros(domain.n_dofs, dtype=np.float64)
@@ -238,28 +226,18 @@ def main() -> None:
     w_analytical = 0.004062 * q_pressure * (L**4) / D
 
     console.print("\n[bold yellow][1/3] Benchmark Configuration[/bold yellow]")
+    console.print(f"  • Plate Dimensions       : [green]{L:.0f} mm x {L:.0f} mm x {t:.1f} mm[/green]")
     console.print(
-        f"  • Plate Dimensions       : [green]{L:.0f} mm x {L:.0f} mm x {t:.1f} mm[/green]"
+        f"  • Material Properties    : Aluminum ([green]E = {E * 1e-9:.0f} GPa[/green], [green]ν = {nu:.2f}[/green], [green]ρ = {rho * 1e6:.0f} kg/m³[/green])"
     )
-    console.print(
-        f"  • Material Properties    : Aluminum ([green]E = {E*1e-9:.0f} GPa[/green], [green]ν = {nu:.2f}[/green], [green]ρ = {rho*1e6:.0f} kg/m³[/green])"
-    )
-    console.print(
-        f"  • Flexural Rigidity D    : [green]{D:.2e}[/green] g·mm²/s² (N·mm)"
-    )
-    console.print(
-        f"  • Transverse Pressure q  : [green]{q_pressure:.0f} Pa[/green] (uniform downward)"
-    )
-    console.print(
-        f"  • Navier Analytical Sag  : [bold green]{w_analytical:.5f} mm[/bold green]"
-    )
+    console.print(f"  • Flexural Rigidity D    : [green]{D:.2e}[/green] g·mm²/s² (N·mm)")
+    console.print(f"  • Transverse Pressure q  : [green]{q_pressure:.0f} Pa[/green] (uniform downward)")
+    console.print(f"  • Navier Analytical Sag  : [bold green]{w_analytical:.5f} mm[/bold green]")
 
     elements_to_run = ["shell3", "shell6"] if args.all else [args.element]
     results = []
 
-    console.print(
-        f"\n[bold yellow][2/3] Solving Linear Shell Formulations[/bold yellow]"
-    )
+    console.print(f"\n[bold yellow][2/3] Solving Linear Shell Formulations[/bold yellow]")
     for el in elements_to_run:
         console.print(f"  ▶ Executing formulation: [cyan]{el}[/cyan]...")
         res = run_plate_case(
@@ -286,9 +264,7 @@ def main() -> None:
         result_vtu.write_bytes(single_res["vtu_file"].read_bytes())
 
     # Results Table
-    console.print(
-        "\n[bold yellow][3/3] Verification Results & Comparison[/bold yellow]"
-    )
+    console.print("\n[bold yellow][3/3] Verification Results & Comparison[/bold yellow]")
     table = Table(title="Example 0202: Simply Supported Square Plate Bending Benchmark")
     table.add_column("Domain / Formulation", style="cyan")
     table.add_column("Order", style="magenta")
@@ -313,9 +289,7 @@ def main() -> None:
         )
 
     console.print(table)
-    console.print(
-        f"\n[bold green]✓ Results written to:[/bold green] [cyan]{output_dir}[/cyan]\n"
-    )
+    console.print(f"\n[bold green]✓ Results written to:[/bold green] [cyan]{output_dir}[/cyan]\n")
 
 
 if __name__ == "__main__":

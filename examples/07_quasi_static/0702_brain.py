@@ -50,9 +50,7 @@ SURGICAL_POSTURES: dict[str, tuple[float, float, float, str]] = {
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0702: Neurosurgical Brain Viscoelastic Relaxation"
-    )
+    parser = argparse.ArgumentParser(description="Example 0702: Neurosurgical Brain Viscoelastic Relaxation")
     parser.add_argument(
         "--posture",
         type=str,
@@ -138,9 +136,9 @@ def run_brain_quasistatic(
     # Physiological soft tissue properties (Franceschini 2-term viscoelastic spectrum)
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
-        youngs_modulus=3000.0,       # 3.0 kPa in Pa (g/(mm·s²))
+        youngs_modulus=3000.0,  # 3.0 kPa in Pa (g/(mm·s²))
         poissons_ratio=0.45,
-        mass_density=1040e-6,        # 1040 kg/m³ = 1040e-6 g/mm³
+        mass_density=1040e-6,  # 1040 kg/m³ = 1040e-6 g/mm³
     )
     base_mat = NeoHookean(params)
     prony_terms = [
@@ -201,7 +199,9 @@ def run_brain_quasistatic(
 
     disp = domain.displacement
     max_disp = float(np.linalg.norm(disp, axis=1).max())
-    max_cort_sag = float(np.linalg.norm(disp[cortical_free_nodes], axis=1).max()) if len(cortical_free_nodes) > 0 else 0.0
+    max_cort_sag = (
+        float(np.linalg.norm(disp[cortical_free_nodes], axis=1).max()) if len(cortical_free_nodes) > 0 else 0.0
+    )
 
     if has_lesion and len(lesion_node_indices) > 0:
         final_lesion_center = np.mean((mesh.nodes + disp)[lesion_node_indices], axis=0)
@@ -318,7 +318,9 @@ def main() -> None:
         table.add_row("Solver Runtime", f"{res['runtime_s']:.2f} s")
         table.add_row("ParaView Trajectory", str(res["output_path"]))
         console.print(table)
-        console.print(f"\n[bold green]✓ Brain relaxation simulation complete. Output saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n")
+        console.print(
+            f"\n[bold green]✓ Brain relaxation simulation complete. Output saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n"
+        )
 
 
 if __name__ == "__main__":

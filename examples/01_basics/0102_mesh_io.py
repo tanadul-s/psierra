@@ -22,9 +22,7 @@ from psierra.exchange import SimulationWriter, SimulationCheckpoint
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0102: Mesh Ingestion, Inspection, & Unified I/O"
-    )
+    parser = argparse.ArgumentParser(description="Example 0102: Mesh Ingestion, Inspection, & Unified I/O")
     parser.add_argument(
         "--mesh-path",
         type=str,
@@ -67,12 +65,18 @@ def main() -> None:
     console.print(f"  • Nodes / DOFs      : [green]{vmesh.n_nodes}[/green] nodes ({vmesh.n_dofs} DOFs)")
     console.print(f"  • Elements (Tet4)   : [green]{vmesh.n_elements}[/green]")
     console.print(f"  • Total Volume      : [green]{vmesh.volume:.2f}[/green] mm³")
-    console.print(f"  • Domain Centroid   : ({vmesh.centroid[0]:.2f}, {vmesh.centroid[1]:.2f}, {vmesh.centroid[2]:.2f}) mm")
-    console.print(f"  • Bounding Box      : X: [{b[0]:.1f}, {b[1]:.1f}], Y: [{b[2]:.1f}, {b[3]:.1f}], Z: [{b[4]:.1f}, {b[5]:.1f}] mm")
+    console.print(
+        f"  • Domain Centroid   : ({vmesh.centroid[0]:.2f}, {vmesh.centroid[1]:.2f}, {vmesh.centroid[2]:.2f}) mm"
+    )
+    console.print(
+        f"  • Bounding Box      : X: [{b[0]:.1f}, {b[1]:.1f}], Y: [{b[2]:.1f}, {b[3]:.1f}], Z: [{b[4]:.1f}, {b[5]:.1f}] mm"
+    )
 
     # Element Quality Verification
     qualities = vmesh.compute_qualities("scaled_jacobian")
-    console.print(f"  • Scaled Jacobian Q : Min = [green]{qualities.min():.3f}[/green], Mean = [green]{qualities.mean():.3f}[/green]")
+    console.print(
+        f"  • Scaled Jacobian Q : Min = [green]{qualities.min():.3f}[/green], Mean = [green]{qualities.mean():.3f}[/green]"
+    )
 
     # 2. Extracting Surface Mesh
     console.print("\n[bold yellow][2/4] Extracting Boundary Surface Mesh[/bold yellow]")
@@ -83,10 +87,10 @@ def main() -> None:
 
     # 3. Exporting Dual Format Timeseries (PVD vs XDMF)
     console.print("\n[bold yellow][3/4] Testing SimulationWriter (XDMF/HDF5 & PVD/VTU)[/bold yellow]")
-    
+
     # Synthetic dynamic field: traveling wave along native Z axis
     times = [0.0, 0.01, 0.02, 0.03, 0.04, 0.05]
-    
+
     # Format A: High-performance single-file XDMF/HDF5
     writer_xdmf = SimulationWriter(
         output_path=output_dir / "xdmf_series" / "result.xdmf",
@@ -96,7 +100,7 @@ def main() -> None:
     for i, t in enumerate(times):
         u_synth = np.zeros((vmesh.n_nodes, 3))
         u_synth[:, 1] = -2.5 * np.sin(2.0 * np.pi * 10.0 * t) * (vmesh.nodes[:, 2] / b[5]) ** 2
-        von_mises = 1.0e6 * np.abs(u_synth[:vmesh.n_elements, 1])
+        von_mises = 1.0e6 * np.abs(u_synth[: vmesh.n_elements, 1])
         writer_xdmf.add_timestep(time=t, displacement=u_synth.ravel(), cell_data={"von_mises": von_mises}, step_index=i)
     writer_xdmf.close()
     console.print(f"  [green]✓ XDMF/HDF5 written to:[/green] [cyan]{output_dir / 'xdmf_series' / 'result.xdmf'}[/cyan]")
@@ -117,7 +121,7 @@ def main() -> None:
     # 4. Checkpoint Save & Resume via SimulationWriter
     console.print("\n[bold yellow][4/4] Verifying State Checkpoint & Resume Persistence[/bold yellow]")
     archive_path = output_dir / "checkpoint_archive.xdmf"
-    
+
     # Create domain to hold state
     from psierra.material import IsotropicElasticParameters, Hookean
     from psierra.element import Tet4Linear

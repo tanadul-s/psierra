@@ -285,9 +285,7 @@ class MaterialParameterIdentifier:
         if self.weights is not None:
             w_arr = np.asarray(self.weights, dtype=np.float64).ravel()
             if w_arr.size != M:
-                raise ValueError(
-                    f"weights length ({w_arr.size}) must match experimental_forces length ({M})."
-                )
+                raise ValueError(f"weights length ({w_arr.size}) must match experimental_forces length ({M}).")
             if np.any(w_arr <= 0.0):
                 raise ValueError("All weights must be strictly positive.")
             sqrt_w = np.sqrt(w_arr)
@@ -324,8 +322,7 @@ class MaterialParameterIdentifier:
                 f_sim_arr = np.asarray(f_sim, dtype=np.float64).ravel()
                 if f_sim_arr.size != M:
                     raise ValueError(
-                        f"forward_model output size ({f_sim_arr.size}) must match "
-                        f"experimental_forces ({M})."
+                        f"forward_model output size ({f_sim_arr.size}) must match experimental_forces ({M})."
                     )
 
                 data_residual = sqrt_w * (f_sim_arr - f_exp)
@@ -456,9 +453,7 @@ class MaterialParameterIdentifier:
         E0 = float(baseline_modulus)
 
         if f_exp.size != f_0.size:
-            raise ValueError(
-                f"experimental_forces size ({f_exp.size}) must match baseline_forces ({f_0.size})."
-            )
+            raise ValueError(f"experimental_forces size ({f_exp.size}) must match baseline_forces ({f_0.size}).")
 
         # Closed-form linear least squares solution
         s_0 = f_0 / E0  # Force per unit Young's modulus: F = E * s_0

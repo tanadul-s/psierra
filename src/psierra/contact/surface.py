@@ -112,9 +112,7 @@ class ContactSurface:
         if len(np.unique(nodes)) != n_v:
             raise ValueError("vertex_nodes must be unique")
         dofs = (
-            3 * nodes[:, None] + np.arange(3)[None, :]
-            if vertex_dofs is None
-            else np.array(vertex_dofs, dtype=np.int64)
+            3 * nodes[:, None] + np.arange(3)[None, :] if vertex_dofs is None else np.array(vertex_dofs, dtype=np.int64)
         )
         if dofs.shape != (n_v, 3):
             raise ValueError("vertex_dofs must have shape (n_v, 3)")

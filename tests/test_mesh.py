@@ -24,9 +24,7 @@ class TestMeshModule:
         # Centroid of unit cube is (0.5, 0.5, 0.5)
         assert np.allclose(mesh.centroid, np.array([0.5, 0.5, 0.5]), atol=1e-12)
 
-    def test_surface_extraction_from_volumetric(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_surface_extraction_from_volumetric(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         mesh = five_tet_cube_mesh
         surface = mesh.surface
 

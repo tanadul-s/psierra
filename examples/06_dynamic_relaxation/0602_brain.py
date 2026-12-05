@@ -41,9 +41,7 @@ from psierra.analysis import (
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0602: Neurosurgical Burr Hole Brain Shift"
-    )
+    parser = argparse.ArgumentParser(description="Example 0602: Neurosurgical Burr Hole Brain Shift")
     parser.add_argument(
         "--scenario",
         type=str,
@@ -192,9 +190,15 @@ def main() -> None:
     cranial_surf_nodes = surf.node_indices[~hole_surf_mask]
     skull_base_nodes = np.where(mesh.nodes[:, 1] < -20.0)[0]
 
-    console.print(f"  • Brain Nodes / Elements : [green]{mesh.n_nodes:,}[/green] nodes | [green]{mesh.n_elements:,}[/green] Tet4 elements")
-    console.print(f"  • Burr Hole Center       : ({burr_center[0]:.1f}, {burr_center[1]:.1f}, {burr_center[2]:.1f}) mm (Diameter: [bold green]{2*r_burr:.1f} mm[/bold green])")
-    console.print(f"  • Burr Hole Aperture Nodes: [bold green]{len(hole_vol_nodes)}[/bold green] unconstrained boundary nodes")
+    console.print(
+        f"  • Brain Nodes / Elements : [green]{mesh.n_nodes:,}[/green] nodes | [green]{mesh.n_elements:,}[/green] Tet4 elements"
+    )
+    console.print(
+        f"  • Burr Hole Center       : ({burr_center[0]:.1f}, {burr_center[1]:.1f}, {burr_center[2]:.1f}) mm (Diameter: [bold green]{2 * r_burr:.1f} mm[/bold green])"
+    )
+    console.print(
+        f"  • Burr Hole Aperture Nodes: [bold green]{len(hole_vol_nodes)}[/bold green] unconstrained boundary nodes"
+    )
 
     # Save bone collar and perimeter ring
     bone_collar, wireframe = create_burr_hole_geometry(burr_center, normal_burr, radius=r_burr)
@@ -207,9 +211,9 @@ def main() -> None:
     console.print("\n[bold yellow][2/5] Configuring Physiological Parenchyma & Fluid Mechanics[/bold yellow]")
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
-        youngs_modulus=3000.0,     # 3.0 kPa in Pa (g/(mm·s²))
+        youngs_modulus=3000.0,  # 3.0 kPa in Pa (g/(mm·s²))
         poissons_ratio=0.45,
-        mass_density=1040e-6,      # 1040 kg/m³ = 1040e-6 g/mm³
+        mass_density=1040e-6,  # 1040 kg/m³ = 1040e-6 g/mm³
     )
     mat = Hookean(params)
     elem = Tet4Linear(mat)
@@ -327,15 +331,17 @@ def main() -> None:
 
             peak_disp = float(np.linalg.norm(disp, axis=1).max())
 
-            results_table.append({
-                "scenario": scn.capitalize(),
-                "solver": slv.upper(),
-                "steps": steps_txt,
-                "burr_hole_shift": shift_txt,
-                "peak_disp_mm": f"{peak_disp:.3f}",
-                "runtime_s": f"{t_sol:.2f}",
-                "output": str(case_out),
-            })
+            results_table.append(
+                {
+                    "scenario": scn.capitalize(),
+                    "solver": slv.upper(),
+                    "steps": steps_txt,
+                    "burr_hole_shift": shift_txt,
+                    "peak_disp_mm": f"{peak_disp:.3f}",
+                    "runtime_s": f"{t_sol:.2f}",
+                    "output": str(case_out),
+                }
+            )
 
     # Summary table
     table = Table(title="Example 0602: Burr Hole Brain Shift Summary", border_style="cyan")

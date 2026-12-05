@@ -30,9 +30,7 @@ class Yeoh(Material):
         elif isinstance(parameters, YeohParameters):
             self._parameters = parameters
         else:
-            raise TypeError(
-                f"Expected YeohParameters or IsotropicElasticParameters, got {type(parameters).__name__}"
-            )
+            raise TypeError(f"Expected YeohParameters or IsotropicElasticParameters, got {type(parameters).__name__}")
 
     @property
     def parameters(self) -> YeohParameters:
@@ -79,9 +77,7 @@ class Yeoh(Material):
         p = self._parameters
         return p.c10 * d + p.c20 * d**2 + p.c30 * d**3 + 0.5 * p.bulk_modulus * np.log(J) ** 2
 
-    def compute_stress_and_tangent(
-        self, deformation_gradient: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def compute_stress_and_tangent(self, deformation_gradient: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Computes the 6x6 tangent constitutive matrix C (Voigt notation)
         and 3x3 Second Piola-Kirchhoff stress S for the current deformation gradient.
@@ -129,23 +125,14 @@ class Yeoh(Material):
 
         # 2. 4th-Order Material Tangent Elasticity Tensor C4
         C_inv_outer = np.einsum("ij,kl->ijkl", C_inv, C_inv)
-        I_Cinv = 0.5 * (
-            np.einsum("ik,jl->ijkl", C_inv, C_inv)
-            + np.einsum("il,jk->ijkl", C_inv, C_inv)
-        )
+        I_Cinv = 0.5 * (np.einsum("ik,jl->ijkl", C_inv, C_inv) + np.einsum("il,jk->ijkl", C_inv, C_inv))
 
         # Volumetric contribution
         C4_vol = K_bulk * C_inv_outer - 2.0 * K_bulk * np.log(J) * I_Cinv
 
         # Isochoric contribution part 1: psi_1 * 4 * d2(I1_bar)/dC2
-        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum(
-            "ij,kl->ijkl", I3, C_inv
-        )
-        D1 = J_pow * (
-            -(4.0 / 3.0) * C_inv_I
-            + (4.0 / 9.0) * I1 * C_inv_outer
-            + (4.0 / 3.0) * I1 * I_Cinv
-        )
+        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum("ij,kl->ijkl", I3, C_inv)
+        D1 = J_pow * (-(4.0 / 3.0) * C_inv_I + (4.0 / 9.0) * I1 * C_inv_outer + (4.0 / 3.0) * I1 * I_Cinv)
         C4_iso_d1 = psi_1 * D1
 
         # Isochoric contribution part 2: psi_11 * (A1 (x) A1)
@@ -161,4 +148,3 @@ class Yeoh(Material):
                 C_voigt[a, b] = C4[i, j, k, l]
 
         return C_voigt, S
-

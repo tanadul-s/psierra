@@ -189,7 +189,7 @@ def test_multiply_mollified_edge_edge_barrier_fd() -> None:
         for sgn in (1, -1):
             xx = (q + sgn * h * E[k]).reshape(-1, 4, 3)
             ww = np.cross(xx[:, 1] - xx[:, 0], xx[:, 3] - xx[:, 2])
-            clean &= ((np.sum(ww * ww, axis=1) < eps) == inside)
+            clean &= (np.sum(ww * ww, axis=1) < eps) == inside
             clean &= EdgeEdgeDistance.compute_branch(xx[:, :2], xx[:, 2:]) == d.branch
     assert clean.sum() >= 20
     assert np.max(_rel(g_fd, e.gradient, 1)[clean]) < FD_RTOL
@@ -310,16 +310,24 @@ _TRI0 = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
 _EA0 = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
 # One configuration per branch, all within distance < 0.7 (barrier active for d̂ = 1).
 _PT_CONFIG = {
-    "PP0": [-0.3, -0.25, 0.2], "PP1": [1.3, -0.2, 0.15], "PP2": [-0.2, 1.3, -0.15],
-    "PE01": [0.5, -0.3, 0.2], "PE12": [0.7, 0.6, -0.2], "PE20": [-0.3, 0.45, 0.2],
+    "PP0": [-0.3, -0.25, 0.2],
+    "PP1": [1.3, -0.2, 0.15],
+    "PP2": [-0.2, 1.3, -0.15],
+    "PE01": [0.5, -0.3, 0.2],
+    "PE12": [0.7, 0.6, -0.2],
+    "PE20": [-0.3, 0.45, 0.2],
     "PT": [0.25, 0.3, 0.4],
 }
 _EE_CONFIG = {
     "EE": [[0.5, -0.5, 0.3], [0.4, 0.5, 0.3]],
-    "A0B0": [[-0.3, -0.3, 0.2], [-1.3, -1.3, 0.4]], "A0B1": [[-1.3, -1.3, 0.4], [-0.3, -0.3, 0.2]],
-    "A1B0": [[1.3, 0.3, 0.2], [2.3, 1.3, 0.3]], "A1B1": [[2.3, 1.3, 0.3], [1.3, 0.3, 0.2]],
-    "A0EB": [[-0.3, -1.0, 0.2], [-0.3, 1.0, 0.2]], "A1EB": [[1.3, -1.0, 0.2], [1.3, 1.0, 0.2]],
-    "B0EA": [[0.5, 0.3, 0.2], [0.5, 1.3, 1.2]], "B1EA": [[0.5, 1.3, 1.2], [0.5, 0.3, 0.2]],
+    "A0B0": [[-0.3, -0.3, 0.2], [-1.3, -1.3, 0.4]],
+    "A0B1": [[-1.3, -1.3, 0.4], [-0.3, -0.3, 0.2]],
+    "A1B0": [[1.3, 0.3, 0.2], [2.3, 1.3, 0.3]],
+    "A1B1": [[2.3, 1.3, 0.3], [1.3, 0.3, 0.2]],
+    "A0EB": [[-0.3, -1.0, 0.2], [-0.3, 1.0, 0.2]],
+    "A1EB": [[1.3, -1.0, 0.2], [1.3, 1.0, 0.2]],
+    "B0EA": [[0.5, 0.3, 0.2], [0.5, 1.3, 1.2]],
+    "B1EA": [[0.5, 1.3, 1.2], [0.5, 0.3, 0.2]],
 }
 
 
@@ -383,8 +391,11 @@ def test_barrier_pair_energy_fd_every_branch(kind: str, gap_scale: float) -> Non
     e = energy(q)
     branch = _branch(kind, q)
     assert len(set(branch.tolist())) == (7 if kind == "pt" else 9), "not every branch exercised"
-    s = (PointTriangleDistance.compute(x[:, 0], x[:, 1:]) if kind == "pt"
-         else EdgeEdgeDistance.compute(x[:, :2], x[:, 2:])).value
+    s = (
+        PointTriangleDistance.compute(x[:, 0], x[:, 1:])
+        if kind == "pt"
+        else EdgeEdgeDistance.compute(x[:, :2], x[:, 2:])
+    ).value
     assert np.all(s < 1.0) and np.all(e.value > 0)
 
     h = 1e-5 * np.sqrt(s.min())
@@ -453,9 +464,9 @@ def test_friction_vector_potential_fd(ratio: float) -> None:
 
     y = np.linalg.norm(u, axis=1)
     out = fr.compute(y)
-    H = out.f1_over_y[:, None, None] * np.eye(2) + (
-        (out.f2 - out.f1_over_y) / y**2
-    )[:, None, None] * np.einsum("ni,nj->nij", u, u)
+    H = out.f1_over_y[:, None, None] * np.eye(2) + ((out.f2 - out.f1_over_y) / y**2)[:, None, None] * np.einsum(
+        "ni,nj->nij", u, u
+    )
     y0 = float(y.min())
     E = np.eye(2)
     g = grad(u)
@@ -465,8 +476,14 @@ def test_friction_vector_potential_fd(ratio: float) -> None:
     if ratio >= 1e-3:
         h_g = min(1e-2 * y0, 1e-4 * eps, 0.1 * abs(y0 - eps))
         g_fd = np.column_stack(
-            [(fr.compute(np.linalg.norm(u + h_g * e, axis=1)).f0
-              - fr.compute(np.linalg.norm(u - h_g * e, axis=1)).f0) / (2 * h_g) for e in E]
+            [
+                (
+                    fr.compute(np.linalg.norm(u + h_g * e, axis=1)).f0
+                    - fr.compute(np.linalg.norm(u - h_g * e, axis=1)).f0
+                )
+                / (2 * h_g)
+                for e in E
+            ]
         )
         assert np.max(np.linalg.norm(g_fd - g, axis=1) / np.linalg.norm(g, axis=1)) < FD_RTOL
     h = 1e-4 * min(y0, abs(y0 - eps))

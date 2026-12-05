@@ -132,9 +132,7 @@ def run_static_inversion(
 
     # 2. Clamped root at Z_min, gravity self-weight
     z_min = mesh.bounds[4]
-    root_nodes = select_nodes_by_bounds(
-        mesh, bounds=(-100, 100, -100, 100, z_min - 1, z_min + 5)
-    )
+    root_nodes = select_nodes_by_bounds(mesh, bounds=(-100, 100, -100, 100, z_min - 1, z_min + 5))
     clamp = DirichletConstraint(node_indices=root_nodes, components=(0, 1, 2), value=0.0)
     dirichlet = DirichletManager(domain.mesh.n_dofs)
     dirichlet.add_constraint(clamp)
@@ -174,9 +172,7 @@ def run_static_inversion(
     solver_fom = FullOrderShapeSensingSolver(op_full, K, alpha=1e-11)
     res_fom = solver_fom.solve(d_hat)
     t_fom = time.perf_counter() - t0_fom
-    fom_field_err = float(
-        np.linalg.norm(res_fom.displacement - u_ground_truth) / np.linalg.norm(u_ground_truth)
-    )
+    fom_field_err = float(np.linalg.norm(res_fom.displacement - u_ground_truth) / np.linalg.norm(u_ground_truth))
     tip_deflection_fom = float(np.mean(np.abs(res_fom.displacement[3 * tip_nodes + 1])))
 
     # 5. ROM Solve
@@ -194,9 +190,7 @@ def run_static_inversion(
     t0_rom = time.perf_counter()
     res_rom = solver_rom.solve(d_hat, reconstruct_full_field=True)
     t_rom = time.perf_counter() - t0_rom
-    rom_field_err = float(
-        np.linalg.norm(res_rom.displacement - u_ground_truth) / np.linalg.norm(u_ground_truth)
-    )
+    rom_field_err = float(np.linalg.norm(res_rom.displacement - u_ground_truth) / np.linalg.norm(u_ground_truth))
     tip_deflection_rom = float(np.mean(np.abs(res_rom.displacement[3 * tip_nodes + 1])))
 
     # Analytical Euler-Bernoulli
@@ -214,10 +208,24 @@ def run_static_inversion(
     table.add_column("Solve Time", style="yellow")
     table.add_column("Effective Rate", style="magenta")
 
-    table.add_row("Analytical (Euler-Bernoulli)", f"{analytical_tip:.2f} mm", "N/A (1D Theory)", "Closed-Form", "Instant")
+    table.add_row(
+        "Analytical (Euler-Bernoulli)", f"{analytical_tip:.2f} mm", "N/A (1D Theory)", "Closed-Form", "Instant"
+    )
     table.add_row("Forward FEM Ground Truth", f"{tip_deflection_truth:.2f} mm", "0.00% (Baseline)", "N/A", "N/A")
-    table.add_row("Full-Order iFEM (FOM)", f"{tip_deflection_fom:.2f} mm", f"{fom_field_err*100:.2f}%", f"{t_fom*1e3:.2f} ms", f"{1.0/t_fom:.0f} Hz")
-    table.add_row("Reduced iFEM (ROM)", f"{tip_deflection_rom:.2f} mm", f"{rom_field_err*100:.2f}%", f"{t_rom*1e6:.1f} µs", f"{1.0/t_rom:,.0f} Hz")
+    table.add_row(
+        "Full-Order iFEM (FOM)",
+        f"{tip_deflection_fom:.2f} mm",
+        f"{fom_field_err * 100:.2f}%",
+        f"{t_fom * 1e3:.2f} ms",
+        f"{1.0 / t_fom:.0f} Hz",
+    )
+    table.add_row(
+        "Reduced iFEM (ROM)",
+        f"{tip_deflection_rom:.2f} mm",
+        f"{rom_field_err * 100:.2f}%",
+        f"{t_rom * 1e6:.1f} µs",
+        f"{1.0 / t_rom:,.0f} Hz",
+    )
     console.print(table)
 
     # Save state
@@ -251,7 +259,7 @@ def run_dynamic_inversion(
     console.print(
         Panel.fit(
             "[bold cyan]Dynamic Real-Time Variational Shape Sensing iFEM[/bold cyan]\n"
-            f"[dim]Continuous 3D Full-Field Vibration Reconstruction • dt = {dt*1e3:.1f} ms • {n_steps} steps[/dim]",
+            f"[dim]Continuous 3D Full-Field Vibration Reconstruction • dt = {dt * 1e3:.1f} ms • {n_steps} steps[/dim]",
             border_style="cyan",
         )
     )
@@ -269,9 +277,7 @@ def run_dynamic_inversion(
     damping = RayleighDamping(alpha=0.05, beta=0.001)
 
     z_min = mesh.bounds[4]
-    root_nodes = select_nodes_by_bounds(
-        mesh, bounds=(-100, 100, -100, 100, z_min - 1, z_min + 5)
-    )
+    root_nodes = select_nodes_by_bounds(mesh, bounds=(-100, 100, -100, 100, z_min - 1, z_min + 5))
     clamp = DirichletConstraint(node_indices=root_nodes, components=(0, 1, 2), value=0.0)
     dirichlet = DirichletManager(domain_truth.mesh.n_dofs)
     dirichlet.add_constraint(clamp)
@@ -356,17 +362,13 @@ def run_dynamic_inversion(
         res_rom = solver_rom.solve(d_clean, reconstruct_full_field=True)
         step_times_rom.append(time.perf_counter() - t_start)
 
-        u_tgt_recon = solver_rom.reconstruct_target_displacement(
-            res_rom.reduced_coordinates, target_indices
-        )[0]
+        u_tgt_recon = solver_rom.reconstruct_target_displacement(res_rom.reduced_coordinates, target_indices)[0]
         err_clean = float(np.linalg.norm(res_rom.displacement - u_k) / (np.linalg.norm(u_k) + 1e-12))
         rel_errors_clean.append(err_clean)
         target_errors_clean.append(float(np.linalg.norm(u_tgt_recon - u_k.reshape(-1, 3)[internal_node])))
 
         res_noisy = solver_rom.solve(d_noisy, reconstruct_full_field=False)
-        u_tgt_noisy = solver_rom.reconstruct_target_displacement(
-            res_noisy.reduced_coordinates, target_indices
-        )[0]
+        u_tgt_noisy = solver_rom.reconstruct_target_displacement(res_noisy.reduced_coordinates, target_indices)[0]
         u_noisy_full = basis.reconstruct(res_noisy.reduced_coordinates)
         err_noisy = float(np.linalg.norm(u_noisy_full - u_k) / (np.linalg.norm(u_k) + 1e-12))
         rel_errors_noisy.append(err_noisy)
@@ -378,25 +380,25 @@ def run_dynamic_inversion(
     table = Table(title="Dynamic Shape Sensing iFEM Verification Summary", border_style="cyan")
     table.add_column("Tracking Metric", style="bold white")
     table.add_column("Clean Markers", justify="right", style="cyan")
-    table.add_column(f"Noisy Markers ({noise_sigma*1e3:.0f} µm)", justify="right", style="green")
+    table.add_column(f"Noisy Markers ({noise_sigma * 1e3:.0f} µm)", justify="right", style="green")
     table.add_column("Physical Performance", justify="center", style="magenta")
 
     table.add_row(
         "Mean Field Error (%)",
-        f"{float(np.mean(rel_errors_clean))*100:.3f}%",
-        f"{float(np.mean(rel_errors_noisy))*100:.3f}%",
-        f"r = {r} modes ({energy_captured*100:.2f}% energy)",
+        f"{float(np.mean(rel_errors_clean)) * 100:.3f}%",
+        f"{float(np.mean(rel_errors_noisy)) * 100:.3f}%",
+        f"r = {r} modes ({energy_captured * 100:.2f}% energy)",
     )
     table.add_row(
         "Max Target Error (µm)",
-        f"{float(np.max(target_errors_clean))*1e3:.1f} µm",
-        f"{float(np.max(target_errors_noisy))*1e3:.1f} µm",
+        f"{float(np.max(target_errors_clean)) * 1e3:.1f} µm",
+        f"{float(np.max(target_errors_noisy)) * 1e3:.1f} µm",
         f"Deep Internal Landmark #{internal_node}",
     )
     table.add_row(
         "ROM Inversion Time",
-        f"{avg_rom_time*1e6:.1f} µs/step",
-        f"{avg_rom_time*1e6:.1f} µs/step",
+        f"{avg_rom_time * 1e6:.1f} µs/step",
+        f"{avg_rom_time * 1e6:.1f} µs/step",
         f"[bold green]{effective_rate:,.0f} Hz[/bold green]",
     )
     console.print(table)
@@ -427,11 +429,19 @@ def main() -> None:
 
     if args.all:
         run_static_inversion(mesh, out_dir / "static", noise_sigma=args.noise)
-        run_dynamic_inversion(mesh, out_dir / "dynamic", dt=args.dt, n_steps=args.steps, noise_sigma=args.noise if args.noise > 0 else 0.05)
+        run_dynamic_inversion(
+            mesh,
+            out_dir / "dynamic",
+            dt=args.dt,
+            n_steps=args.steps,
+            noise_sigma=args.noise if args.noise > 0 else 0.05,
+        )
     elif args.mode == "static":
         run_static_inversion(mesh, out_dir, noise_sigma=args.noise)
     else:
-        run_dynamic_inversion(mesh, out_dir, dt=args.dt, n_steps=args.steps, noise_sigma=args.noise if args.noise > 0 else 0.05)
+        run_dynamic_inversion(
+            mesh, out_dir, dt=args.dt, n_steps=args.steps, noise_sigma=args.noise if args.noise > 0 else 0.05
+        )
 
 
 if __name__ == "__main__":

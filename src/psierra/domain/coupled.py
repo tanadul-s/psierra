@@ -68,9 +68,7 @@ class CoupledSolidShellDomain(Domain):
         nodes_per_shell = self.shell_domain.element.nodes_per_element
         dofs_per_shell_elem = self.shell_domain.element.dofs_per_element
 
-        self._shell_coupled_dofs = np.zeros(
-            (n_shell_elems, dofs_per_shell_elem), dtype=np.int64
-        )
+        self._shell_coupled_dofs = np.zeros((n_shell_elems, dofs_per_shell_elem), dtype=np.int64)
         node_indices = self.shell_domain.mesh.node_indices
 
         for e in range(n_shell_elems):
@@ -92,9 +90,7 @@ class CoupledSolidShellDomain(Domain):
                     self._n_solid_dofs + 3 * sk + 2,
                 ]
 
-        self._shell_sparsity_rows, self._shell_sparsity_cols = (
-            create_coo_sparsity_indices(self._shell_coupled_dofs)
-        )
+        self._shell_sparsity_rows, self._shell_sparsity_cols = create_coo_sparsity_indices(self._shell_coupled_dofs)
 
     # =========================================================================
     # Properties
@@ -146,9 +142,7 @@ class CoupledSolidShellDomain(Domain):
             node_indices = self.shell_domain.mesh.node_indices
             for sk, gk in enumerate(node_indices):
                 u_shell[sk * 6 : sk * 6 + 3] = u_solid[gk * 3 : gk * 3 + 3]
-                u_shell[sk * 6 + 3 : sk * 6 + 6] = self.u[
-                    self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3
-                ]
+                u_shell[sk * 6 + 3 : sk * 6 + 6] = self.u[self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3]
             self.shell_domain.update_state(u=u_shell)
 
         if v is not None:
@@ -175,9 +169,7 @@ class CoupledSolidShellDomain(Domain):
 
         for e in range(n_solid_elems):
             coords = solid_nodes[solid_elems[e]]
-            self.solid_domain._k_local_buffer[e] = (
-                self.solid_domain.element.compute_linear_stiffness_matrix(coords)
-            )
+            self.solid_domain._k_local_buffer[e] = self.solid_domain.element.compute_linear_stiffness_matrix(coords)
 
         K_solid = assemble_sparse_matrix(
             self.solid_domain._k_local_buffer,
@@ -193,9 +185,7 @@ class CoupledSolidShellDomain(Domain):
 
         for e in range(n_shell_elems):
             coords = solid_nodes[node_indices[shell_elems[e]]]
-            self.shell_domain._k_local_buffer[e] = (
-                self.shell_domain.element.compute_linear_stiffness_matrix(coords)
-            )
+            self.shell_domain._k_local_buffer[e] = self.shell_domain.element.compute_linear_stiffness_matrix(coords)
 
         K_shell = assemble_sparse_matrix(
             self.shell_domain._k_local_buffer,
@@ -215,9 +205,7 @@ class CoupledSolidShellDomain(Domain):
         elem_volumes = self.solid_domain.mesh.volumes
 
         for e in range(n_solid_elems):
-            self.solid_domain._m_local_buffer[e] = (
-                self.solid_domain.element.compute_mass_matrix(elem_volumes[e])
-            )
+            self.solid_domain._m_local_buffer[e] = self.solid_domain.element.compute_mass_matrix(elem_volumes[e])
 
         M_solid = assemble_sparse_matrix(
             self.solid_domain._m_local_buffer,
@@ -234,9 +222,7 @@ class CoupledSolidShellDomain(Domain):
 
         for e in range(n_shell_elems):
             coords = solid_nodes[node_indices[shell_elems[e]]]
-            self.shell_domain._m_local_buffer[e] = (
-                self.shell_domain.element.compute_mass_matrix(node_coords=coords)
-            )
+            self.shell_domain._m_local_buffer[e] = self.shell_domain.element.compute_mass_matrix(node_coords=coords)
 
         M_shell = assemble_sparse_matrix(
             self.shell_domain._m_local_buffer,
@@ -275,15 +261,9 @@ class CoupledSolidShellDomain(Domain):
                 sk = s_conn[k]
                 gk = g_conn[k]
                 u_elem[k, :3] = self.u[3 * gk : 3 * gk + 3]
-                u_elem[k, 3:] = self.u[
-                    self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3
-                ]
+                u_elem[k, 3:] = self.u[self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3]
 
-            _, f_int_elem = (
-                self.shell_domain.element.compute_nonlinear_force_and_tangent_stiffness(
-                    coords, u_elem
-                )
-            )
+            _, f_int_elem = self.shell_domain.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             dofs = self._shell_coupled_dofs[e]
             f_int[dofs] += f_int_elem
 
@@ -318,11 +298,7 @@ class CoupledSolidShellDomain(Domain):
         for e in range(n_solid_elems):
             coords = solid_nodes[solid_elems[e]]
             u_elem = solid_disp[solid_elems[e]]
-            k_tan_elem, _ = (
-                self.solid_domain.element.compute_nonlinear_force_and_tangent_stiffness(
-                    coords, u_elem
-                )
-            )
+            k_tan_elem, _ = self.solid_domain.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             self.solid_domain._k_local_buffer[e] = k_tan_elem
 
         K_solid = assemble_sparse_matrix(
@@ -347,15 +323,9 @@ class CoupledSolidShellDomain(Domain):
                 sk = s_conn[k]
                 gk = g_conn[k]
                 u_elem[k, :3] = self.u[3 * gk : 3 * gk + 3]
-                u_elem[k, 3:] = self.u[
-                    self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3
-                ]
+                u_elem[k, 3:] = self.u[self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3]
 
-            k_tan_elem, _ = (
-                self.shell_domain.element.compute_nonlinear_force_and_tangent_stiffness(
-                    coords, u_elem
-                )
-            )
+            k_tan_elem, _ = self.shell_domain.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             self.shell_domain._k_local_buffer[e] = k_tan_elem
 
         K_shell = assemble_sparse_matrix(
@@ -434,11 +404,7 @@ class CoupledSolidShellDomain(Domain):
         node_indices = self.shell_domain.mesh.node_indices
         nodes_per_shell = self.shell_domain.element.nodes_per_element
 
-        shell_cell_type = (
-            pv.CellType.TRIANGLE
-            if nodes_per_shell == 3
-            else pv.CellType.QUADRATIC_TRIANGLE
-        )
+        shell_cell_type = pv.CellType.TRIANGLE if nodes_per_shell == 3 else pv.CellType.QUADRATIC_TRIANGLE
         shell_elems_global = node_indices[self.shell_domain.mesh.elements]
 
         shell_cells = np.column_stack(
@@ -456,9 +422,7 @@ class CoupledSolidShellDomain(Domain):
             ]
         )
 
-        unified_grid = pv.UnstructuredGrid(
-            combined_cells, combined_types, grid_solid.points
-        )
+        unified_grid = pv.UnstructuredGrid(combined_cells, combined_types, grid_solid.points)
 
         # Label domains for ParaView thresholding
         domain_id = np.concatenate(
@@ -468,9 +432,7 @@ class CoupledSolidShellDomain(Domain):
             ]
         )
         unified_grid.cell_data["Domain ID"] = domain_id
-        unified_grid.cell_data["Domain Name"] = np.array(
-            ["Solid"] * n_solid_cells + ["Shell"] * n_shell_cells
-        )
+        unified_grid.cell_data["Domain Name"] = np.array(["Solid"] * n_solid_cells + ["Shell"] * n_shell_cells)
 
         # Attach all point data from solid domain (Displacement vectors, etc.)
         for name, array in grid_solid.point_data.items():
@@ -479,9 +441,7 @@ class CoupledSolidShellDomain(Domain):
         # Attach rotation vectors to point data (surface nodes have rotations, interior nodes zero)
         rotations = np.zeros((self._n_solid_nodes, 3), dtype=np.float64)
         for sk, gk in enumerate(node_indices):
-            rotations[gk] = self.u[
-                self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3
-            ]
+            rotations[gk] = self.u[self._n_solid_dofs + 3 * sk : self._n_solid_dofs + 3 * sk + 3]
         unified_grid.point_data["Rotation"] = rotations
         unified_grid.set_active_scalars("Displacement")
 

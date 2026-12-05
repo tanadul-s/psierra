@@ -162,8 +162,7 @@ class FullOrderShapeSensingSolver:
 
         if K_mat.shape != (self.n_dofs, self.n_dofs):
             raise ValueError(
-                f"Stiffness matrix shape {K_mat.shape} does not match "
-                f"operator n_dofs ({self.n_dofs}, {self.n_dofs})."
+                f"Stiffness matrix shape {K_mat.shape} does not match operator n_dofs ({self.n_dofs}, {self.n_dofs})."
             )
         self.K = K_mat
 
@@ -183,9 +182,7 @@ class FullOrderShapeSensingSolver:
         self._build_system_matrix()
 
     @staticmethod
-    def _resolve_weights(
-        weights: np.ndarray | Sequence[float] | None, n_sensors: int
-    ) -> np.ndarray:
+    def _resolve_weights(weights: np.ndarray | Sequence[float] | None, n_sensors: int) -> np.ndarray:
         """Resolves sensor weights array of length 3 * n_sensors."""
         total_channels = 3 * n_sensors
         if weights is None:
@@ -261,9 +258,7 @@ class FullOrderShapeSensingSolver:
         d_hat = np.asarray(measurements, dtype=np.float64).ravel()
         expected_len = 3 * self.n_sensors
         if d_hat.size != expected_len:
-            raise ValueError(
-                f"measurements vector size {d_hat.size} must match 3 * n_sensors ({expected_len})."
-            )
+            raise ValueError(f"measurements vector size {d_hat.size} must match 3 * n_sensors ({expected_len}).")
 
         # Form RHS: b = H^T W d_hat
         b = self._HtW @ d_hat
@@ -353,15 +348,12 @@ class ReducedOrderShapeSensingSolver:
 
         if K_r_mat.shape != (self.n_modes, self.n_modes):
             raise ValueError(
-                f"Reduced stiffness shape {K_r_mat.shape} does not match "
-                f"n_modes ({self.n_modes}, {self.n_modes})."
+                f"Reduced stiffness shape {K_r_mat.shape} does not match n_modes ({self.n_modes}, {self.n_modes})."
             )
         self.K_r = 0.5 * (K_r_mat + K_r_mat.T)
 
         # Resolve sensor weights
-        self.weights = FullOrderShapeSensingSolver._resolve_weights(
-            weights, self.n_sensors
-        )
+        self.weights = FullOrderShapeSensingSolver._resolve_weights(weights, self.n_sensors)
         self.W = self.weights  # 1D diagonal array
 
         # Precompute system matrix and factorize
@@ -400,9 +392,7 @@ class ReducedOrderShapeSensingSolver:
 
     def set_weights(self, weights: np.ndarray | Sequence[float]) -> None:
         """Updates sensor weights and pre-factorizes the system."""
-        self.weights = FullOrderShapeSensingSolver._resolve_weights(
-            weights, self.n_sensors
-        )
+        self.weights = FullOrderShapeSensingSolver._resolve_weights(weights, self.n_sensors)
         self.W = self.weights
         self._build_system_matrix()
 
@@ -437,9 +427,7 @@ class ReducedOrderShapeSensingSolver:
         d_hat = np.asarray(measurements, dtype=np.float64).ravel()
         expected_len = 3 * self.n_sensors
         if d_hat.size != expected_len:
-            raise ValueError(
-                f"measurements vector size {d_hat.size} must match 3 * n_sensors ({expected_len})."
-            )
+            raise ValueError(f"measurements vector size {d_hat.size} must match 3 * n_sensors ({expected_len}).")
 
         # RHS: b_r = H_r^T @ (W * d_hat) in R^r
         b_r = self._HtW @ d_hat

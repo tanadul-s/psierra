@@ -55,9 +55,7 @@ class TestTet10Linear:
             N_vals = Tet10Base.evaluate_shape_functions(*ref_nodes[i])
             expected = np.zeros(10, dtype=np.float64)
             expected[i] = 1.0
-            assert np.allclose(N_vals, expected, atol=1e-15), (
-                f"Kronecker delta violated at node {i}: {N_vals}"
-            )
+            assert np.allclose(N_vals, expected, atol=1e-15), f"Kronecker delta violated at node {i}: {N_vals}"
 
     def test_shape_functions_partition_of_unity(self) -> None:
         """Shape functions must sum to 1 everywhere in the tetrahedron."""
@@ -84,15 +82,9 @@ class TestTet10Linear:
             assert np.allclose(np.sum(grad_ana, axis=0), 0.0, atol=1e-13)
 
             # Central finite differences in xi, eta, zeta
-            for dim, delta in enumerate(
-                [[eps, 0.0, 0.0], [0.0, eps, 0.0], [0.0, 0.0, eps]]
-            ):
-                N_plus = Tet10Base.evaluate_shape_functions(
-                    xi + delta[0], eta + delta[1], zeta + delta[2]
-                )
-                N_minus = Tet10Base.evaluate_shape_functions(
-                    xi - delta[0], eta - delta[1], zeta - delta[2]
-                )
+            for dim, delta in enumerate([[eps, 0.0, 0.0], [0.0, eps, 0.0], [0.0, 0.0, eps]]):
+                N_plus = Tet10Base.evaluate_shape_functions(xi + delta[0], eta + delta[1], zeta + delta[2])
+                N_minus = Tet10Base.evaluate_shape_functions(xi - delta[0], eta - delta[1], zeta - delta[2])
                 grad_fd = (N_plus - N_minus) / (2.0 * eps)
                 assert np.allclose(grad_ana[:, dim], grad_fd, atol=1e-6)
 
@@ -119,9 +111,7 @@ class TestTet10Linear:
         integral_xi3 = np.sum(qw5 * (qp5[:, 0] ** 3))
         assert np.isclose(integral_xi3, 1.0 / 120.0, atol=1e-14)
 
-    def test_volume_and_gradients(
-        self, hookean_material: Hookean, regular_tet10_coords: np.ndarray
-    ) -> None:
+    def test_volume_and_gradients(self, hookean_material: Hookean, regular_tet10_coords: np.ndarray) -> None:
         """Volume of unit tet10 is 1/6, gradients sum to zero, linear field is exact."""
         tet = Tet10Linear(hookean_material)
         V, H = tet.compute_volume_and_gradients(regular_tet10_coords)
@@ -136,25 +126,18 @@ class TestTet10Linear:
         # Linear field test: f(X) = 3*X - 2*Y + 5*Z + 4
         # Grad(f) must evaluate exactly to [3, -2, 5]
         f_nodes = (
-            3.0 * regular_tet10_coords[:, 0]
-            - 2.0 * regular_tet10_coords[:, 1]
-            + 5.0 * regular_tet10_coords[:, 2]
-            + 4.0
+            3.0 * regular_tet10_coords[:, 0] - 2.0 * regular_tet10_coords[:, 1] + 5.0 * regular_tet10_coords[:, 2] + 4.0
         )
         grad_f = f_nodes @ H
         assert np.allclose(grad_f, [3.0, -2.0, 5.0], atol=1e-14)
 
-    def test_inverted_element_raises(
-        self, hookean_material: Hookean, inverted_tet10_coords: np.ndarray
-    ) -> None:
+    def test_inverted_element_raises(self, hookean_material: Hookean, inverted_tet10_coords: np.ndarray) -> None:
         """Negative Jacobian determinant in Tet10 must raise ValueError."""
         tet = Tet10Linear(hookean_material)
         with pytest.raises(ValueError, match="Jacobian determinant detected"):
             tet.compute_volume_and_gradients(inverted_tet10_coords)
 
-    def test_mass_matrix_properties(
-        self, hookean_material: Hookean, regular_tet10_coords: np.ndarray
-    ) -> None:
+    def test_mass_matrix_properties(self, hookean_material: Hookean, regular_tet10_coords: np.ndarray) -> None:
         """Mass matrix must be symmetric, positive-definite, and conserve total mass."""
         tet = Tet10Linear(hookean_material)
         V, _ = tet.compute_volume_and_gradients(regular_tet10_coords)
@@ -172,9 +155,7 @@ class TestTet10Linear:
         rho = hookean_material.mass_density
         total_mass_expected = rho * V
         x_dofs = np.arange(0, 30, 3)
-        assert np.isclose(
-            np.sum(M_e[np.ix_(x_dofs, x_dofs)]), total_mass_expected, rtol=1e-12
-        )
+        assert np.isclose(np.sum(M_e[np.ix_(x_dofs, x_dofs)]), total_mass_expected, rtol=1e-12)
 
     def test_linear_stiffness_matrix_rigid_body_modes(
         self, hookean_material: Hookean, regular_tet10_coords: np.ndarray
@@ -195,9 +176,7 @@ class TestTet10Linear:
         assert np.allclose(zero_eigvals / np.max(pos_eigvals), 0.0, atol=1e-12)
         assert np.all(pos_eigvals > 1e4)
 
-    def test_pure_translation_invariance(
-        self, hookean_material: Hookean, regular_tet10_coords: np.ndarray
-    ) -> None:
+    def test_pure_translation_invariance(self, hookean_material: Hookean, regular_tet10_coords: np.ndarray) -> None:
         """Under arbitrary rigid translation, reaction forces must be zero to machine precision."""
         tet_lin = Tet10Linear(hookean_material)
         K_e = tet_lin.compute_linear_stiffness_matrix(regular_tet10_coords)
@@ -207,14 +186,10 @@ class TestTet10Linear:
 
         # Linear reaction force K * u must be zero within machine precision relative to ||K||*||u||
         f_reaction = K_e @ u_rigid
-        rel_error = np.linalg.norm(f_reaction) / (
-            np.linalg.norm(K_e) * np.linalg.norm(u_rigid)
-        )
+        rel_error = np.linalg.norm(f_reaction) / (np.linalg.norm(K_e) * np.linalg.norm(u_rigid))
         assert rel_error < 1e-12
 
-    def test_patch_test_constant_strain(
-        self, hookean_material: Hookean, regular_tet10_coords: np.ndarray
-    ) -> None:
+    def test_patch_test_constant_strain(self, hookean_material: Hookean, regular_tet10_coords: np.ndarray) -> None:
         """Verifies exact constant strain recovery at all 4 Gauss quadrature points."""
         tet = Tet10Linear(hookean_material)
 
@@ -272,9 +247,7 @@ class TestTet10Linear:
 
         # Fix base face at Z = 0: nodes 0, 1, 2 and mid-edges 4, 5, 6
         base_nodes = np.array([0, 1, 2, 4, 5, 6], dtype=np.int64)
-        clamp = DirichletConstraint(
-            node_indices=base_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=base_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(domain.mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 

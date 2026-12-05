@@ -49,22 +49,14 @@ class SolidDomain(Domain):
         self.a = np.zeros(self.mesh.n_dofs, dtype=np.float64)  # Acceleration
 
         # 2. Precompute Global DOF indices and COO Sparsity Pattern
-        self._element_dofs = compute_element_dofs(
-            self.mesh.elements, dofs_per_node=self.element.dofs_per_node
-        )
-        self._sparsity_rows, self._sparsity_cols = create_coo_sparsity_indices(
-            self._element_dofs
-        )
+        self._element_dofs = compute_element_dofs(self.mesh.elements, dofs_per_node=self.element.dofs_per_node)
+        self._sparsity_rows, self._sparsity_cols = create_coo_sparsity_indices(self._element_dofs)
 
         # 3. Preallocated local element buffers for zero-allocation assembly
         n_elems = self.mesh.n_elements
         n_elem_dofs = self.element.dofs_per_element
-        self._k_local_buffer = np.zeros(
-            (n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64
-        )
-        self._m_local_buffer = np.zeros(
-            (n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64
-        )
+        self._k_local_buffer = np.zeros((n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64)
+        self._m_local_buffer = np.zeros((n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64)
         self._f_local_buffer = np.zeros((n_elems, n_elem_dofs), dtype=np.float64)
 
     # =========================================================================
@@ -109,9 +101,7 @@ class SolidDomain(Domain):
         """
         deformed_polydata = self.mesh.surface.polydata.copy(deep=True)
         deformed_polydata.points = self.current_surface_nodes
-        return SurfaceMesh(
-            deformed_polydata, node_indices=self.mesh.surface.node_indices
-        )
+        return SurfaceMesh(deformed_polydata, node_indices=self.mesh.surface.node_indices)
 
     # =========================================================================
     # State Updates
@@ -191,13 +181,9 @@ class SolidDomain(Domain):
         for e in range(n_elems):
             coords = nodes[elements[e]]
             if supports_elem_index:
-                self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(
-                    coords, elem_index=e
-                )
+                self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(coords, elem_index=e)
             else:
-                self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(
-                    coords
-                )
+                self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(coords)
 
         return assemble_sparse_matrix(
             element_matrices=self._k_local_buffer,
@@ -236,9 +222,7 @@ class SolidDomain(Domain):
         f_int : np.ndarray of shape (n_dofs,)
         """
         if hasattr(self.element, "assemble_internal_forces"):
-            return self.element.assemble_internal_forces(
-                self.mesh, self.displacement
-            )
+            return self.element.assemble_internal_forces(self.mesh, self.displacement)
 
         if hasattr(self.element, "prepare_for_assembly"):
             self.element.prepare_for_assembly(self.mesh, self.displacement)
@@ -254,17 +238,9 @@ class SolidDomain(Domain):
             coords = nodes[elem_nodes]
             u_elem = disp[elem_nodes]
             if supports_elem_index:
-                _, f_int_elem = (
-                    self.element.compute_nonlinear_force_and_tangent_stiffness(
-                        coords, u_elem, elem_index=e
-                    )
-                )
+                _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem, elem_index=e)
             else:
-                _, f_int_elem = (
-                    self.element.compute_nonlinear_force_and_tangent_stiffness(
-                        coords, u_elem
-                    )
-                )
+                _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             self._f_local_buffer[e] = f_int_elem
 
         return assemble_vector(
@@ -286,9 +262,7 @@ class SolidDomain(Domain):
         K_tan : spsp.csr_matrix of shape (n_dofs, n_dofs)
         """
         if hasattr(self.element, "assemble_tangent_stiffness_matrix"):
-            return self.element.assemble_tangent_stiffness_matrix(
-                self.mesh, self.displacement
-            )
+            return self.element.assemble_tangent_stiffness_matrix(self.mesh, self.displacement)
 
         if hasattr(self.element, "prepare_for_assembly"):
             self.element.prepare_for_assembly(self.mesh, self.displacement)
@@ -304,17 +278,9 @@ class SolidDomain(Domain):
             coords = nodes[elem_nodes]
             u_elem = disp[elem_nodes]
             if supports_elem_index:
-                k_tan_elem, _ = (
-                    self.element.compute_nonlinear_force_and_tangent_stiffness(
-                        coords, u_elem, elem_index=e
-                    )
-                )
+                k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem, elem_index=e)
             else:
-                k_tan_elem, _ = (
-                    self.element.compute_nonlinear_force_and_tangent_stiffness(
-                        coords, u_elem
-                    )
-                )
+                k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
             self._k_local_buffer[e] = k_tan_elem
 
         return assemble_sparse_matrix(
@@ -482,7 +448,7 @@ class SolidDomain(Domain):
             grid.point_data["Velocity"] = self.v.reshape(-1, 3)
             grid.point_data["Acceleration"] = self.a.reshape(-1, 3)
         grid.set_active_scalars("Displacement")
-        
+
         # Attach computed stresses
         if include_stresses:
             stress_dict = self.compute_element_stresses()
@@ -526,9 +492,7 @@ class SolidDomain(Domain):
         grid.save(str(filepath))
 
     def __repr__(self) -> str:
-        max_disp = (
-            np.linalg.norm(self.displacement, axis=1).max() if self.u.any() else 0.0
-        )
+        max_disp = np.linalg.norm(self.displacement, axis=1).max() if self.u.any() else 0.0
         return (
             f"SolidDomain"
             f"\n  Mesh             : {self.mesh.n_nodes} nodes, {self.mesh.n_elements} elements"

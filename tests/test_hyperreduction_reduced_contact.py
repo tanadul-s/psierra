@@ -163,7 +163,9 @@ def _fd_stiffness(rc: ReducedObstacleContact, u_r: np.ndarray, h: float) -> np.n
     for j in range(r):
         e = np.zeros(r)
         e[j] = h
-        K[:, j] = -(rc.evaluate_reduced_forces_and_stiffness(u_r + e)[0] - rc.evaluate_reduced_forces_and_stiffness(u_r - e)[0]) / (2 * h)
+        K[:, j] = -(
+            rc.evaluate_reduced_forces_and_stiffness(u_r + e)[0] - rc.evaluate_reduced_forces_and_stiffness(u_r - e)[0]
+        ) / (2 * h)
     return K
 
 
@@ -175,8 +177,11 @@ def _block_case(obstacle_key: str, dirichlet_case: str, basis_kind: str, seed: i
     Phi = _basis(dom.n_dofs, prescribed, basis_kind, rng)
     model = _model(dom, Phi, mgr)
     oc = ObstacleContact(
-        ContactSurface.from_domain(dom), OBSTACLES[obstacle_key](), youngs_modulus=E_REF,
-        n_dofs=dom.n_dofs, potential="penalty",
+        ContactSurface.from_domain(dom),
+        OBSTACLES[obstacle_key](),
+        youngs_modulus=E_REF,
+        n_dofs=dom.n_dofs,
+        potential="penalty",
     )
     rc = ReducedObstacleContact(model, oc)
     # Physical displacement magnitude ~0.01 on every DOF, independent of r.
@@ -205,9 +210,7 @@ def test_matches_projected_full_order(obstacle_key: str, dirichlet_case: str, ba
     # Reconstructed surface, per-vertex forces and diagnostics include u_p (prescribed values).
     s = oc.surface
     np.testing.assert_allclose(rc.reconstruct_surface(u_r), x[s.vertex_nodes], rtol=0, atol=1e-14)
-    np.testing.assert_allclose(
-        rc.compute_surface_forces(u_r), -g[s.vertex_dofs], rtol=0, atol=1e-12 * np.abs(g).max()
-    )
+    np.testing.assert_allclose(rc.compute_surface_forces(u_r), -g[s.vertex_dofs], rtol=0, atol=1e-12 * np.abs(g).max())
     d_red, d_full = rc.compute_diagnostics(u_r), oc.compute_diagnostics(x)
     assert d_red.n_active == d_full.n_active
     assert d_red.energy == pytest.approx(d_full.energy, rel=1e-12)
@@ -235,8 +238,9 @@ def test_rigid_translation_onto_plane_closed_form() -> None:
     Phi[2::3, 0] = 1.0 / np.sqrt(N)
     model = _model(dom, Phi, None)
     surf = ContactSurface.from_domain(dom)
-    oc = ObstacleContact(surf, [PlaneObstacle([0, 0, 0], [0, 0, 1])], youngs_modulus=E_REF,
-                         n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        surf, [PlaneObstacle([0, 0, 0], [0, 0, 1])], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty"
+    )
     rc = ReducedObstacleContact(model, oc)
 
     # Independent h̄ and lumped areas from the surface triangles.
@@ -264,8 +268,9 @@ def test_shell_domain_six_dof_nodes() -> None:
     p = IsotropicElasticParameters()
     p.set_from_youngs_poisson(youngs_modulus=E_REF, poissons_ratio=0.3, mass_density=1.0)
     mat = Hookean(p)
-    plate = pv.Plane(center=(0.5, 0.5, 0.0), direction=(0, 0, 1), i_size=1.0, j_size=1.0,
-                     i_resolution=4, j_resolution=4).triangulate()
+    plate = pv.Plane(
+        center=(0.5, 0.5, 0.0), direction=(0, 0, 1), i_size=1.0, j_size=1.0, i_resolution=4, j_resolution=4
+    ).triangulate()
     dom = ShellDomain(SurfaceMesh(plate), mat, Shell3Linear(mat, thickness=0.01))
     assert dom.n_dofs == 6 * dom.mesh.n_nodes
     X = dom.mesh.nodes
@@ -277,8 +282,9 @@ def test_shell_domain_six_dof_nodes() -> None:
     Phi, _ = np.linalg.qr(raw)
     model = _model(dom, Phi, mgr)
     sphere = SphereObstacle([0.6, 0.5, -0.4 + 0.03], 0.4)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF,
-                         n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty"
+    )
     rc = ReducedObstacleContact(model, oc)
     u_r = Phi.T @ (0.01 * rng.standard_normal(dom.n_dofs))
 
@@ -302,8 +308,13 @@ def test_reconstruction_consistent_with_model_when_basis_has_prescribed_rows() -
     mgr = _dirichlet(dom, "nonzero")
     Phi, _ = np.linalg.qr(rng.standard_normal((dom.n_dofs, 6)))  # rows at prescribed DOFs nonzero
     model = _model(dom, Phi, mgr)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), OBSTACLES["sphere"](), youngs_modulus=E_REF,
-                         n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom),
+        OBSTACLES["sphere"](),
+        youngs_modulus=E_REF,
+        n_dofs=dom.n_dofs,
+        potential="penalty",
+    )
     rc = ReducedObstacleContact(model, oc)
     u_r = 0.3 * rng.standard_normal(6)
 
@@ -346,8 +357,9 @@ def _sphere_case(delta_over_R: float, basis_kind: str, seed: int = 4):  # noqa: 
     Phi = _basis(dom.n_dofs, np.array([], dtype=np.int64), basis_kind, rng)
     model = _model(dom, Phi, None)
     sphere = SphereObstacle([0.43, 0.52, -R + delta_over_R * R], R)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF,
-                         n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty"
+    )
     rc = ReducedObstacleContact(model, oc)
     u_r = Phi.T @ (1e-3 * rng.standard_normal(dom.n_dofs))
     return dom, model, oc, rc, u_r, sphere
@@ -397,8 +409,9 @@ def test_sphere_single_vertex_relative_gap_closed_form() -> None:
     R = 0.2  # small enough that the neighbouring vertices (spacing 0.25) stay outside
     for dR in (0.02, 0.1, 0.2, 0.4):
         sphere = SphereObstacle([0.5, 0.5, -R + dR * R], R)
-        oc = ObstacleContact(ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF,
-                             n_dofs=dom.n_dofs, potential="penalty")
+        oc = ObstacleContact(
+            ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty"
+        )
         rc = ReducedObstacleContact(model, oc)
         u_r = np.zeros(3)
         assert rc.compute_diagnostics(u_r).n_active == 1
@@ -409,11 +422,14 @@ def test_sphere_single_vertex_relative_gap_closed_form() -> None:
         assert np.linalg.norm(K - K_fd) / np.linalg.norm(K_fd) == pytest.approx(expected, rel=1e-5)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Known limitation, not a reduced-projection bug: ObstacleContact.compute_hessian projects each "
-    "vertex Hessian k A (n nᵀ + (φ/ρ)(I − n nᵀ)) to PSD, dropping the negative tangential term for a "
-    "convex obstacle (contact/model.py:964). Relative Frobenius gap ≈ √2|t|/√(1+2t²), t = φ/ρ."
-))
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Known limitation, not a reduced-projection bug: ObstacleContact.compute_hessian projects each "
+        "vertex Hessian k A (n nᵀ + (φ/ρ)(I − n nᵀ)) to PSD, dropping the negative tangential term for a "
+        "convex obstacle (contact/model.py:964). Relative Frobenius gap ≈ √2|t|/√(1+2t²), t = φ/ρ."
+    ),
+)
 @pytest.mark.parametrize("delta_over_R", [0.05, 0.2])
 def test_sphere_stiffness_equals_fd(delta_over_R: float) -> None:
     _, _, _, rc, u_r, _ = _sphere_case(delta_over_R, "random_r4")
@@ -454,8 +470,9 @@ def test_no_penetration_gives_exact_zero() -> None:
     model = _model(dom, Phi, None)
     plane = PlaneObstacle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
     sphere = SphereObstacle([0.5, 0.5, -0.3], 0.3)  # touches the bottom-face centre node
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [plane, sphere], youngs_modulus=E_REF,
-                         n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [plane, sphere], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty"
+    )
     rc = ReducedObstacleContact(model, oc)
     for tz in (0.0, -1e-9, -0.5):
         plane.set_pose([0.0, 0.0, tz])
@@ -509,12 +526,17 @@ def test_rejects_barrier_friction_and_mismatched_dofs() -> None:
     barrier = ObstacleContact(surf, [plane], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="barrier")
     with pytest.raises(ValueError):
         ReducedObstacleContact(model, barrier)
-    friction = ObstacleContact(surf, [plane], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty",
-                               friction=0.3)
+    friction = ObstacleContact(
+        surf, [plane], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty", friction=0.3
+    )
     with pytest.raises(ValueError):
         ReducedObstacleContact(model, friction)
-    small = SimpleNamespace(basis=SimpleNamespace(basis_matrix=np.eye(dom.n_dofs - 3, 4)), r=4,
-                            prescribed_dofs=np.array([], dtype=np.int64), prescribed_values=np.array([]))
+    small = SimpleNamespace(
+        basis=SimpleNamespace(basis_matrix=np.eye(dom.n_dofs - 3, 4)),
+        r=4,
+        prescribed_dofs=np.array([], dtype=np.int64),
+        prescribed_values=np.array([]),
+    )
     ok = ObstacleContact(surf, [plane], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty")
     with pytest.raises(ValueError):
         ReducedObstacleContact(small, ok)
@@ -526,8 +548,14 @@ def test_penalty_stiffness_scales_with_kappa() -> None:
     surf = ContactSurface.from_domain(dom)
     f = []
     for kappa in (1.0, 37.0):
-        oc = ObstacleContact(surf, [PlaneObstacle([0, 0, 0.06], [0, 0, 1])], youngs_modulus=E_REF,
-                             n_dofs=dom.n_dofs, potential="penalty", stiffness_ratio=kappa)
+        oc = ObstacleContact(
+            surf,
+            [PlaneObstacle([0, 0, 0.06], [0, 0, 1])],
+            youngs_modulus=E_REF,
+            n_dofs=dom.n_dofs,
+            potential="penalty",
+            stiffness_ratio=kappa,
+        )
         f.append(ReducedObstacleContact(model, oc).evaluate_reduced_forces_and_stiffness(u_r)[0])
     np.testing.assert_allclose(f[1], 37.0 * f[0], rtol=1e-12)
 
@@ -550,8 +578,9 @@ def probe_rom() -> SimpleNamespace:
     mgr = DirichletManager(dom.n_dofs)
     mgr.prescribe_dofs(np.concatenate([3 * bot, 3 * bot + 1, 3 * bot + 2]), 0.0)
     sphere = SphereObstacle([0.0, 0.0, 0.5 + R_PROBE], R_PROBE)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF,
-                         n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [sphere], youngs_modulus=E_REF, n_dofs=dom.n_dofs, potential="penalty"
+    )
 
     cache: dict[tuple[float, float], np.ndarray] = {}
 
@@ -559,8 +588,9 @@ def probe_rom() -> SimpleNamespace:
         if p not in cache:
             sphere.set_pose([p[0], p[1], -DELTA])
             dom.update_state(u=np.zeros(dom.n_dofs))
-            res = NonlinearStaticAnalysis(dom).solve(mgr, contact=[oc], n_steps=1, nr_iterations=60, nr_tol=1e-10,
-                                                      verbose=False, save_history=False)
+            res = NonlinearStaticAnalysis(dom).solve(
+                mgr, contact=[oc], n_steps=1, nr_iterations=60, nr_tol=1e-10, verbose=False, save_history=False
+            )
             assert res.converged, res.failure_reason
             cache[p] = dom.u.copy()
         return cache[p]
@@ -587,8 +617,17 @@ def probe_rom() -> SimpleNamespace:
         oc.update_candidates(x)
         return -oc.compute_gradient(x).reshape(-1, 3).sum(axis=0)
 
-    return SimpleNamespace(dom=dom, model=model, rc=rc, sphere=sphere, full_solve=full_solve,
-                           rom_solve=rom_solve, potential=potential, contact_force=contact_force, basis=basis)
+    return SimpleNamespace(
+        dom=dom,
+        model=model,
+        rc=rc,
+        sphere=sphere,
+        full_solve=full_solve,
+        rom_solve=rom_solve,
+        potential=potential,
+        contact_force=contact_force,
+        basis=basis,
+    )
 
 
 @pytest.mark.parametrize("px", [0.3, 0.5, 0.7])
@@ -639,8 +678,9 @@ def test_dynamic_relaxation_reaches_newton_equilibrium(probe_rom: SimpleNamespac
     equilibrium as the reduced Newton solve at an untrained probe position."""
     p = (0.45, 0.5)
     u_newton = probe_rom.rom_solve(p)
-    dr = HyperReducedDynamicRelaxationSolver(probe_rom.model, damping_type="kinetic", tol=1e-8, max_steps=20000,
-                                             contact=probe_rom.rc)
+    dr = HyperReducedDynamicRelaxationSolver(
+        probe_rom.model, damping_type="kinetic", tol=1e-8, max_steps=20000, contact=probe_rom.rc
+    )
     u_dr = dr.relax(np.zeros(probe_rom.model.r)).copy()
     assert dr.converged, f"DR did not converge (steps {dr.get_stats().steps_completed})"
     assert np.linalg.norm(u_dr - u_newton) <= 1e-4 * np.linalg.norm(u_newton)

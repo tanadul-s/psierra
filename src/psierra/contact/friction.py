@@ -126,7 +126,9 @@ class LaggedFriction:
         self.smoothing = SmoothedCoulomb(smoothing_distance)
         self.terms: list[LaggedFrictionTerms] = []
 
-    def _evaluate(self, x: np.ndarray) -> list[tuple[LaggedFrictionTerms, np.ndarray, np.ndarray, FrictionSmoothingValue]]:
+    def _evaluate(
+        self, x: np.ndarray
+    ) -> list[tuple[LaggedFrictionTerms, np.ndarray, np.ndarray, FrictionSmoothingValue]]:
         out = []
         for t in self.terms:
             if len(t.normal_force) == 0:
@@ -158,8 +160,10 @@ class LaggedFriction:
             with np.errstate(divide="ignore", invalid="ignore"):
                 c = np.where(y < eps, -1.0 / (eps**2 * y), -1.0 / y**3)
             c = np.where(y > 0.0, c, 0.0)
-            B = self.coefficient * t.normal_force[:, None, None] * (
-                f.f1_over_y[:, None, None] * t.projector + c[:, None, None] * np.einsum("na,nb->nab", u, u)
+            B = (
+                self.coefficient
+                * t.normal_force[:, None, None]
+                * (f.f1_over_y[:, None, None] * t.projector + c[:, None, None] * np.einsum("na,nb->nab", u, u))
             )
             w, V = np.linalg.eigh(0.5 * (B + np.swapaxes(B, 1, 2)))
             B = np.einsum("nij,nj,nkj->nik", V, np.maximum(w, 0.0), V)
@@ -170,7 +174,9 @@ class LaggedFriction:
             vals.append(H.ravel())
         if not vals:
             return spsp.csr_matrix((n_dofs, n_dofs))
-        H = spsp.coo_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n_dofs, n_dofs))
+        H = spsp.coo_matrix(
+            (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n_dofs, n_dofs)
+        )
         return H.tocsr()
 
     def compute_force_magnitude(self, x: np.ndarray) -> float:

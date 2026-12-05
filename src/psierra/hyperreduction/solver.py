@@ -105,15 +105,9 @@ class HyperReducedStaticSolver:
         u_r : np.ndarray of shape (r,)
             Equilibrium reduced displacement coordinates.
         """
-        f_target = (
-            np.asarray(f_ext_r, dtype=np.float64).ravel()
-            if f_ext_r is not None
-            else self.model.f_r_base
-        )
+        f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.model.f_r_base
         if f_target.size != self.r:
-            raise ValueError(
-                f"Target load size ({f_target.size}) must match reduced dimension ({self.r})."
-            )
+            raise ValueError(f"Target load size ({f_target.size}) must match reduced dimension ({self.r}).")
 
         n_inc = max(1, int(n_increments))
 
@@ -137,10 +131,7 @@ class HyperReducedStaticSolver:
                 rel_res = res_norm / f_ref_norm
 
                 if verbose:
-                    print(
-                        f"  [Increment {inc}/{n_inc} | Iter {it:2d}] "
-                        f"||r_r|| = {res_norm:.3e} | Rel = {rel_res:.3e}"
-                    )
+                    print(f"  [Increment {inc}/{n_inc} | Iter {it:2d}] ||r_r|| = {res_norm:.3e} | Rel = {rel_res:.3e}")
 
                 if rel_res <= self.tol:
                     break
@@ -326,9 +317,7 @@ class HyperReducedDynamicSolver:
         v_next = self.v_r + self.dt * (1.0 - self.gamma) * self.a_r
 
         # Constant linear parts of K_eff_r
-        K_eff_const = (1.0 - self.alpha_m) * self.a0 * self.model.M_r + (
-            1.0 - self.alpha_f
-        ) * self.a1 * self.model.C_r
+        K_eff_const = (1.0 - self.alpha_m) * self.a0 * self.model.M_r + (1.0 - self.alpha_f) * self.a1 * self.model.C_r
 
         # 2. Newton-Raphson Corrector Iterations
         nr_iters = 0
@@ -352,9 +341,7 @@ class HyperReducedDynamicSolver:
 
             # Dynamic residual vector:
             # R_dyn = f_ext + f_c - M_r * a_mid - C_r * v_mid - f_int_mid
-            R_dyn = (
-                f_total + f_c_mid - self.model.M_r @ a_mid - self.model.C_r @ v_mid - f_int_mid
-            )
+            R_dyn = f_total + f_c_mid - self.model.M_r @ a_mid - self.model.C_r @ v_mid - f_int_mid
             res_norm = float(np.linalg.norm(R_dyn))
 
             if res_norm / f_ref_norm <= self.nr_tol:
@@ -412,17 +399,9 @@ class HyperReducedDynamicSolver:
 
     def get_stats(self) -> HyperReducedSolverStats:
         """Returns comprehensive real-time execution statistics."""
-        avg_ms = (
-            (self._total_step_time / self.steps_completed) * 1000.0
-            if self.steps_completed > 0
-            else 0.0
-        )
+        avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
-        avg_nr = (
-            self._total_nr_iterations / self.steps_completed
-            if self.steps_completed > 0
-            else 0.0
-        )
+        avg_nr = self._total_nr_iterations / self.steps_completed if self.steps_completed > 0 else 0.0
 
         return HyperReducedSolverStats(
             sim_time=self.sim_time,
@@ -598,11 +577,7 @@ class HyperReducedDynamicRelaxationSolver:
         """
         t_start = time.perf_counter()
 
-        f_total = (
-            np.asarray(f_ext_r, dtype=np.float64).ravel()
-            if f_ext_r is not None
-            else self.model.f_r_base
-        )
+        f_total = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.model.f_r_base
         f_ref_norm = max(float(np.linalg.norm(f_total)), 1.0)
 
         # 1. Update displacement: u^{n+1} = u^n + dt * v^{n+1/2}
@@ -748,11 +723,7 @@ class HyperReducedDynamicRelaxationSolver:
 
     def get_stats(self) -> HyperReducedDynamicRelaxationStats:
         """Returns comprehensive real-time execution statistics."""
-        avg_ms = (
-            (self._total_step_time / self.steps_completed) * 1000.0
-            if self.steps_completed > 0
-            else 0.0
-        )
+        avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
 
         return HyperReducedDynamicRelaxationStats(
@@ -861,15 +832,9 @@ class HyperReducedQuasiStaticSolver:
         self.dt = float(dt)
         self.model.set_time_step(self.dt)
 
-        f_target = (
-            np.asarray(f_ext_r, dtype=np.float64).ravel()
-            if f_ext_r is not None
-            else self.model.f_r_base
-        )
+        f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.model.f_r_base
         if f_target.size != self.r:
-            raise ValueError(
-                f"Target load size ({f_target.size}) must match reduced dimension ({self.r})."
-            )
+            raise ValueError(f"Target load size ({f_target.size}) must match reduced dimension ({self.r}).")
         f_ref_norm = max(float(np.linalg.norm(f_target)), 1.0)
 
         u_r_prev = self.u_r.copy()
@@ -1008,17 +973,9 @@ class HyperReducedQuasiStaticSolver:
 
     def get_stats(self) -> HyperReducedSolverStats:
         """Returns execution performance and convergence telemetry."""
-        avg_ms = (
-            (self._total_step_time / self.steps_completed) * 1000.0
-            if self.steps_completed > 0
-            else 0.0
-        )
+        avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
-        avg_nr = (
-            self.total_nr_iterations / self.steps_completed
-            if self.steps_completed > 0
-            else 0.0
-        )
+        avg_nr = self.total_nr_iterations / self.steps_completed if self.steps_completed > 0 else 0.0
         f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
         strain_energy = float(0.5 * self.u_r.T @ f_int)
 

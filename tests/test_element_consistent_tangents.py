@@ -152,7 +152,12 @@ def rel(a: np.ndarray, b: np.ndarray) -> float:
 CR_STATES = [
     (60.0, [1.0, 2.0, -1.0], np.diag([1.10, 0.95, 1.02]), [0.3, -0.2, 0.5]),
     (90.0, [0.0, 0.0, 1.0], np.array([[1.05, 0.08, 0.00], [0.08, 0.92, 0.03], [0.00, 0.03, 1.15]]), [1.0, 0.0, 0.0]),
-    (120.0, [-1.0, 0.5, 2.0], np.array([[0.85, -0.10, 0.05], [-0.10, 1.20, 0.07], [0.05, 0.07, 1.00]]), [0.0, 2.0, -1.0]),
+    (
+        120.0,
+        [-1.0, 0.5, 2.0],
+        np.array([[0.85, -0.10, 0.05], [-0.10, 1.20, 0.07], [0.05, 0.07, 1.00]]),
+        [0.0, 2.0, -1.0],
+    ),
     (75.0, [1.0, 1.0, 1.0], np.array([[1.30, 0.15, 0.0], [0.15, 0.80, 0.0], [0.0, 0.0, 0.9]]), [0.0, 0.0, 0.0]),
 ]
 
@@ -290,7 +295,6 @@ class TestCorotationalConsistentTangent:
         Rb = block_diag_rot(rotation(110.0, [1.0, -2.0, 0.5]), 4)
         assert rel(k, Rb @ k0 @ Rb.T) < 1e-10
 
-
     @pytest.mark.parametrize("offset", [0.0, 100.0])
     def test_small_strain_energy_after_rigid_motion_far_from_origin(
         self, cr_element: Tet4Corotational, offset: float
@@ -394,10 +398,18 @@ class TestFbarPotential:
         domain, elem = fbar_domain(mesh, kind, nu)
         u0 = fbar_state(mesh)
         domain.update_state(u=u0)
-        e1, f1, K1 = domain.compute_strain_energy(), domain.assemble_internal_forces(), domain.assemble_tangent_stiffness_matrix()
+        e1, f1, K1 = (
+            domain.compute_strain_energy(),
+            domain.assemble_internal_forces(),
+            domain.assemble_tangent_stiffness_matrix(),
+        )
         # evaluate a different state in between, then come back
         elem.assemble_internal_forces(mesh, 0.5 * u0)
-        e2, f2, K2 = domain.compute_strain_energy(), domain.assemble_internal_forces(), domain.assemble_tangent_stiffness_matrix()
+        e2, f2, K2 = (
+            domain.compute_strain_energy(),
+            domain.assemble_internal_forces(),
+            domain.assemble_tangent_stiffness_matrix(),
+        )
         assert e1 == e2
         np.testing.assert_array_equal(f1, f2)
         np.testing.assert_array_equal(K1.toarray(), K2.toarray())
@@ -473,7 +485,9 @@ class TestFbarPotential:
         mesh = single_tet_mesh(X)
         domain, elem = fbar_domain(mesh, kind, nu)
         tl = Tet4TotalLagrangian(elem._material)
-        u = cr_displacement(X, 80.0, [0.0, 1.0, 1.0], np.array([[1.2, 0.1, 0.0], [0.1, 0.85, 0.0], [0.0, 0.0, 1.1]]), [1.0, 0, 0])
+        u = cr_displacement(
+            X, 80.0, [0.0, 1.0, 1.0], np.array([[1.2, 0.1, 0.0], [0.1, 0.85, 0.0], [0.0, 0.0, 1.1]]), [1.0, 0, 0]
+        )
         domain.update_state(u=u.ravel())
         k_tl, f_tl = tl.compute_nonlinear_force_and_tangent_stiffness(X, u)
         assert domain.compute_strain_energy() == pytest.approx(tl.compute_strain_energy(X, u), rel=1e-12)
@@ -484,7 +498,9 @@ class TestFbarPotential:
     def test_standalone_element_equals_total_lagrangian(self, kind: str, nu: float) -> None:
         X = irregular_tet(9)
         mat = make_material(kind, nu)
-        u = cr_displacement(X, 65.0, [1.0, 0.0, 1.0], np.array([[0.9, 0.05, 0.0], [0.05, 1.15, 0.1], [0.0, 0.1, 1.05]]), [0, 0, 2.0])
+        u = cr_displacement(
+            X, 65.0, [1.0, 0.0, 1.0], np.array([[0.9, 0.05, 0.0], [0.05, 1.15, 0.1], [0.0, 0.1, 1.05]]), [0, 0, 2.0]
+        )
         k_tl, f_tl = Tet4TotalLagrangian(mat).compute_nonlinear_force_and_tangent_stiffness(X, u)
         fb = Tet4Fbar(mat)
         k_fb, f_fb = fb.compute_nonlinear_force_and_tangent_stiffness(X, u)
@@ -494,7 +510,9 @@ class TestFbarPotential:
             Tet4TotalLagrangian(mat).compute_strain_energy(X, u), rel=1e-12
         )
         # standalone tangent is the FD Jacobian of the standalone force
-        k_fd = fd_jacobian(lambda v: fb.compute_nonlinear_force_and_tangent_stiffness(X, v.reshape(4, 3))[1], u.ravel(), 1e-6)
+        k_fd = fd_jacobian(
+            lambda v: fb.compute_nonlinear_force_and_tangent_stiffness(X, v.reshape(4, 3))[1], u.ravel(), 1e-6
+        )
         assert rel(k_fb, k_fd) < 1e-5
 
 
@@ -581,8 +599,13 @@ def solve_cantilever(elem_cls: type, nu: float, n_steps: int = 4, max_it: int = 
     P = 1.5 * L * 3.0 * E_SILICONE * I / L**3
     f_ext = NodalForce(node_indices=tip, force_vector=[0.0, 0.0, -P / len(tip)]).compute_force_vector(mesh.n_dofs)
     result = NonlinearStaticAnalysis(domain).solve(
-        dirichlet=dirichlet, f_ext=f_ext, n_steps=n_steps, nr_iterations=max_it, nr_tol=1e-11,
-        verbose=False, save_history=False,
+        dirichlet=dirichlet,
+        f_ext=f_ext,
+        n_steps=n_steps,
+        nr_iterations=max_it,
+        nr_tol=1e-11,
+        verbose=False,
+        save_history=False,
     )
     # Roundoff floor of the free residual: each force row is a sum of terms of size
     # |K_ij u_j|, so its absolute error is ~ eps sum_j |K_ij||u_j| (a pure Newton loop from
@@ -595,9 +618,7 @@ def solve_cantilever(elem_cls: type, nu: float, n_steps: int = 4, max_it: int = 
 
 
 @pytest.mark.parametrize("elem_cls,nu", [(Tet4Corotational, 0.35), (Tet4Fbar, 0.45)])
-def test_newton_quadratic_convergence_cantilever(
-    elem_cls: type, nu: float, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_newton_quadratic_convergence_cantilever(elem_cls: type, nu: float, monkeypatch: pytest.MonkeyPatch) -> None:
     rec = DecrementRecorder(monkeypatch)
     result, floor, tip_w, L = solve_cantilever(elem_cls, nu)
     assert result.converged, result.failure_reason

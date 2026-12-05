@@ -90,9 +90,7 @@ class Tet4Corotational(Tet4Base):
 
         return R, U
 
-    def extract_rotation(
-        self, node_coords: np.ndarray, u_nodes: np.ndarray
-    ) -> np.ndarray:
+    def extract_rotation(self, node_coords: np.ndarray, u_nodes: np.ndarray) -> np.ndarray:
         """
         Extracts the rigid-body rotation matrix R in SO(3) of the tetrahedron.
 
@@ -158,9 +156,7 @@ class Tet4Corotational(Tet4Base):
         k_tan = self._compute_consistent_tangent(V, H, R, U)
         return k_tan, f_int
 
-    def _compute_consistent_tangent(
-        self, V: float, H: np.ndarray, R: np.ndarray, U: np.ndarray
-    ) -> np.ndarray:
+    def _compute_consistent_tangent(self, V: float, H: np.ndarray, R: np.ndarray, U: np.ndarray) -> np.ndarray:
         """
         k_tan[(a,i),(b,k)] = V sum_{J,L} H_aJ A_iJkL H_bL,  A_iJkL = dP_iJ / dF_kL.
 
@@ -189,9 +185,7 @@ class Tet4Corotational(Tet4Base):
             [dU[:, 0, 0], dU[:, 1, 1], dU[:, 2, 2], 2 * dU[:, 0, 1], 2 * dU[:, 1, 2], 2 * dU[:, 2, 0]], axis=1
         )
         ds = de_v @ C.T
-        dsigma = np.stack(
-            [ds[:, [0, 3, 5]], ds[:, [3, 1, 4]], ds[:, [5, 4, 2]]], axis=1
-        )
+        dsigma = np.stack([ds[:, [0, 3, 5]], ds[:, [3, 1, 4]], ds[:, [5, 4, 2]]], axis=1)
         dP = np.einsum("ij,njk->nik", R, Om @ sigma + dsigma)  # (9 = kL, 3, 3 = iJ)
         A4 = dP.reshape(3, 3, 3, 3).transpose(2, 3, 0, 1)  # A[i, J, k, L]
         k = V * np.einsum("aJ,iJkL,bL->aibk", H, A4, H).reshape(12, 12)

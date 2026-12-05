@@ -22,9 +22,7 @@ def test_triangle_coords() -> np.ndarray:
 @pytest.fixture
 def hookean_material() -> Hookean:
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(
-        youngs_modulus=210000.0, poissons_ratio=0.3, mass_density=7.85e-9
-    )
+    params.set_from_youngs_poisson(youngs_modulus=210000.0, poissons_ratio=0.3, mass_density=7.85e-9)
     return Hookean(params)
 
 
@@ -46,9 +44,7 @@ def test_corotational_shell3_rigid_translation_invariance(
     u_rigid = np.zeros((3, 6), dtype=np.float64)
     u_rigid[:, :3] = [25.0, -15.0, 42.0]
 
-    K_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-        test_triangle_coords, u_rigid
-    )
+    K_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(test_triangle_coords, u_rigid)
 
     assert np.allclose(f_int, 0.0, atol=1e-8)
     assert np.allclose(K_tan, K_tan.T, atol=1e-8)
@@ -74,9 +70,7 @@ def test_corotational_shell3_rigid_rotation_invariance(
     for i in range(3):
         u_rigid[i, 3:] = rot_vec
 
-    K_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-        test_triangle_coords, u_rigid
-    )
+    K_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(test_triangle_coords, u_rigid)
 
     # 1. Spurious internal forces must be identically zero
     assert np.allclose(f_int, 0.0, atol=1e-7)
@@ -102,9 +96,7 @@ def test_corotational_shell3_small_strain_consistency(
 
     # At zero displacement, K_tan must equal linear stiffness K_0
     u_zero = np.zeros((3, 6), dtype=np.float64)
-    K_tan_0, f_int_0 = elem_corot.compute_nonlinear_force_and_tangent_stiffness(
-        test_triangle_coords, u_zero
-    )
+    K_tan_0, f_int_0 = elem_corot.compute_nonlinear_force_and_tangent_stiffness(test_triangle_coords, u_zero)
 
     assert np.allclose(f_int_0, 0.0, atol=1e-14)
     assert np.allclose(K_tan_0, K_0, atol=1e-8)
@@ -113,17 +105,13 @@ def test_corotational_shell3_small_strain_consistency(
     u_rot = np.zeros((3, 6), dtype=np.float64)
     u_rot[0, 3] = 1e-6
     u_rot[1, 4] = -1e-6
-    _, f_int_rot = elem_corot.compute_nonlinear_force_and_tangent_stiffness(
-        test_triangle_coords, u_rot
-    )
+    _, f_int_rot = elem_corot.compute_nonlinear_force_and_tangent_stiffness(test_triangle_coords, u_rot)
     assert np.allclose(f_int_rot, K_0 @ u_rot.ravel(), atol=1e-10)
 
     # For pure membrane stretching, f_int matches linear CST membrane forces to machine precision
     u_stretch = np.zeros((3, 6), dtype=np.float64)
     u_stretch[1, 0] = 1e-6  # stretch along edge 1-2
-    _, f_int_stretch = elem_corot.compute_nonlinear_force_and_tangent_stiffness(
-        test_triangle_coords, u_stretch
-    )
+    _, f_int_stretch = elem_corot.compute_nonlinear_force_and_tangent_stiffness(test_triangle_coords, u_stretch)
     assert np.allclose(f_int_stretch, K_0 @ u_stretch.ravel(), atol=1e-9)
 
 
@@ -141,9 +129,7 @@ def test_corotational_shell3_extract_element_rotation(
     for i in range(3):
         u_nodes[i, 3:] = rot_vec
 
-    R_extracted, Lambda_0, Lambda_def = elem.extract_element_rotation(
-        test_triangle_coords, u_nodes
-    )
+    R_extracted, Lambda_0, Lambda_def = elem.extract_element_rotation(test_triangle_coords, u_nodes)
 
     assert np.allclose(R_extracted, R_expected, atol=1e-12)
     assert np.isclose(np.linalg.det(R_extracted), 1.0)
@@ -196,9 +182,7 @@ def test_corotational_shell3_nonlinear_analysis_rotated_strip(
     tip_nodes = np.array([node_map[(Nx, iy)] for iy in range(Ny + 1)])
 
     dm = DirichletManager(domain.n_dofs)
-    dm.add_constraint(
-        DirichletConstraint(root_nodes, components=(0, 1, 2, 3, 4, 5), value=0.0)
-    )
+    dm.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2, 3, 4, 5), value=0.0))
 
     # Pull along rotated axis
     pull_dir = R_space @ np.array([1.0, 0.0, 0.0])
@@ -208,9 +192,7 @@ def test_corotational_shell3_nonlinear_analysis_rotated_strip(
         f_ext[tn * 6 : tn * 6 + 3] = (F_total / len(tip_nodes)) * pull_dir
 
     solver = NonlinearStaticAnalysis(domain)
-    res = solver.solve(
-        dm, f_ext, n_steps=3, nr_iterations=15, nr_tol=1e-4, verbose=False
-    )
+    res = solver.solve(dm, f_ext, n_steps=3, nr_iterations=15, nr_tol=1e-4, verbose=False)
 
     assert res.converged
     assert res.steps_completed == 3

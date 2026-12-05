@@ -25,9 +25,7 @@ class NonlinearDynamicResult:
     converged: bool  # True if all time steps converged
     steps_completed: int  # Number of successfully converged steps
     iteration_history: list[int] = field(default_factory=list)  # NR iterations per step
-    time_series_files: list[Path] = field(
-        default_factory=list
-    )  # Exported .vtu file paths
+    time_series_files: list[Path] = field(default_factory=list)  # Exported .vtu file paths
     steady_state_converged: bool = False  # True if early equilibrium stopping occurred
     steady_state_step: int | None = None  # Step index where steady state was reached
     friction_lag_history: list[int] = field(default_factory=list)  # lagging solves per step (contact)
@@ -97,15 +95,11 @@ class NonlinearDynamicAnalysis(Analysis):
               Provides strong damping of high-frequency oscillations.
         """
         if not (0.0 <= spectral_radius <= 1.0):
-            raise ValueError(
-                f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}"
-            )
+            raise ValueError(f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}")
 
         self.domain = domain
         self.damping = damping if damping is not None else RayleighDamping(0.0, 0.0)
-        self.linear_solver = (
-            linear_solver if linear_solver is not None else DirectSolver()
-        )
+        self.linear_solver = linear_solver if linear_solver is not None else DirectSolver()
         self.spectral_radius = float(spectral_radius)
 
         # Generalized-alpha algorithmic constants (Chung & Hulbert, 1993)
@@ -243,9 +237,7 @@ class NonlinearDynamicAnalysis(Analysis):
         u_p = manager.prescribed_values
 
         if len(free_dofs) == 0:
-            raise ValueError(
-                "All degrees of freedom are constrained. Nothing to solve."
-            )
+            raise ValueError("All degrees of freedom are constrained. Nothing to solve.")
 
         save_dir = Path(save_directory) if save_directory is not None else None
         created_internal_writer = False
@@ -432,11 +424,7 @@ class NonlinearDynamicAnalysis(Analysis):
         step_idx = initial_step
         step = 0
         current_dt = dt
-        max_allowed_steps = (
-            controller.max_total_steps
-            if (is_adaptive and controller is not None)
-            else n_steps
-        )
+        max_allowed_steps = controller.max_total_steps if (is_adaptive and controller is not None) else n_steps
 
         while True:
             if is_adaptive:
@@ -584,8 +572,22 @@ class NonlinearDynamicAnalysis(Analysis):
                             break
 
                         alpha = self._residual_backtracking(
-                            u_f_i, du_f, res_norm, u_f, v_f, a_f, u_full, v_full, a_full,
-                            free_dofs, f_ext_f, M_ff, C_ff, (a0, a1, a2, a3, a4, a5), alpha_m, alpha_f,
+                            u_f_i,
+                            du_f,
+                            res_norm,
+                            u_f,
+                            v_f,
+                            a_f,
+                            u_full,
+                            v_full,
+                            a_full,
+                            free_dofs,
+                            f_ext_f,
+                            M_ff,
+                            C_ff,
+                            (a0, a1, a2, a3, a4, a5),
+                            alpha_m,
+                            alpha_f,
                         )
                         if alpha is None:
                             if verbose:
@@ -625,9 +627,7 @@ class NonlinearDynamicAnalysis(Analysis):
                 elif writer is not None and hasattr(writer, "write"):
                     writer.write()
                 if verbose:
-                    print(
-                        f"[bold red]✗ Step {step} (t={t_current + current_dt:.4f}s) failed to converge.[/bold red]"
-                    )
+                    print(f"[bold red]✗ Step {step} (t={t_current + current_dt:.4f}s) failed to converge.[/bold red]")
                 return NonlinearDynamicResult(
                     time=np.array(time_points),
                     converged=False,
@@ -677,9 +677,9 @@ class NonlinearDynamicAnalysis(Analysis):
             saved_current_step = False
             should_save = False
             if is_adaptive:
-                should_save = (step % save_interval == 0 or t_current >= t_end - 1e-12)
+                should_save = step % save_interval == 0 or t_current >= t_end - 1e-12
             else:
-                should_save = (step % save_interval == 0 or step == n_steps)
+                should_save = step % save_interval == 0 or step == n_steps
 
             if writer is not None and should_save:
                 writer.add_timestep(
@@ -717,11 +717,7 @@ class NonlinearDynamicAnalysis(Analysis):
 
                 is_equilibrated = rel_res_static <= steady_state_tol
                 if kinetic_energy_tol is not None:
-                    rel_ke = (
-                        ke_current / max_kinetic_energy
-                        if max_kinetic_energy > 1e-14
-                        else 0.0
-                    )
+                    rel_ke = ke_current / max_kinetic_energy if max_kinetic_energy > 1e-14 else 0.0
                     is_equilibrated = is_equilibrated and (rel_ke <= kinetic_energy_tol)
 
                 if is_equilibrated:

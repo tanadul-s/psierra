@@ -26,9 +26,7 @@ class TestLinearSolvers:
         b = A @ x_exact
         return A, b, x_exact
 
-    def test_direct_solver(
-        self, sample_spd_system: tuple[spsp.csr_matrix, np.ndarray, np.ndarray]
-    ) -> None:
+    def test_direct_solver(self, sample_spd_system: tuple[spsp.csr_matrix, np.ndarray, np.ndarray]) -> None:
         A, b, x_exact = sample_spd_system
         solver = DirectSolver()
 
@@ -53,9 +51,7 @@ class TestLinearSolvers:
         x2 = solver.solve(A, b2)
         assert np.allclose(x2, x2_exact, atol=1e-12)
 
-    def test_conjugate_gradient_solver(
-        self, sample_spd_system: tuple[spsp.csr_matrix, np.ndarray, np.ndarray]
-    ) -> None:
+    def test_conjugate_gradient_solver(self, sample_spd_system: tuple[spsp.csr_matrix, np.ndarray, np.ndarray]) -> None:
         A, b, x_exact = sample_spd_system
         solver = ConjugateGradientSolver(tolerance=1e-9, max_iterations=1000)
 

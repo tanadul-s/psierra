@@ -70,9 +70,7 @@ def brain_clinical_setup():
     clamped_node_mask = mesh.nodes[:, 1] < -20.0
     clamped_nodes = np.where(clamped_node_mask)[0]
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0))
 
     return {
         "mesh": mesh,
@@ -96,10 +94,7 @@ class TestBrainShapeSensing:
         surf_nodes = mesh.surface.node_indices
         surf_pts = mesh.nodes[surf_nodes]
         cran_mask = (
-            (surf_pts[:, 2] > 45.0)
-            & (surf_pts[:, 1] > 5.0)
-            & (surf_pts[:, 1] < 55.0)
-            & (np.abs(surf_pts[:, 0]) < 30.0)
+            (surf_pts[:, 2] > 45.0) & (surf_pts[:, 1] > 5.0) & (surf_pts[:, 1] < 55.0) & (np.abs(surf_pts[:, 0]) < 30.0)
         )
         cran_nodes = surf_nodes[cran_mask]
         assert len(cran_nodes) >= 16
@@ -141,10 +136,7 @@ class TestBrainShapeSensing:
         surf_nodes = mesh.surface.node_indices
         surf_pts = mesh.nodes[surf_nodes]
         cran_mask = (
-            (surf_pts[:, 2] > 45.0)
-            & (surf_pts[:, 1] > 5.0)
-            & (surf_pts[:, 1] < 55.0)
-            & (np.abs(surf_pts[:, 0]) < 30.0)
+            (surf_pts[:, 2] > 45.0) & (surf_pts[:, 1] > 5.0) & (surf_pts[:, 1] < 55.0) & (np.abs(surf_pts[:, 0]) < 30.0)
         )
         cran_nodes = surf_nodes[cran_mask]
         sample_nodes = cran_nodes[np.linspace(0, len(cran_nodes) - 1, 16, dtype=int)]
@@ -178,9 +170,7 @@ class TestBrainShapeSensing:
         assert res.reduced_coordinates is not None
 
         # Reconstruct deep lesion target
-        recon_u_lesion = rom_solver.reconstruct_target_displacement(
-            res.reduced_coordinates, lesion_nodes
-        )
+        recon_u_lesion = rom_solver.reconstruct_target_displacement(res.reduced_coordinates, lesion_nodes)
         recon_lesion_shift = np.mean(recon_u_lesion, axis=0)
         lesion_error = float(np.linalg.norm(recon_lesion_shift - true_lesion_shift))
 
@@ -194,7 +184,7 @@ class TestBrainParameterIdentification:
     def test_closed_form_exact_modulus_recovery(self) -> None:
         """Verifies closed-form least-squares recovers true modulus to machine precision."""
         E_true = 3.0  # kPa
-        E_0 = 10.0    # Miscalibrated prior
+        E_0 = 10.0  # Miscalibrated prior
 
         # Simulated indentation depths and force response
         depths = np.array([0.5, 1.0, 1.5, 2.0, 2.5], dtype=np.float64)

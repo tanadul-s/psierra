@@ -94,7 +94,9 @@ def _term_distance(kind: str, P: np.ndarray) -> np.ndarray:
     return segment_segment_distance(P[:, 0], P[:, 1], P[:, 2], P[:, 3])
 
 
-def _fd_group_hessian(y: np.ndarray, members: list, s_hat: float, scale: float, h: float) -> tuple[np.ndarray, np.ndarray]:
+def _fd_group_hessian(
+    y: np.ndarray, members: list, s_hat: float, scale: float, h: float
+) -> tuple[np.ndarray, np.ndarray]:
     """Central second differences of E_G = scale Σ_k w_k b(d_k²) over the union of the group's vertices.
 
     Returns (local vertex indices (m,), Hessian (3m, 3m)). All perturbed states
@@ -159,8 +161,14 @@ def _two_sheets(alpha: float, seed: int = 0):
     XU = XU + [1.0, 1.0, 0.0]
     sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=np.arange(len(XL)))
     su = ContactSurface.from_arrays(XU, FU, vertex_nodes=len(XL) + np.arange(len(XU)), body_index=1)
-    sc = SurfaceContact([sl, su], self_contact=False, youngs_modulus=1.0, n_dofs=3 * (len(XL) + len(XU)),
-                        dhat_ratio=RHO, point_fraction=alpha)
+    sc = SurfaceContact(
+        [sl, su],
+        self_contact=False,
+        youngs_modulus=1.0,
+        n_dofs=3 * (len(XL) + len(XU)),
+        dhat_ratio=RHO,
+        point_fraction=alpha,
+    )
     dhat = sc.activation_distance
     XL[:, :2] += 0.02 * rng.standard_normal((len(XL), 2))
     XU[:, :2] += 0.02 * rng.standard_normal((len(XU), 2))
@@ -231,9 +239,7 @@ def _probe_over_sheet(where: tuple[float, float], gap_fraction: float = 0.4, rho
     return sc, x
 
 
-_PSD_CASES = (
-    [(name, a) for name in PATCHES + ["two_sheets"] for a in ALPHAS]
-)
+_PSD_CASES = [(name, a) for name in PATCHES + ["two_sheets"] for a in ALPHAS]
 
 
 @pytest.mark.parametrize(("name", "alpha"), _PSD_CASES)
@@ -294,8 +300,16 @@ def _synthetic_groups(n_v: int, rng: np.random.Generator, psd: bool) -> list[_Te
         Hs = np.einsum("nij,nkj->nik", A, A) if psd else A + np.swapaxes(A, 1, 2)
         z = np.zeros(n_terms)
         groups.append(
-            _TermGroup(value=z, gradient=np.zeros((n_terms, 3 * k)), hessian=Hs, dofs=np.zeros((n_terms, 3 * k), int),
-                       distance=z + 1.0, normal_force=z, vertices=verts, point_term=True)
+            _TermGroup(
+                value=z,
+                gradient=np.zeros((n_terms, 3 * k)),
+                hessian=Hs,
+                dofs=np.zeros((n_terms, 3 * k), int),
+                distance=z + 1.0,
+                normal_force=z,
+                vertices=verts,
+                point_term=True,
+            )
         )
     return groups
 
@@ -324,9 +338,13 @@ def _shell_contact() -> SurfaceContact:
     surfaces, x, _, _ = _patch("near_vertex")
     pad = 5
     shell = [
-        ContactSurface.from_arrays(s.reference_positions, s.faces, vertex_nodes=s.vertex_nodes + pad,
-                                   vertex_dofs=6 * (s.vertex_nodes + pad)[:, None] + np.arange(3),
-                                   body_index=s.body_index)
+        ContactSurface.from_arrays(
+            s.reference_positions,
+            s.faces,
+            vertex_nodes=s.vertex_nodes + pad,
+            vertex_dofs=6 * (s.vertex_nodes + pad)[:, None] + np.arange(3),
+            body_index=s.body_index,
+        )
         for s in surfaces
     ]
     return SurfaceContact(shell, self_contact=False, youngs_modulus=E_REF, n_dofs=6 * (len(x) + pad), dhat_ratio=RHO)
@@ -346,8 +364,10 @@ def test_point_grouping_matches_dense_reference(dofs: str, seed: int) -> None:
     K_ref = _dense_per_point(sc, groups, project=True)
     np.testing.assert_allclose(K, K_ref, rtol=0, atol=1e-11 * np.abs(K_ref).max())
     # Several buckets were exercised (points with different numbers of distinct vertices).
-    counts = {len(np.unique(np.concatenate([v for g in groups for v in g.vertices if v[0] == p])))
-              for p in {int(v[0]) for g in groups for v in g.vertices}}
+    counts = {
+        len(np.unique(np.concatenate([v for g in groups for v in g.vertices if v[0] == p])))
+        for p in {int(v[0]) for g in groups for v in g.vertices}
+    }
     assert len(counts) >= 2
     if dofs == "shell6":
         used = np.unique(np.nonzero(K)[0])
@@ -368,8 +388,9 @@ def test_point_grouping_is_exact_when_every_group_sum_is_psd(seed: int) -> None:
             d = sc.vertex_dofs[verts].ravel()
             plain[np.ix_(d, d)] += h
     np.testing.assert_allclose(K, plain, rtol=0, atol=1e-11 * np.abs(plain).max())
-    np.testing.assert_allclose(_dense_per_point(sc, groups, project=False), plain, rtol=0,
-                               atol=1e-12 * np.abs(plain).max())
+    np.testing.assert_allclose(
+        _dense_per_point(sc, groups, project=False), plain, rtol=0, atol=1e-12 * np.abs(plain).max()
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -447,7 +468,9 @@ def test_newton_matrix_empty_active_set() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["rotated", "near_vertex", "near_edge", "partial_overlap", "self_contact", "two_sheets"])
+@pytest.mark.parametrize(
+    "name", ["rotated", "near_vertex", "near_edge", "partial_overlap", "self_contact", "two_sheets"]
+)
 def test_per_point_curvature_is_closer_to_exact_than_per_term(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """α = 1 (default). Curvature ratio r(d) = dᵀKd / dᵀ∇²E_c d (FD of the gradient) over 20 random
     directions on the loaded vertices.
@@ -494,8 +517,9 @@ def test_per_point_curvature_is_closer_to_exact_than_per_term(name: str, monkeyp
     ),
 )
 @pytest.mark.parametrize("name", ["near_vertex", "two_sheets"])
-def test_blend_newton_matrix_is_as_close_to_exact_as_point_term_only(name: str,
-                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+def test_blend_newton_matrix_is_as_close_to_exact_as_point_term_only(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sc, x = _config(name, 0.5)
     K = sc.compute_hessian(x).toarray()
     H = _unprojected_hessian(sc, x, monkeypatch)
@@ -533,8 +557,12 @@ def _one_barrier_block(sc: SurfaceContact, i: int, g: float) -> np.ndarray:
 
 
 # Generic positions: no sheet vertex within d̂ of the probe vertex, no feature tie.
-GENERIC = {"face_centroid": (4.0 + 2.0 / 3.0, 4.0 + 1.0 / 3.0), "near_edge": (4.3, 4.02),
-           "near_diag_edge": (4.4, 4.43), "generic": (4.17, 4.61)}
+GENERIC = {
+    "face_centroid": (4.0 + 2.0 / 3.0, 4.0 + 1.0 / 3.0),
+    "near_edge": (4.3, 4.02),
+    "near_diag_edge": (4.4, 4.43),
+    "generic": (4.17, 4.61),
+}
 
 
 @pytest.mark.parametrize("where", list(GENERIC))
@@ -587,7 +615,7 @@ def test_exact_hessian_at_feature_ties_matches_fd(where: tuple, monkeypatch: pyt
         xp, xm = x.copy(), x.copy()
         xp[i, k] += eps
         xm[i, k] -= eps
-        H_fd[:, k] = (sc.compute_gradient(xp) - sc.compute_gradient(xm))[3 * i:3 * i + 3] / (2.0 * eps)
+        H_fd[:, k] = (sc.compute_gradient(xp) - sc.compute_gradient(xm))[3 * i : 3 * i + 3] / (2.0 * eps)
     d = slice(3 * i, 3 * i + 3)
     np.testing.assert_allclose(H[d, d], H_fd, rtol=0, atol=1e-5 * np.abs(H_fd).max())
 
@@ -611,8 +639,9 @@ def _slit_block():
 
     nx, ny, nz = 2, 8, 5
     grid = pv.ImageData(dimensions=(nx + 1, ny + 1, nz + 1), spacing=(0.5, 0.5, 0.2))
-    keep = [i + nx * (j + ny * k) for k in range(nz) for j in range(ny) for i in range(nx)
-            if not (k == 3 and 1 <= j < 7)]
+    keep = [
+        i + nx * (j + ny * k) for k in range(nz) for j in range(ny) for i in range(nx) if not (k == 3 and 1 <= j < 7)
+    ]
     ug = pv.UnstructuredGrid(grid.extract_cells(keep).triangulate()).clean()
     mesh = VolumetricMesh(ug)
     mat = NeoHookean(iso(1.0e3, 0.35))

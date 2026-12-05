@@ -71,9 +71,7 @@ class TestHyperReducedQuasiStaticSolver:
         A, b = ECSWTrainingMatrix.build(domain=domain, basis=basis, snapshots=snap)
         rid = ECSWOptimizer(tolerance=0.03, verbose=False).optimize(A, b)
 
-        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-            domain.assemble_mass_matrix()
-        )
+        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(domain.assemble_mass_matrix())
 
         model = HyperReducedECSWModel(
             domain=domain,
@@ -133,9 +131,7 @@ class TestHyperReducedQuasiStaticSolver:
         A, b = ECSWTrainingMatrix.build(domain=domain, basis=basis, snapshots=snap)
         rid = ECSWOptimizer(tolerance=0.03, verbose=False).optimize(A, b)
 
-        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-            domain.assemble_mass_matrix()
-        )
+        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(domain.assemble_mass_matrix())
 
         model = HyperReducedECSWModel(
             domain=domain,
@@ -185,9 +181,7 @@ class TestHyperReducedQuasiStaticSolver:
         A, b = ECSWTrainingMatrix.build(domain=domain, basis=basis, snapshots=snap)
         rid = ECSWOptimizer(tolerance=0.04, verbose=False).optimize(A, b)
 
-        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-            domain.assemble_mass_matrix()
-        )
+        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(domain.assemble_mass_matrix())
 
         return HyperReducedECSWModel(
             domain=domain,

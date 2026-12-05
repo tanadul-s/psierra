@@ -217,8 +217,10 @@ class XdmfWriter:
         vel_arr: np.ndarray | None = None
         if velocity is not None:
             vel_arr = np.asarray(velocity, dtype=np.float64)
-        elif domain is not None and hasattr(domain, "v") and (
-            np.any(domain.v != 0.0) or (hasattr(domain, "a") and np.any(domain.a != 0.0))
+        elif (
+            domain is not None
+            and hasattr(domain, "v")
+            and (np.any(domain.v != 0.0) or (hasattr(domain, "a") and np.any(domain.a != 0.0)))
         ):
             vel_arr = np.asarray(domain.v, dtype=np.float64)
 
@@ -241,8 +243,10 @@ class XdmfWriter:
         acc_arr: np.ndarray | None = None
         if acceleration is not None:
             acc_arr = np.asarray(acceleration, dtype=np.float64)
-        elif domain is not None and hasattr(domain, "a") and (
-            (hasattr(domain, "v") and np.any(domain.v != 0.0)) or np.any(domain.a != 0.0)
+        elif (
+            domain is not None
+            and hasattr(domain, "a")
+            and ((hasattr(domain, "v") and np.any(domain.v != 0.0)) or np.any(domain.a != 0.0))
         ):
             acc_arr = np.asarray(domain.a, dtype=np.float64)
 
@@ -416,9 +420,7 @@ class XdmfWriter:
         for s in self.steps:
             lines.append(f'      <Grid Name="Step_{s.step_index:06d}" GridType="Uniform">')
             lines.append(f'        <Time Value="{s.time:.6e}"/>')
-            lines.append(
-                f'        <Topology TopologyType="{top_type}" NumberOfElements="{n_elem}">'
-            )
+            lines.append(f'        <Topology TopologyType="{top_type}" NumberOfElements="{n_elem}">')
             lines.append(
                 f'          <DataItem Format="HDF" DataType="Int" Dimensions="{n_elem} {self.mesh.elements.shape[1]}">'
             )
@@ -426,9 +428,7 @@ class XdmfWriter:
             lines.append("          </DataItem>")
             lines.append("        </Topology>")
             lines.append('        <Geometry GeometryType="XYZ">')
-            lines.append(
-                f'          <DataItem Format="HDF" DataType="Float" Precision="8" Dimensions="{n_nodes} 3">'
-            )
+            lines.append(f'          <DataItem Format="HDF" DataType="Float" Precision="8" Dimensions="{n_nodes} 3">')
             lines.append(f"            {h5_filename}:/mesh/geometry")
             lines.append("          </DataItem>")
             lines.append("        </Geometry>")
@@ -440,7 +440,7 @@ class XdmfWriter:
                 lines.append(
                     f'          <DataItem Format="HDF" DataType="Float" Precision="8" Dimensions="{attr["dims"]}">'
                 )
-                lines.append(f'            {h5_filename}:{s.h5_step_path}/{attr["dataset_name"]}')
+                lines.append(f"            {h5_filename}:{s.h5_step_path}/{attr['dataset_name']}")
                 lines.append("          </DataItem>")
                 lines.append("        </Attribute>")
 

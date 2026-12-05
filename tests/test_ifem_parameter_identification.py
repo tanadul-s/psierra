@@ -245,12 +245,14 @@ class TestMultiParameterIdentification:
             E = p["youngs_modulus"]
             nu = p["poissons_ratio"]
             # 4 synthetic measurement channels
-            return np.array([
-                E * 0.1,
-                E * 0.2,
-                E * nu * 0.05,
-                E * nu * 0.10,
-            ])
+            return np.array(
+                [
+                    E * 0.1,
+                    E * 0.2,
+                    E * nu * 0.05,
+                    E * nu * 0.10,
+                ]
+            )
 
         exp_data = forward({"youngs_modulus": E_truth, "poissons_ratio": nu_truth})
 
@@ -388,4 +390,3 @@ class TestAdversarialAndErrorHandling:
         res = identifier.identify(np.array([depth_true]), eval_depth)
         assert res.success is True
         assert np.isclose(res.parameters["E"], E_truth, rtol=1e-3)
-

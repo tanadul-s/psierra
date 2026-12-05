@@ -52,7 +52,7 @@ def main() -> None:
     base_iso.set_from_youngs_poisson(
         youngs_modulus=15.0e3,  # 15000 Pa (g/(mm·s²))
         poissons_ratio=0.45,
-        mass_density=1040e-6,   # g/mm³ (1040 kg/m³)
+        mass_density=1040e-6,  # g/mm³ (1040 kg/m³)
     )
     mu0 = base_iso.shear_modulus
     k0 = base_iso.bulk_modulus
@@ -64,10 +64,10 @@ def main() -> None:
 
     # 2. Instantiating Models
     console.print("\n[bold yellow][2/3] Configuring Diverse Constitutive Laws[/bold yellow]")
-    
+
     # Model 1: Hookean
     mat_hooke = Hookean(base_iso)
-    
+
     # Model 2: Neo-Hookean
     mat_neo = NeoHookean(base_iso)
 

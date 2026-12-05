@@ -59,24 +59,18 @@ class TestTet4Corotational:
         np.testing.assert_allclose(U_calc, U_true, atol=1e-12)
         assert np.isclose(np.linalg.det(R_calc), 1.0, atol=1e-12)
 
-    def test_rigid_translation_invariance(
-        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_rigid_translation_invariance(self, unit_tet_coords: np.ndarray, hookean_material: Hookean) -> None:
         """Verifies exact zero internal force under finite 3D rigid body translation."""
         elem = Tet4Corotational(hookean_material)
         t_vec = np.array([12.5, -45.0, 88.2], dtype=np.float64)
         u_nodes = np.tile(t_vec, (4, 1))
 
-        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-            unit_tet_coords, u_nodes
-        )
+        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u_nodes)
 
         # Rigid translation must produce exactly zero internal force
         np.testing.assert_allclose(f_int, np.zeros(12), atol=1e-12)
 
-    def test_rigid_rotation_invariance(
-        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_rigid_rotation_invariance(self, unit_tet_coords: np.ndarray, hookean_material: Hookean) -> None:
         """
         Verifies that finite rigid body rotations produce zero internal force,
         eliminating the artificial volume inflation of small-strain linear elasticity.
@@ -99,13 +93,13 @@ class TestTet4Corotational:
             R_extracted = elem_corot.extract_rotation(unit_tet_coords, u_rot)
             np.testing.assert_allclose(R_extracted, R_target, atol=1e-12)
 
-            k_tan, f_int_corot = elem_corot.compute_nonlinear_force_and_tangent_stiffness(
-                unit_tet_coords, u_rot
-            )
+            k_tan, f_int_corot = elem_corot.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u_rot)
 
             # Corotational internal forces MUST be machine zero under pure rotation
             np.testing.assert_allclose(
-                f_int_corot, np.zeros(12), atol=1e-11,
+                f_int_corot,
+                np.zeros(12),
+                atol=1e-11,
                 err_msg=f"Tet4Corotational produced non-zero force at {angle_deg} deg",
             )
 
@@ -116,9 +110,7 @@ class TestTet4Corotational:
                 "Linear Hookean should demonstrate large unphysical artificial force"
             )
 
-    def test_rotated_strain_equivariance(
-        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_rotated_strain_equivariance(self, unit_tet_coords: np.ndarray, hookean_material: Hookean) -> None:
         """
         Verifies frame indifference (objectivity): rotating a strained element
         results in identically rotated internal force vectors.
@@ -129,9 +121,7 @@ class TestTet4Corotational:
         u_stretch = np.zeros_like(unit_tet_coords)
         u_stretch[:, 0] = unit_tet_coords[:, 0] * 0.05  # 5% stretch
 
-        _, f_ref = elem.compute_nonlinear_force_and_tangent_stiffness(
-            unit_tet_coords, u_stretch
-        )
+        _, f_ref = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u_stretch)
 
         # Rotate by 60 degrees around Z axis
         rot = Rotation.from_euler("z", 60.0, degrees=True)
@@ -141,9 +131,7 @@ class TestTet4Corotational:
         x_rot = (unit_tet_coords + u_stretch) @ R.T
         u_rot = x_rot - unit_tet_coords
 
-        _, f_rot = elem.compute_nonlinear_force_and_tangent_stiffness(
-            unit_tet_coords, u_rot
-        )
+        _, f_rot = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u_rot)
 
         # Rotated reference force MUST match corotational internal force
         f_expected = R_blk @ f_ref
@@ -168,9 +156,7 @@ class TestTet4Corotational:
         u_def = (unit_tet_coords * 1.05) @ R.T - unit_tet_coords
         x = unit_tet_coords + u_def
 
-        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-            unit_tet_coords, u_def
-        )
+        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u_def)
 
         # 1. Exact symmetry
         np.testing.assert_allclose(k_tan, k_tan.T, atol=1e-12)
@@ -189,9 +175,7 @@ class TestTet4Corotational:
             ww = (x @ (Om @ Om).T).ravel()
             np.testing.assert_allclose(w @ k_tan @ w, -f_int @ ww, rtol=1e-10, atol=1e-10 * scale)
 
-    def test_tangent_matches_finite_differences(
-        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_tangent_matches_finite_differences(self, unit_tet_coords: np.ndarray, hookean_material: Hookean) -> None:
         """k_tan = d f_int / d u by central differences under large rotation."""
         elem = Tet4Corotational(hookean_material)
         rng = np.random.default_rng(4)
@@ -209,9 +193,7 @@ class TestTet4Corotational:
             k_fd[:, i] = (fp - fm) / (2.0 * h)
         assert np.linalg.norm(k_tan - k_fd) / np.linalg.norm(k_fd) < 1e-6
 
-    def test_inversion_detection(
-        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_inversion_detection(self, unit_tet_coords: np.ndarray, hookean_material: Hookean) -> None:
         """Verifies that an inverted element (det(F) <= 0) raises ValueError."""
         elem = Tet4Corotational(hookean_material)
 
@@ -220,13 +202,9 @@ class TestTet4Corotational:
         u_invert[3, 2] = -2.0  # Moves Z from +1.0 to -1.0
 
         with pytest.raises(ValueError, match="Element inversion detected in Tet4Corotational"):
-            elem.compute_nonlinear_force_and_tangent_stiffness(
-                unit_tet_coords, u_invert
-            )
+            elem.compute_nonlinear_force_and_tangent_stiffness(unit_tet_coords, u_invert)
 
-    def test_corotational_stress_and_strain(
-        self, unit_tet_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_corotational_stress_and_strain(self, unit_tet_coords: np.ndarray, hookean_material: Hookean) -> None:
         """Verifies Cauchy stress and engineering strain calculation."""
         elem = Tet4Corotational(hookean_material)
 
@@ -235,9 +213,7 @@ class TestTet4Corotational:
         R = rot.as_matrix()
         u_rot = unit_tet_coords @ R.T - unit_tet_coords
 
-        sigma_zero, eps_zero, R_extracted = elem.compute_corotational_stress(
-            unit_tet_coords, u_rot
-        )
+        sigma_zero, eps_zero, R_extracted = elem.compute_corotational_stress(unit_tet_coords, u_rot)
         np.testing.assert_allclose(sigma_zero, np.zeros((3, 3)), atol=1e-11)
         np.testing.assert_allclose(eps_zero, np.zeros((3, 3)), atol=1e-11)
         np.testing.assert_allclose(R_extracted, R, atol=1e-12)

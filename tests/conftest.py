@@ -221,4 +221,3 @@ def single_element_tet10_mesh(regular_tet10_coords: np.ndarray) -> VolumetricMes
     cell_types = np.array([pv.CellType.QUADRATIC_TETRA], dtype=np.uint8)
     ugrid = pv.UnstructuredGrid(cells, cell_types, regular_tet10_coords)
     return VolumetricMesh(ugrid)
-

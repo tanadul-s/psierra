@@ -24,12 +24,8 @@ def create_coo_sparsity_indices(
     n_elems, n_elem_dofs = element_dofs.shape
 
     # Broadcast element DOFs to create local grid (N_elems, n_elem_dofs, n_elem_dofs)
-    rows = np.broadcast_to(
-        element_dofs[:, :, None], (n_elems, n_elem_dofs, n_elem_dofs)
-    ).reshape(-1)
-    cols = np.broadcast_to(
-        element_dofs[:, None, :], (n_elems, n_elem_dofs, n_elem_dofs)
-    ).reshape(-1)
+    rows = np.broadcast_to(element_dofs[:, :, None], (n_elems, n_elem_dofs, n_elem_dofs)).reshape(-1)
+    cols = np.broadcast_to(element_dofs[:, None, :], (n_elems, n_elem_dofs, n_elem_dofs)).reshape(-1)
 
     return rows, cols
 

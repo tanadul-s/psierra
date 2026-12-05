@@ -77,14 +77,21 @@ def _probe(p: np.ndarray, up: float = 2.0) -> tuple[np.ndarray, np.ndarray]:
     return np.array([p, p + [0.7, 0.0, up], p + [0.0, 0.7, up]]), np.array([[0, 2, 1]])
 
 
-def _probe_model(XL: np.ndarray, FL: np.ndarray, p_xy: tuple, gap_fraction: float, rho: float, alpha: float = 1.0,
-                 z0: float = 0.0):
+def _probe_model(
+    XL: np.ndarray, FL: np.ndarray, p_xy: tuple, gap_fraction: float, rho: float, alpha: float = 1.0, z0: float = 0.0
+):
     """Lower sheet + probe triangle whose vertex 0 is at (p_xy, z0 + gap), gap = gap_fraction · d̂."""
     XU, FU = _probe(np.array([p_xy[0], p_xy[1], 0.0]))
     sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=np.arange(len(XL)))
     su = ContactSurface.from_arrays(XU, FU, vertex_nodes=len(XL) + np.arange(3), body_index=1)
-    sc = SurfaceContact([sl, su], self_contact=False, youngs_modulus=E_REF, n_dofs=3 * (len(XL) + 3),
-                        dhat_ratio=rho, point_fraction=alpha)
+    sc = SurfaceContact(
+        [sl, su],
+        self_contact=False,
+        youngs_modulus=E_REF,
+        n_dofs=3 * (len(XL) + 3),
+        dhat_ratio=rho,
+        point_fraction=alpha,
+    )
     dhat = sc.activation_distance
     XU[:, 2] += z0 + gap_fraction * dhat
     x = np.vstack([XL, XU])
@@ -138,7 +145,9 @@ def test_point_term_over_flat_patch_is_one_barrier(where: str, gap_fraction: flo
     assert ref.point_term(x, i, False, dhat) == pytest.approx(barrier(np.array([g * g]), dhat**2)[0][0], rel=1e-12)
 
 
-@pytest.mark.parametrize("where", ["x_edge_mid", "y_edge_mid", "diag_edge_mid", "face_centroid", "near_edge", "generic"])
+@pytest.mark.parametrize(
+    "where", ["x_edge_mid", "y_edge_mid", "diag_edge_mid", "face_centroid", "near_edge", "generic"]
+)
 def test_total_force_on_probe_vertex_is_position_independent(where: str) -> None:
     """Public API, no attribution: where no lower vertex is within d̂ of the probe triangle,
     the total force on the probe vertex is the one-barrier force (positions above or near a
@@ -146,7 +155,7 @@ def test_total_force_on_probe_vertex_is_position_independent(where: str) -> None
     XL, FL = grid_sheet(8, 8, 1.0, diagonal="same")
     sc, x, i, dhat, _ = _probe_model(XL, FL, FLAT_POSITIONS[where], 0.3, rho=0.1)
     # Precondition: every lower vertex is farther than d̂ from the probe triangle.
-    t = x[i:i + 3]
+    t = x[i : i + 3]
     d = point_triangle_distance(XL, *(np.repeat(t[k][None], len(XL), 0) for k in range(3)))
     assert d.min() > dhat
     g = 0.3 * dhat
@@ -154,7 +163,7 @@ def test_total_force_on_probe_vertex_is_position_independent(where: str) -> None
     f = -sc.compute_gradient(x).reshape(-1, 3)
     assert f[i, 2] == pytest.approx(-dE1 * 2.0 * g, rel=1e-10)
     assert np.abs(f[i, :2]).max() <= 1e-10 * f[i, 2]
-    assert np.abs(f[i + 1:i + 3]).max() == 0.0  # the far vertices carry nothing
+    assert np.abs(f[i + 1 : i + 3]).max() == 0.0  # the far vertices carry nothing
 
 
 # ---------------------------------------------------------------------------
@@ -171,8 +180,14 @@ def _sheet_on_sheet(offset: tuple, alpha: float, gap_fraction: float = 0.4):
     XU = XU + [3.0 + offset[0], 3.0 + offset[1], 0.0]
     sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=np.arange(len(XL)))
     su = ContactSurface.from_arrays(XU, FU, vertex_nodes=len(XL) + np.arange(len(XU)), body_index=1)
-    sc = SurfaceContact([sl, su], self_contact=False, youngs_modulus=E_REF, n_dofs=3 * (len(XL) + len(XU)),
-                        dhat_ratio=0.1, point_fraction=alpha)
+    sc = SurfaceContact(
+        [sl, su],
+        self_contact=False,
+        youngs_modulus=E_REF,
+        n_dofs=3 * (len(XL) + len(XU)),
+        dhat_ratio=0.1,
+        point_fraction=alpha,
+    )
     g = gap_fraction * sc.activation_distance
     XU[:, 2] = g
     x = np.vstack([XL, XU])
@@ -217,8 +232,14 @@ def test_sheet_on_sheet_blend_matches_reference(offset: tuple) -> None:
     XU = XU + [2.0 + offset[0], 2.0 + offset[1], 0.0]
     sl = ContactSurface.from_arrays(XL, FL, vertex_nodes=np.arange(len(XL)))
     su = ContactSurface.from_arrays(XU, FU, vertex_nodes=len(XL) + np.arange(len(XU)), body_index=1)
-    sc = SurfaceContact([sl, su], self_contact=False, youngs_modulus=E_REF, n_dofs=3 * (len(XL) + len(XU)),
-                        dhat_ratio=0.1, point_fraction=0.5)
+    sc = SurfaceContact(
+        [sl, su],
+        self_contact=False,
+        youngs_modulus=E_REF,
+        n_dofs=3 * (len(XL) + len(XU)),
+        dhat_ratio=0.1,
+        point_fraction=0.5,
+    )
     XU[:, 2] = 0.4 * sc.activation_distance
     x = np.vstack([XL, XU])
     sc.update_candidates(x)
@@ -335,8 +356,9 @@ def _folded_strip(gap: float, nx: int = 4, ny: int = 3):
     edges are vertical and of length ``gap``.
     """
     bottom = np.array([[i, j, 0.0] for i in range(nx + 1) for j in range(ny + 1)], dtype=float)
-    top = np.array([[i + (0.0 if i == nx else 0.45 * i / nx), j, gap] for i in range(nx + 1) for j in range(ny + 1)],
-                   dtype=float)
+    top = np.array(
+        [[i + (0.0 if i == nx else 0.45 * i / nx), j, gap] for i in range(nx + 1) for j in range(ny + 1)], dtype=float
+    )
     X = np.vstack([bottom, top])
     nb = len(bottom)
     idx_b = np.arange(nb).reshape(nx + 1, ny + 1)
@@ -363,8 +385,9 @@ def test_folded_sheet_short_fold_edges_have_no_star_terms(alpha: float) -> None:
     dhat0 = 0.3 * s0.mean_edge_length
     X, F = _folded_strip(0.3 * dhat0)
     s = ContactSurface.from_arrays(X, F)
-    sc = SurfaceContact([s], self_contact=True, youngs_modulus=E_REF, n_dofs=3 * len(X), dhat_ratio=0.3,
-                        point_fraction=alpha)
+    sc = SurfaceContact(
+        [s], self_contact=True, youngs_modulus=E_REF, n_dofs=3 * len(X), dhat_ratio=0.3, point_fraction=alpha
+    )
     dhat = sc.activation_distance
     assert s.mean_edge_length < s0.mean_edge_length  # d̂ shrinks with the fold edges; still > fold edge
     ref = ImprovedMaxReference([(X, F, np.arange(len(X)))])
@@ -374,7 +397,9 @@ def test_folded_sheet_short_fold_edges_have_no_star_terms(alpha: float) -> None:
     # Precondition: some star member of a vertex is within d̂ (neighbour across a short edge,
     # or the opposite edge of a face containing x) and would be active if it were not excluded.
     near_star = [
-        (i, y) for i in range(len(X)) for y in ref.star_vertices[i]
+        (i, y)
+        for i in range(len(X))
+        for y in ref.star_vertices[i]
         if y != i and np.linalg.norm(X[i] - X[y]) < dhat and ref.interior_vertex[y]
     ]
     assert near_star
@@ -430,8 +455,9 @@ def test_flat_sheet_with_short_edges_matches_reference() -> None:
     X, F = _sheet_with_narrow_column(0.05)
     s = ContactSurface.from_arrays(X, F)
     for alpha in (1.0, 0.5):
-        sc = SurfaceContact([s], self_contact=True, youngs_modulus=E_REF, n_dofs=3 * len(X), dhat_ratio=0.1,
-                            point_fraction=alpha)
+        sc = SurfaceContact(
+            [s], self_contact=True, youngs_modulus=E_REF, n_dofs=3 * len(X), dhat_ratio=0.1, point_fraction=alpha
+        )
         sc.update_candidates(X)
         ref = ImprovedMaxReference([(X, F, np.arange(len(X)))])
         E = sc.compute_energy(X)
@@ -473,12 +499,12 @@ def test_energy_is_c1_along_path_across_edges_and_vertex(alpha: float, direction
 
     def state(tau: float) -> np.ndarray:
         x = x0.copy()
-        x[i:i + 3] += tau * v
+        x[i : i + 3] += tau * v
         return x
 
     span = 0.6
     dx = np.zeros_like(x0)
-    dx[i:i + 3] = 2.0 * span * v
+    dx[i : i + 3] = 2.0 * span * v
     sc.update_candidates(state(-span), dx)  # one swept candidate set for the whole path
 
     def G(tau: float) -> np.ndarray:
@@ -559,8 +585,14 @@ def test_concave_valley_overestimates_max_by_paper_bound(theta_deg: float, px: f
     E_edge, _ = _one_barrier(sc, i, g * g)
     assert e[i] == pytest.approx(2.0 * E_max - E_edge, rel=1e-11)
     overestimate = e[i] / E_max - 1.0
-    expected = {(5.0, 0.3): 4.6528e-3, (5.0, 0.7): 2.4862e-2, (15.0, 0.3): 4.0741e-2, (15.0, 0.7): 1.9548e-1,
-                (30.0, 0.3): 1.4931e-1, (30.0, 0.7): 5.3669e-1}[(theta_deg, gap_fraction)]
+    expected = {
+        (5.0, 0.3): 4.6528e-3,
+        (5.0, 0.7): 2.4862e-2,
+        (15.0, 0.3): 4.0741e-2,
+        (15.0, 0.7): 1.9548e-1,
+        (30.0, 0.3): 1.4931e-1,
+        (30.0, 0.7): 5.3669e-1,
+    }[(theta_deg, gap_fraction)]
     assert overestimate == pytest.approx(expected, rel=1e-4)
 
 
@@ -581,8 +613,9 @@ def _parallel_edges(d: float):
 
 def _one_sided_derivatives(alpha: float) -> tuple[float, float]:
     surfaces, x0 = _parallel_edges(0.0)
-    sc = SurfaceContact(surfaces, self_contact=False, youngs_modulus=E_REF, n_dofs=18, dhat_ratio=0.05,
-                        point_fraction=alpha)
+    sc = SurfaceContact(
+        surfaces, self_contact=False, youngs_modulus=E_REF, n_dofs=18, dhat_ratio=0.05, point_fraction=alpha
+    )
     x = x0.copy()
     x[3:, 2] += 0.5 * sc.activation_distance
     sc.update_candidates(x)

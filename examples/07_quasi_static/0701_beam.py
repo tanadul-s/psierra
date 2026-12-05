@@ -40,9 +40,7 @@ from psierra.analysis import QuasiStaticAnalysis
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0701: Viscoelastic Quasi-Static Beam Bending"
-    )
+    parser = argparse.ArgumentParser(description="Example 0701: Viscoelastic Quasi-Static Beam Bending")
     parser.add_argument(
         "--total-time",
         type=float,
@@ -139,7 +137,7 @@ def run_quasistatic_beam(
     M = domain.assemble_mass_matrix()
     f_ext = gravity.compute_force_vector(M)
 
-    case_tag = f"visco_g{int(g1*100)}_tau{int(tau1*1000)}"
+    case_tag = f"visco_g{int(g1 * 100)}_tau{int(tau1 * 1000)}"
     run_out_dir = output_dir / case_tag
     run_out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -153,7 +151,9 @@ def run_quasistatic_beam(
         history_disp.append(u_mag)
 
     if verbose:
-        console.print(f"  • Running QuasiStatic: [bold cyan]{case_tag}[/bold cyan] (g1={g1:.2f}, tau1={tau1:.2f}s, T={total_time:.2f}s)")
+        console.print(
+            f"  • Running QuasiStatic: [bold cyan]{case_tag}[/bold cyan] (g1={g1:.2f}, tau1={tau1:.2f}s, T={total_time:.2f}s)"
+        )
 
     t0 = time.perf_counter()
     solver = QuasiStaticAnalysis(domain)
@@ -297,7 +297,9 @@ def main() -> None:
         table.add_row("Solver Runtime", f"{res['runtime_s']:.2f} s")
         table.add_row("ParaView Trajectory", str(res["output_path"]))
         console.print(table)
-        console.print(f"\n[bold green]✓ Quasi-static simulation complete. Dataset saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n")
+        console.print(
+            f"\n[bold green]✓ Quasi-static simulation complete. Dataset saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n"
+        )
 
 
 if __name__ == "__main__":

@@ -70,9 +70,7 @@ class TestSnapshotManagerAndPersistence:
             loaded_mgr = SnapshotManager.load(cache_file)
             assert loaded_mgr.n_dofs == 8
             assert loaded_mgr.n_snapshots == 10
-            np.testing.assert_allclose(
-                loaded_mgr.get_snapshot_matrix(), snapshots, rtol=1e-14
-            )
+            np.testing.assert_allclose(loaded_mgr.get_snapshot_matrix(), snapshots, rtol=1e-14)
             assert loaded_mgr.metadata["experiment"] == "cantilever"
 
     def test_get_or_compute_caching(self) -> None:
@@ -88,22 +86,16 @@ class TestSnapshotManagerAndPersistence:
                 m.add_snapshot(np.array([4.0, 5.0, 6.0]))
 
             # 1st call: must execute compute_fn
-            mgr1 = SnapshotManager.get_or_compute(
-                cache_file, dummy_fom, verbose=False
-            )
+            mgr1 = SnapshotManager.get_or_compute(cache_file, dummy_fom, verbose=False)
             assert call_count == 1
             assert mgr1.n_snapshots == 2
             assert cache_file.is_file()
 
             # 2nd call: must load from cache without calling dummy_fom
-            mgr2 = SnapshotManager.get_or_compute(
-                cache_file, dummy_fom, verbose=False
-            )
+            mgr2 = SnapshotManager.get_or_compute(cache_file, dummy_fom, verbose=False)
             assert call_count == 1
             assert mgr2.n_snapshots == 2
-            np.testing.assert_allclose(
-                mgr1.get_snapshot_matrix(), mgr2.get_snapshot_matrix()
-            )
+            np.testing.assert_allclose(mgr1.get_snapshot_matrix(), mgr2.get_snapshot_matrix())
 
 
 class TestPODBasisMathematicalProperties:
@@ -203,9 +195,7 @@ class TestFullBeamROMBenchmark:
         min_x = np.min(mesh.nodes[:, 0])
         fixed_nodes = np.where(np.isclose(mesh.nodes[:, 0], min_x, atol=1e-3))[0]
         dirichlet = DirichletManager(domain.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         # Gravity load in -Y
         gravity = GravityLoad(acceleration=(0.0, -9810.0, 0.0))
@@ -221,9 +211,7 @@ class TestFullBeamROMBenchmark:
         damping = RayleighDamping(alpha=0.5, beta=0.001)
 
         # 1. Full-Order Model (FOM) Simulation
-        fom_analysis = LinearDynamicAnalysis(
-            domain=domain, damping=damping, spectral_radius=0.8
-        )
+        fom_analysis = LinearDynamicAnalysis(domain=domain, damping=damping, spectral_radius=0.8)
         # Capture snapshots step by step
         snap_mgr = SnapshotManager(n_dofs=domain.n_dofs)
 
@@ -248,11 +236,7 @@ class TestFullBeamROMBenchmark:
         K = domain.assemble_stiffness_matrix()
         M = domain.assemble_mass_matrix()
         C = damping.assemble_damping_matrix(M, K)
-        free_dofs = (
-            dirichlet.free_dofs()
-            if callable(dirichlet.free_dofs)
-            else dirichlet.free_dofs
-        )
+        free_dofs = dirichlet.free_dofs() if callable(dirichlet.free_dofs) else dirichlet.free_dofs
 
         # Step FOM manually to record all snapshots
         K_ff = K[free_dofs, :][:, free_dofs]
@@ -321,9 +305,7 @@ class TestFullBeamROMBenchmark:
         assert np.all(eig_M > 0.0), f"Reduced M_r has non-positive eigenvalues: {eig_M}"
 
         # 4. Execute ROM Online Dynamic Solver
-        rom_solver = ReducedLinearDynamicSolver(
-            model=rom_model, dt=dt, spectral_radius=0.8
-        )
+        rom_solver = ReducedLinearDynamicSolver(model=rom_model, dt=dt, spectral_radius=0.8)
         rom_tip_trajectory = []
 
         for _ in range(n_steps):
@@ -334,13 +316,8 @@ class TestFullBeamROMBenchmark:
         rom_tip_trajectory = np.array(rom_tip_trajectory)
 
         # 5. Accuracy validation: relative trajectory error must be < 2%
-        rel_error = (
-            np.linalg.norm(rom_tip_trajectory - fom_tip_trajectory)
-            / np.linalg.norm(fom_tip_trajectory)
-        )
-        assert (
-            rel_error < 0.02
-        ), f"ROM relative trajectory error {rel_error*100:.2f}% exceeds 2% threshold!"
+        rel_error = np.linalg.norm(rom_tip_trajectory - fom_tip_trajectory) / np.linalg.norm(fom_tip_trajectory)
+        assert rel_error < 0.02, f"ROM relative trajectory error {rel_error * 100:.2f}% exceeds 2% threshold!"
 
         stats = rom_solver.get_stats()
         assert stats.steps_completed == n_steps

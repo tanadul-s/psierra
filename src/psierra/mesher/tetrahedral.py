@@ -85,14 +85,7 @@ class TetrahedralMesher:
 
     def generate(
         self,
-        source: (
-            Path
-            | str
-            | pv.PolyData
-            | SurfaceMesh
-            | pv.UnstructuredGrid
-            | VolumetricMesh
-        ),
+        source: (Path | str | pv.PolyData | SurfaceMesh | pv.UnstructuredGrid | VolumetricMesh),
     ) -> VolumetricMesh:
         """
         Executes the tetrahedral generation pipeline on the provided geometry source.
@@ -199,14 +192,7 @@ class TetrahedralMesher:
 
     def _extract_surface(
         self,
-        source: (
-            Path
-            | str
-            | pv.PolyData
-            | SurfaceMesh
-            | pv.UnstructuredGrid
-            | VolumetricMesh
-        ),
+        source: (Path | str | pv.PolyData | SurfaceMesh | pv.UnstructuredGrid | VolumetricMesh),
     ) -> pv.PolyData:
         """Normalizes any supported input geometry into a triangulated pv.PolyData surface."""
         if isinstance(source, (str, Path)):
@@ -227,9 +213,7 @@ class TetrahedralMesher:
         if isinstance(source, pv.UnstructuredGrid):
             return source.extract_surface(algorithm=None).triangulate().clean()
 
-        raise TypeError(
-            f"Unsupported source type for tetrahedral generation: {type(source)}."
-        )
+        raise TypeError(f"Unsupported source type for tetrahedral generation: {type(source)}.")
 
 
 # Ergonomic alias
@@ -237,9 +221,7 @@ TetMesher = TetrahedralMesher
 
 
 def generate_tetrahedra(
-    source: (
-        Path | str | pv.PolyData | SurfaceMesh | pv.UnstructuredGrid | VolumetricMesh
-    ),
+    source: (Path | str | pv.PolyData | SurfaceMesh | pv.UnstructuredGrid | VolumetricMesh),
     order: Literal[1, 2] = 1,
     edge_length_fac: float = 0.05,
     edge_length_abs: float | None = None,

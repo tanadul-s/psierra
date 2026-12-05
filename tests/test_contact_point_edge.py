@@ -88,7 +88,9 @@ def _sampled_distance(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
     k = int(np.argmin(d))
     lo, hi = t[max(k - 1, 0)], t[min(k + 1, len(t) - 1)]
     res = minimize_scalar(
-        lambda u: float(np.sum((a + u * (b - a) - p) ** 2)), bounds=(lo, hi), method="bounded",
+        lambda u: float(np.sum((a + u * (b - a) - p) ** 2)),
+        bounds=(lo, hi),
+        method="bounded",
         options={"xatol": 1e-14},
     )
     return float(min(res.fun, d.min()))
@@ -250,8 +252,13 @@ def test_branch_classification_at_the_boundaries() -> None:
     br = PointEdgeDistance.compute_branch(p, e)
     np.testing.assert_array_equal(
         br,
-        [PointEdgeBranch.POINT_POINT_0, PointEdgeBranch.POINT_POINT_1, PointEdgeBranch.POINT_EDGE,
-         PointEdgeBranch.POINT_POINT_0, PointEdgeBranch.POINT_POINT_1],
+        [
+            PointEdgeBranch.POINT_POINT_0,
+            PointEdgeBranch.POINT_POINT_1,
+            PointEdgeBranch.POINT_EDGE,
+            PointEdgeBranch.POINT_POINT_0,
+            PointEdgeBranch.POINT_POINT_1,
+        ],
     )
     np.testing.assert_allclose(PointEdgeDistance.compute_squared_distance(p, e)[:3], 0.04, rtol=1e-15)
 

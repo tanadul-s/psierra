@@ -151,9 +151,9 @@ from psierra.analysis import NonlinearStaticAnalysis
 # 1. Nearly-incompressible soft tissue parameters
 params = IsotropicElasticParameters()
 params.set_from_youngs_poisson(
-    youngs_modulus=3000.0,   # Pa (3.0 kPa)
-    poissons_ratio=0.499,    # nu -> 0.5
-    mass_density=1040e-6,    # g/mm^3 (1040 kg/m^3), mm-g-s units
+    youngs_modulus=3000.0,  # Pa (3.0 kPa)
+    poissons_ratio=0.499,  # nu -> 0.5
+    mass_density=1040e-6,  # g/mm^3 (1040 kg/m^3), mm-g-s units
 )
 material = NeoHookean(params)
 

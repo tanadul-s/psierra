@@ -66,9 +66,7 @@ class NeoHookean(Material):
         K_bulk = self._parameters.bulk_modulus
         return 0.5 * mu * (J ** (-2.0 / 3.0) * I1 - 3.0) + 0.5 * K_bulk * np.log(J) ** 2
 
-    def compute_stress_and_tangent(
-        self, deformation_gradient: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def compute_stress_and_tangent(self, deformation_gradient: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Computes the 6x6 tangent constitutive matrix C (Voigt notation)
         and 3x3 Second Piola-Kirchhoff stress S for the current deformation gradient.
@@ -107,18 +105,13 @@ class NeoHookean(Material):
 
         # 2. 4th-Order Material Tangent Elasticity Tensor C4
         C_inv_outer = np.einsum("ij,kl->ijkl", C_inv, C_inv)
-        I_Cinv = 0.5 * (
-            np.einsum("ik,jl->ijkl", C_inv, C_inv)
-            + np.einsum("il,jk->ijkl", C_inv, C_inv)
-        )
+        I_Cinv = 0.5 * (np.einsum("ik,jl->ijkl", C_inv, C_inv) + np.einsum("il,jk->ijkl", C_inv, C_inv))
 
         # Volumetric contribution
         C4_vol = K_bulk * C_inv_outer - 2.0 * K_bulk * np.log(J) * I_Cinv
 
         # Isochoric contribution
-        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum(
-            "ij,kl->ijkl", I3, C_inv
-        )
+        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum("ij,kl->ijkl", I3, C_inv)
         C4_iso = (
             -(2.0 / 3.0) * factor * C_inv_I
             + (2.0 / 9.0) * factor * I1 * C_inv_outer

@@ -28,9 +28,7 @@ from psierra.utility.tensor import tensor_to_voigt_strain
 class TestTet4Linear:
     """Rigorous physical and mathematical verification of 4-node linear tetrahedral elements."""
 
-    def test_volume_and_gradients(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_volume_and_gradients(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """Standard unit right tetrahedron has volume 1/6 and gradients sum to zero."""
         tet = Tet4Linear(hookean_material)
         V, H = tet.compute_volume_and_gradients(regular_tet_coords)
@@ -42,17 +40,13 @@ class TestTet4Linear:
         # Partition of unity: sum of shape function spatial gradients must be exactly zero
         assert np.allclose(np.sum(H, axis=0), np.zeros(3), atol=1e-14)
 
-    def test_inverted_element_raises(
-        self, hookean_material: Hookean, inverted_tet_coords: np.ndarray
-    ) -> None:
+    def test_inverted_element_raises(self, hookean_material: Hookean, inverted_tet_coords: np.ndarray) -> None:
         """Negative or zero volume elements must raise ValueError."""
         tet = Tet4Linear(hookean_material)
         with pytest.raises(ValueError, match="volume detected"):
             tet.compute_volume_and_gradients(inverted_tet_coords)
 
-    def test_mass_matrix_properties(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_mass_matrix_properties(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """Mass matrix must be symmetric, positive-definite, and conserve total mass."""
         tet = Tet4Linear(hookean_material)
         V, _ = tet.compute_volume_and_gradients(regular_tet_coords)
@@ -70,9 +64,7 @@ class TestTet4Linear:
         rho = hookean_material.mass_density
         total_mass_expected = rho * V
         x_dofs = np.arange(0, 12, 3)
-        assert np.isclose(
-            np.sum(M_e[np.ix_(x_dofs, x_dofs)]), total_mass_expected, rtol=1e-10
-        )
+        assert np.isclose(np.sum(M_e[np.ix_(x_dofs, x_dofs)]), total_mass_expected, rtol=1e-10)
 
     def test_linear_stiffness_matrix_rigid_body_modes(
         self, hookean_material: Hookean, regular_tet_coords: np.ndarray
@@ -95,9 +87,7 @@ class TestTet4Linear:
         assert np.allclose(zero_eigvals / np.max(pos_eigvals), 0.0, atol=1e-12)
         assert np.all(pos_eigvals > 1e4)
 
-    def test_pure_translation_invariance(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_pure_translation_invariance(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """Under arbitrary rigid translation, reaction forces must be zero to machine precision."""
         tet_lin = Tet4Linear(hookean_material)
         K_e = tet_lin.compute_linear_stiffness_matrix(regular_tet_coords)
@@ -108,24 +98,16 @@ class TestTet4Linear:
 
         # Linear reaction force K * u must be zero within machine precision relative to ||K||*||u||
         f_reaction = K_e @ u_rigid
-        rel_error = np.linalg.norm(f_reaction) / (
-            np.linalg.norm(K_e) * np.linalg.norm(u_rigid)
-        )
+        rel_error = np.linalg.norm(f_reaction) / (np.linalg.norm(K_e) * np.linalg.norm(u_rigid))
         assert rel_error < 1e-12
 
         # Non-linear interface on Tet4Linear should also vanish under pure translation
         u_nodes = np.tile(t, (4, 1))
-        _, f_int_lin = tet_lin.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes
-        )
-        rel_error_lin = np.linalg.norm(f_int_lin) / (
-            np.linalg.norm(K_e) * np.linalg.norm(u_rigid)
-        )
+        _, f_int_lin = tet_lin.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
+        rel_error_lin = np.linalg.norm(f_int_lin) / (np.linalg.norm(K_e) * np.linalg.norm(u_rigid))
         assert rel_error_lin < 1e-12
 
-    def test_constant_strain_patch_test(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_constant_strain_patch_test(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """
         Applies a linear displacement field u(X) = eps_0 @ X.
         Verifies that computed strain equals eps_0 to machine precision.

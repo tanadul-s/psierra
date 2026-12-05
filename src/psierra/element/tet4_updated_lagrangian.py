@@ -73,9 +73,7 @@ class Tet4UpdatedLagrangian(Tet4Base):
         v = J * V
 
         # Query material model for constitutive tangent C and 2nd PK stress S
-        if elem_index is not None and getattr(
-            self._material, "supports_element_indexing", False
-        ):
+        if elem_index is not None and getattr(self._material, "supports_element_indexing", False):
             C, S = self._material.compute_stress_and_tangent(F, elem_index=elem_index)
         else:
             C, S = self._material.compute_stress_and_tangent(F)

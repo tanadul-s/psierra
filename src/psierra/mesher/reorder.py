@@ -63,9 +63,7 @@ def reorder_mesh_nodes(
     ugrid_in = source.ugrid if is_volumetric_mesh else source
 
     if not isinstance(ugrid_in, pv.UnstructuredGrid):
-        raise TypeError(
-            f"Expected pv.UnstructuredGrid or VolumetricMesh, got {type(source)}."
-        )
+        raise TypeError(f"Expected pv.UnstructuredGrid or VolumetricMesh, got {type(source)}.")
 
     # Determine active tetrahedral cell type
     cell_type: pv.CellType | None = None
@@ -98,9 +96,7 @@ def reorder_mesh_nodes(
     if method == "rcm":
         perm = csgraph.reverse_cuthill_mckee(adj)
     else:
-        raise ValueError(
-            f"Unknown reordering method '{method}'. Supported methods: 'rcm'."
-        )
+        raise ValueError(f"Unknown reordering method '{method}'. Supported methods: 'rcm'.")
 
     # Invert permutation: inv_perm[old_index] = new_index
     inv_perm = np.empty_like(perm)
@@ -127,4 +123,3 @@ def reorder_mesh_nodes(
     if is_volumetric_mesh:
         return VolumetricMesh(new_grid)
     return new_grid
-

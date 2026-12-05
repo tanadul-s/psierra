@@ -107,9 +107,7 @@ def parse_arguments() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_arguments()
-    is_headless = args.headless or (
-        os.environ.get("DISPLAY") is None and os.environ.get("WAYLAND_DISPLAY") is None
-    )
+    is_headless = args.headless or (os.environ.get("DISPLAY") is None and os.environ.get("WAYLAND_DISPLAY") is None)
 
     console.print(
         Panel.fit(
@@ -144,9 +142,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [2/6] Configuring Material & Element Formulation
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     E_pa = float(args.youngs_modulus)  # Pa (g/(mm·s²))
     rho_g_mm3 = float(args.mass_density)  # g/mm³
     nu_raw = float(args.poissons_ratio)
@@ -169,11 +165,9 @@ def main() -> None:
     element = Tet4Linear(material)
     console.print(
         f"  • Material : [cyan]{material.__class__.__name__}[/cyan] "
-        f"(E = {args.youngs_modulus:,.0f} Pa ({E_pa:.4f} MPa), ν = {nu:.3f}, ρ = {args.mass_density*1e6:.1f} kg/m³)"
+        f"(E = {args.youngs_modulus:,.0f} Pa ({E_pa:.4f} MPa), ν = {nu:.3f}, ρ = {args.mass_density * 1e6:.1f} kg/m³)"
     )
-    console.print(
-        f"  • Element  : [cyan]{element.__class__.__name__}[/cyan] (Linear Tetrahedral)"
-    )
+    console.print(f"  • Element  : [cyan]{element.__class__.__name__}[/cyan] (Linear Tetrahedral)")
 
     # --------------------------------------------------------------------------
     # [3/6] Setting Up Physical Domain & Rayleigh Damping
@@ -188,9 +182,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [4/6] Applying Boundary Conditions & Snapshot Management
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][4/6] Applying Boundary Conditions & Managing Snapshots[/bold yellow]"
-    )
+    console.print("\n[bold yellow][4/6] Applying Boundary Conditions & Managing Snapshots[/bold yellow]")
     # Clamping beam root at Z = min(Z) = -30 mm (cross-sectional face)
     fixed_nodes = select_nodes_by_plane(
         mesh,
@@ -201,16 +193,10 @@ def main() -> None:
     min_z = float(np.min(mesh.nodes[:, 2]))
 
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
     free_dofs = dirichlet.free_dofs
-    console.print(
-        f"  • Clamped Root : [green]{len(fixed_nodes)}[/green] nodes constrained at Z = {min_z:.1f} mm"
-    )
-    console.print(
-        f"  • Free DOFs    : [green]{len(free_dofs):,}[/green] degrees of freedom"
-    )
+    console.print(f"  • Clamped Root : [green]{len(fixed_nodes)}[/green] nodes constrained at Z = {min_z:.1f} mm")
+    console.print(f"  • Free DOFs    : [green]{len(free_dofs):,}[/green] degrees of freedom")
 
     # Gravity body force in -Y direction: g = 9810 mm/s² (Earth gravity)
     gravity = GravityLoad(acceleration=(0.0, -9810.0, 0.0))
@@ -267,7 +253,7 @@ def main() -> None:
         t_fom_elapsed = time.perf_counter() - t_fom_start
         console.print(
             f"    [green]✓ FOM training complete in {t_fom_elapsed:.3f} s "
-            f"({(t_fom_elapsed/n_steps)*1000:.2f} ms/step)[/green]"
+            f"({(t_fom_elapsed / n_steps) * 1000:.2f} ms/step)[/green]"
         )
 
     t0_snap = time.perf_counter()
@@ -282,23 +268,21 @@ def main() -> None:
     )
     t_snap_load = time.perf_counter() - t0_snap
     console.print(
-        f"  • Snapshots Loaded : [green]{snapshot_mgr.n_snapshots:,}[/green] vectors in {t_snap_load*1000:.1f} ms "
+        f"  • Snapshots Loaded : [green]{snapshot_mgr.n_snapshots:,}[/green] vectors in {t_snap_load * 1000:.1f} ms "
         f"(from {cache_path})"
     )
 
     # --------------------------------------------------------------------------
     # [5/6] Building POD-Galerkin ROM & Executing Online Solver
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][5/6] Building POD-Galerkin ROM & Executing Online Solver[/bold yellow]"
-    )
+    console.print("\n[bold yellow][5/6] Building POD-Galerkin ROM & Executing Online Solver[/bold yellow]")
     t_svd_start = time.perf_counter()
     basis = snapshot_mgr.compute_basis(energy_threshold=args.energy_threshold)
     t_svd = time.perf_counter() - t_svd_start
 
     console.print(
-        f"  • Thin SVD Decomposition : [green]{t_svd*1000:.2f} ms[/green] | "
-        f"Retained modes: [cyan]r = {basis.n_modes}[/cyan] ({basis.cumulative_energy*100:.3f}% energy)"
+        f"  • Thin SVD Decomposition : [green]{t_svd * 1000:.2f} ms[/green] | "
+        f"Retained modes: [cyan]r = {basis.n_modes}[/cyan] ({basis.cumulative_energy * 100:.3f}% energy)"
     )
     console.print(
         f"  • Basis Orthonormality   : Error ||ΦᵀΦ - I_r||_F = [green]{basis.orthonormality_error():.2e}[/green]"
@@ -317,7 +301,7 @@ def main() -> None:
     )
     t_proj = time.perf_counter() - t_proj_start
     console.print(
-        f"  • Projection Complete    : [green]{t_proj*1000:.2f} ms[/green] (Reduced operators K_r, M_r, C_r in R^{basis.n_modes}x{basis.n_modes})"
+        f"  • Projection Complete    : [green]{t_proj * 1000:.2f} ms[/green] (Reduced operators K_r, M_r, C_r in R^{basis.n_modes}x{basis.n_modes})"
     )
 
     # Online Static Equilibrium Solve (ReducedLinearStaticSolver)
@@ -336,9 +320,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [6/6] Real-Time Interactive 3D Visualization & Telemetry
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][6/6] Real-Time Interactive 3D Visualization & Telemetry[/bold yellow]"
-    )
+    console.print("\n[bold yellow][6/6] Real-Time Interactive 3D Visualization & Telemetry[/bold yellow]")
 
     # Impulse perturbation setup for node #tip_node
     f_impulse_full = np.zeros(domain.n_dofs)
@@ -348,9 +330,7 @@ def main() -> None:
     f_impulse_r_up = rom_model.project_load(f_impulse_full)
 
     if is_headless:
-        console.print(
-            f"  • Executing [cyan]{n_steps}[/cyan] reduced time steps online (headless benchmark)..."
-        )
+        console.print(f"  • Executing [cyan]{n_steps}[/cyan] reduced time steps online (headless benchmark)...")
         rom_tip_trajectory: list[float] = []
         t_rom_start = time.perf_counter()
         for step in range(n_steps):
@@ -363,16 +343,10 @@ def main() -> None:
         rom_tip_arr = np.array(rom_tip_trajectory)
         peak_rom_disp = float(np.min(rom_tip_arr))
 
-        summary_table = Table(
-            title="POD-Galerkin Reduced-Order Model Performance", border_style="cyan"
-        )
+        summary_table = Table(title="POD-Galerkin Reduced-Order Model Performance", border_style="cyan")
         summary_table.add_column("Metric / Property", style="bold white", width=36)
-        summary_table.add_column(
-            "Full-Order Model (FOM)", style="dim", justify="right", width=24
-        )
-        summary_table.add_column(
-            "Reduced-Order Model (ROM)", style="green", justify="right", width=26
-        )
+        summary_table.add_column("Full-Order Model (FOM)", style="dim", justify="right", width=24)
+        summary_table.add_column("Reduced-Order Model (ROM)", style="green", justify="right", width=26)
 
         summary_table.add_row(
             "Degrees of Freedom (DOFs)",
@@ -382,7 +356,7 @@ def main() -> None:
         summary_table.add_row(
             "Cumulative Strain Energy",
             "100.00 %",
-            f"{basis.cumulative_energy*100:.3f} %",
+            f"{basis.cumulative_energy * 100:.3f} %",
         )
         summary_table.add_row(
             "Peak Tip Displacement (Y)",
@@ -392,7 +366,7 @@ def main() -> None:
         summary_table.add_row(
             "Total Integration Time",
             "~0.5 - 2.0 s",
-            f"{t_rom_total*1000:.2f} ms",
+            f"{t_rom_total * 1000:.2f} ms",
         )
         summary_table.add_row(
             "Average Solve Time per Step",
@@ -417,9 +391,7 @@ def main() -> None:
         return
 
     # Interactive 3D PyVista Render Loop (Live Animation)
-    console.print(
-        "\n[bold green]Launching Interactive 3D Real-Time Reduced Simulation Viewer...[/bold green]"
-    )
+    console.print("\n[bold green]Launching Interactive 3D Real-Time Reduced Simulation Viewer...[/bold green]")
     import pyvista as pv
 
     plotter = pv.Plotter(
@@ -566,9 +538,7 @@ def main() -> None:
     fps_counter = 0
     current_fps = 0.0
 
-    console.print(
-        "[bold green]Online simulation running at >20,000 Hz! Watch live oscillation.[/bold green]"
-    )
+    console.print("[bold green]Online simulation running at >20,000 Hz! Watch live oscillation.[/bold green]")
 
     try:
         while is_window_active():

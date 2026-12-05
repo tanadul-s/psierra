@@ -21,9 +21,7 @@ from psierra.mesher import TetrahedralMesher
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0103: Tetrahedral Mesh Generation (Tet4 & Tet10)"
-    )
+    parser = argparse.ArgumentParser(description="Example 0103: Tetrahedral Mesh Generation (Tet4 & Tet10)")
     parser.add_argument(
         "--geom",
         type=str,
@@ -96,7 +94,9 @@ def main() -> None:
     console.print(f"  • Source STL File   : [cyan]{stl_path}[/cyan]")
     console.print(f"  • Surface Vertices  : [green]{surf.n_points}[/green]")
     console.print(f"  • Surface Triangles : [green]{surf.n_cells}[/green]")
-    console.print(f"  • Bounding Box      : X: [{b[0]:.1f}, {b[1]:.1f}], Y: [{b[2]:.1f}, {b[3]:.1f}], Z: [{b[4]:.1f}, {b[5]:.1f}] mm")
+    console.print(
+        f"  • Bounding Box      : X: [{b[0]:.1f}, {b[1]:.1f}], Y: [{b[2]:.1f}, {b[3]:.1f}], Z: [{b[4]:.1f}, {b[5]:.1f}] mm"
+    )
 
     orders = [1, 2] if args.all else [args.order]
     results = {}
@@ -107,7 +107,7 @@ def main() -> None:
         console.print(f"  ▶ Generating [bold green]{elem_name}[/bold green] (order={ord_val})...")
         mesher = TetrahedralMesher(order=ord_val, edge_length_fac=0.15, quiet=True)
         vmesh = mesher.generate(stl_path)
-        
+
         out_vtk = out_dir / f"mesh_{elem_name.lower()}.vtk"
         vmesh.save(out_vtk)
         qualities = vmesh.compute_qualities("scaled_jacobian")

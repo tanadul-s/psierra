@@ -24,18 +24,14 @@ from psierra.material.yeoh import Yeoh
 class TestTet4TotalLagrangian:
     """Rigorous physical and mathematical verification of Total Lagrangian 4-node tetrahedral elements."""
 
-    def test_pure_translation_invariance(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_pure_translation_invariance(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """Under arbitrary rigid translation, Total Lagrangian internal forces must vanish."""
         tet = Tet4TotalLagrangian(hookean_material)
 
         t = np.array([12.5, -34.2, 5.8], dtype=np.float64)
         u_nodes = np.tile(t, (4, 1))
 
-        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes
-        )
+        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
 
         assert np.allclose(f_int, 0.0, atol=1e-10)
 
@@ -61,16 +57,12 @@ class TestTet4TotalLagrangian:
         x_rotated = regular_tet_coords @ R.T
         u_nodes = x_rotated - regular_tet_coords
 
-        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes
-        )
+        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
 
         # Internal force must vanish under pure rigid rotation
         assert np.allclose(f_int, 0.0, atol=1e-10)
 
-    def test_small_strain_limit_matches_linear(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_small_strain_limit_matches_linear(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """In the infinitesimal strain limit, Total Lagrangian internal force matches K_lin * u."""
         tet_lin = Tet4Linear(hookean_material)
         tet_tl = Tet4TotalLagrangian(hookean_material)
@@ -83,9 +75,7 @@ class TestTet4TotalLagrangian:
         u_flat_small = u_nodes_small.ravel()
 
         f_lin_expected = K_lin @ u_flat_small
-        _, f_tl = tet_tl.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes_small
-        )
+        _, f_tl = tet_tl.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes_small)
 
         rel_diff = np.linalg.norm(f_tl - f_lin_expected) / np.linalg.norm(f_lin_expected)
         assert rel_diff < 1e-4, f"Small strain mismatch: {rel_diff:.4e}"
@@ -102,9 +92,7 @@ class TestTet4TotalLagrangian:
         np.random.seed(123)
         u_nodes = 0.02 * np.random.randn(4, 3)
 
-        k_tan, _ = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes
-        )
+        k_tan, _ = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
 
         # Central finite difference perturbation
         h = 1e-7
@@ -119,12 +107,8 @@ class TestTet4TotalLagrangian:
             u_plus[node_idx, comp_idx] += h
             u_minus[node_idx, comp_idx] -= h
 
-            _, f_plus = tet.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet_coords, u_plus
-            )
-            _, f_minus = tet.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet_coords, u_minus
-            )
+            _, f_plus = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_plus)
+            _, f_minus = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_minus)
 
             k_tan_fd[:, dof] = (f_plus - f_minus) / (2.0 * h)
 
@@ -151,9 +135,7 @@ class TestTet4TotalLagrangian:
 
         for mat in [neohookean_material, mooney_rivlin_material, yeoh_material]:
             elem = Tet4TotalLagrangian(mat)
-            k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet_coords, u_nodes
-            )
+            k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
             assert k_tan.shape == (12, 12)
             assert f_int.shape == (12,)
             assert np.all(np.isfinite(k_tan))

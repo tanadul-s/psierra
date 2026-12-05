@@ -33,12 +33,15 @@ class TestTetrahedralMesher:
     @pytest.fixture
     def single_tet4_arrays(self) -> tuple[np.ndarray, np.ndarray]:
         """A canonical single linear tetrahedron."""
-        nodes = np.array([
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.5, 0.8660254, 0.0],
-            [0.5, 0.2886751, 0.8164966],
-        ], dtype=np.float64)
+        nodes = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.5, 0.8660254, 0.0],
+                [0.5, 0.2886751, 0.8164966],
+            ],
+            dtype=np.float64,
+        )
         elements = np.array([[0, 1, 2, 3]], dtype=np.int64)
         return nodes, elements
 
@@ -121,9 +124,7 @@ class TestTetrahedralMesher:
         qualities = vmesh10.compute_qualities("scaled_jacobian")
         assert np.all(qualities > 0.0)
 
-    def test_vmesh_to_quadratic_preserves_corners_and_midpoints(
-        self, test_sphere_surface: pv.PolyData
-    ) -> None:
+    def test_vmesh_to_quadratic_preserves_corners_and_midpoints(self, test_sphere_surface: pv.PolyData) -> None:
         # Also test TetMesher alias
         mesher = TetMesher(order=1, edge_length_fac=0.2, quiet=True)
         vmesh4 = mesher.generate(test_sphere_surface)
@@ -155,9 +156,7 @@ class TestTetrahedralMesher:
         assert vmesh_back.n_nodes == vmesh4.n_nodes
         assert np.array_equal(vmesh_back.elements, vmesh4.elements)
 
-    def test_pipeline_generate_from_existing_vmesh_does_not_remesh(
-        self, test_sphere_surface: pv.PolyData
-    ) -> None:
+    def test_pipeline_generate_from_existing_vmesh_does_not_remesh(self, test_sphere_surface: pv.PolyData) -> None:
         vmesh4 = TetrahedralMesher(order=1, edge_length_fac=0.2, quiet=True).generate(test_sphere_surface)
 
         # Pass existing VolumetricMesh to mesher with order=2: must upgrade, NOT re-mesh!
@@ -237,8 +236,11 @@ class TestTetrahedralMesher:
         assert np.allclose(vmesh_rcm["OriginalX"], vmesh_rcm.nodes[:, 0], atol=1e-12)
 
     def test_mesher_auto_reorder_flag(self, test_sphere_surface: pv.PolyData) -> None:
-        vmesh_unreordered = TetrahedralMesher(order=2, edge_length_fac=0.2, reorder=False, quiet=True).generate(test_sphere_surface)
-        vmesh_reordered = TetrahedralMesher(order=2, edge_length_fac=0.2, reorder=True, quiet=True).generate(test_sphere_surface)
+        vmesh_unreordered = TetrahedralMesher(order=2, edge_length_fac=0.2, reorder=False, quiet=True).generate(
+            test_sphere_surface
+        )
+        vmesh_reordered = TetrahedralMesher(order=2, edge_length_fac=0.2, reorder=True, quiet=True).generate(
+            test_sphere_surface
+        )
 
         assert vmesh_reordered.bandwidth < vmesh_unreordered.bandwidth
-

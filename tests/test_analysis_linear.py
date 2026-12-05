@@ -28,18 +28,14 @@ class TestLinearAnalysis:
 
         # Clamp face at Z = 0 (nodes with Z = 0)
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
         # Apply upward tensile load F_z = +1000 N on top nodes (Z = 1)
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         f_applied = 1000.0
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, f_applied / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, f_applied / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         analysis = LinearStaticAnalysis(domain)
@@ -63,25 +59,19 @@ class TestLinearAnalysis:
 
         mesh = VolumetricMesh(beam_vtk_path)
         params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(
-            youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1.0
-        )
+        params.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1.0)
         material = Hookean(params)
         element = Tet4Linear(material)
         domain = SolidDomain(mesh, material, element)
 
         root_nodes = select_nodes_by_plane(mesh, plane="xz", bound="min")
-        clamp = DirichletConstraint(
-            node_indices=root_nodes, components=(0, 1, 2), value=0.0
-        )
+        clamp = DirichletConstraint(node_indices=root_nodes, components=(0, 1, 2), value=0.0)
         dirichlet = DirichletManager(mesh.n_dofs)
         dirichlet.add_constraint(clamp)
 
         tip_nodes = select_nodes_by_plane(mesh, plane="xz", bound="max")
         total_fz = -1000.0
-        load = NodalForce(
-            node_indices=tip_nodes, force_vector=[0.0, 0.0, total_fz / len(tip_nodes)]
-        )
+        load = NodalForce(node_indices=tip_nodes, force_vector=[0.0, 0.0, total_fz / len(tip_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         analysis = LinearStaticAnalysis(domain)
@@ -95,9 +85,7 @@ class TestLinearAnalysis:
         tip_z = result.displacement[tip_nodes * 3 + 2]
         assert np.mean(tip_z) < 0.0
 
-    def test_tet10_cantilever_shear_locking_alleviation(
-        self, beam_vtk_path: Path
-    ) -> None:
+    def test_tet10_cantilever_shear_locking_alleviation(self, beam_vtk_path: Path) -> None:
         """
         Verifies that higher-order 10-node quadratic tetrahedra (Tet10) alleviate
         artificial shear locking compared to overly stiff linear 4-node tetrahedra (Tet4)
@@ -110,9 +98,7 @@ class TestLinearAnalysis:
         mesh_tet10 = mesh_tet4.to_quadratic()
 
         params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(
-            youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1.0
-        )
+        params.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1.0)
         material = Hookean(params)
 
         # 1. Tet4 solve
@@ -133,17 +119,13 @@ class TestLinearAnalysis:
         dom10 = SolidDomain(mesh_tet10, material, Tet10Linear(material))
         root10 = select_nodes_by_plane(mesh_tet10, plane="xz", bound="min")
         dir10 = DirichletManager(mesh_tet10.n_dofs)
-        dir10.add_constraint(
-            DirichletConstraint(root10, components=(0, 1, 2), value=0.0)
-        )
+        dir10.add_constraint(DirichletConstraint(root10, components=(0, 1, 2), value=0.0))
 
         tip10 = select_nodes_by_plane(mesh_tet10, plane="xz", bound="max")
         load10 = NodalForce(tip10, force_vector=[0.0, 0.0, total_fz / len(tip10)])
         f10 = load10.compute_force_vector(mesh_tet10.n_dofs)
 
-        res10 = LinearStaticAnalysis(dom10).solve(
-            dirichlet=dir10, f_ext=f10, verbose=False
-        )
+        res10 = LinearStaticAnalysis(dom10).solve(dirichlet=dir10, f_ext=f10, verbose=False)
         tip_def10 = np.mean(res10.displacement[tip10 * 3 + 2])
 
         # Equilibrium checks for both
@@ -165,9 +147,7 @@ class TestLinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         # Initial perturbation load
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
@@ -203,9 +183,7 @@ class TestLinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(top_nodes, [50.0, 0.0, 0.0])
@@ -255,16 +233,10 @@ class TestLinearAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(
-                node_indices=fixed_nodes, components=(0, 1, 2), value=0.0
-            )
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
-        load = NodalForce(
-            node_indices=top_nodes, force_vector=[0.0, 0.0, 100.0 / len(top_nodes)]
-        )
+        load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, 100.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         out_dir = tmp_path / "lin_static_out"
@@ -302,9 +274,7 @@ class TestLinearAnalysis:
         # Test solver with undamped rho=1.0 and fully damped rho=0.0
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=fixed_nodes, components=(0, 1, 2), value=0.0))
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(node_indices=top_nodes, force_vector=[0.0, 0.0, 50.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)

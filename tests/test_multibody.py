@@ -27,9 +27,7 @@ class TestMultiBodySystemBasics:
     """Tests basic aggregation, slicing, and state management of MultiBodySystem."""
 
     @pytest.fixture
-    def two_cube_system(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> tuple[MultiBodySystem, SolidDomain, SolidDomain]:
+    def two_cube_system(self, five_tet_cube_mesh: VolumetricMesh) -> tuple[MultiBodySystem, SolidDomain, SolidDomain]:
         params = IsotropicElasticParameters()
         params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
         mat = Hookean(params)
@@ -41,9 +39,7 @@ class TestMultiBodySystemBasics:
         system = MultiBodySystem([body_a, body_b], names=["CubeA", "CubeB"])
         return system, body_a, body_b
 
-    def test_dof_indexing_and_slices(
-        self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]
-    ) -> None:
+    def test_dof_indexing_and_slices(self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]) -> None:
         system, body_a, body_b = two_cube_system
         assert system.n_bodies == 2
         assert system.n_dofs == body_a.n_dofs + body_b.n_dofs
@@ -54,9 +50,7 @@ class TestMultiBodySystemBasics:
         assert sl_a == slice(0, body_a.n_dofs)
         assert sl_b == slice(body_a.n_dofs, body_a.n_dofs + body_b.n_dofs)
 
-    def test_state_propagation(
-        self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]
-    ) -> None:
+    def test_state_propagation(self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]) -> None:
         system, body_a, body_b = two_cube_system
         u_rand = np.random.randn(system.n_dofs)
         v_rand = np.random.randn(system.n_dofs)
@@ -70,9 +64,7 @@ class TestMultiBodySystemBasics:
         assert np.allclose(body_a.v, v_rand[system.get_body_dof_slice(0)])
         assert np.allclose(body_b.v, v_rand[system.get_body_dof_slice(1)])
 
-    def test_block_matrix_assembly(
-        self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]
-    ) -> None:
+    def test_block_matrix_assembly(self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]) -> None:
         system, body_a, body_b = two_cube_system
 
         # Mass matrix: M = diag(M_a, M_b)
@@ -97,9 +89,7 @@ class TestMultiBodySystemBasics:
         assert np.allclose(K_sys[sl_a, sl_a].toarray(), K_a.toarray())
         assert np.allclose(K_sys[sl_b, sl_b].toarray(), K_b.toarray())
 
-    def test_internal_forces_assembly(
-        self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]
-    ) -> None:
+    def test_internal_forces_assembly(self, two_cube_system: tuple[MultiBodySystem, SolidDomain, SolidDomain]) -> None:
         system, body_a, body_b = two_cube_system
         u_rand = np.random.randn(system.n_dofs) * 0.01
         system.update_state(u=u_rand)
@@ -115,9 +105,7 @@ class TestMultiBodySystemBasics:
 class TestMultiBodySolverIntegration:
     """Verifies that standard solvers seamlessly solve a MultiBodySystem."""
 
-    def test_multi_body_static_solve(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_multi_body_static_solve(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         params = IsotropicElasticParameters()
         params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
         mat = Hookean(params)
@@ -133,11 +121,7 @@ class TestMultiBodySolverIntegration:
         base_nodes_2 = base_nodes_1 + n_nodes_1
 
         dirichlet = DirichletManager(system.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(
-                node_indices=base_nodes_1, components=(0, 1, 2), value=0.0
-            )
-        )
+        dirichlet.add_constraint(DirichletConstraint(node_indices=base_nodes_1, components=(0, 1, 2), value=0.0))
         dirichlet.add_constraint(
             DirichletConstraint(
                 node_indices=base_nodes_2,
@@ -167,9 +151,7 @@ class TestMultiBodySolverIntegration:
         assert u_body1[:, 1].min() < 0.0
         assert u_body2[:, 1].min() < 0.0
 
-    def test_multi_body_pyvista_export(
-        self, five_tet_cube_mesh: VolumetricMesh, tmp_path
-    ) -> None:
+    def test_multi_body_pyvista_export(self, five_tet_cube_mesh: VolumetricMesh, tmp_path) -> None:
         params = IsotropicElasticParameters()
         params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
         mat = Hookean(params)
@@ -189,10 +171,7 @@ class TestMultiBodySolverIntegration:
         system.save_state(vtu_file)
         assert vtu_file.exists()
 
-
-    def test_multi_body_dict_init_and_add_contact(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_multi_body_dict_init_and_add_contact(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         from psierra.contact import ContactSurface, ObstacleContact, PlaneObstacle
 
         params = IsotropicElasticParameters()
@@ -223,7 +202,8 @@ class TestMultiBodySolverIntegration:
         assert system.contacts[0] is contact
 
         # 3. A contact built for a different DOF count is rejected
-        wrong = ObstacleContact(ContactSurface.from_domain(body_1), [floor], youngs_modulus=1000.0, n_dofs=body_1.n_dofs)
+        wrong = ObstacleContact(
+            ContactSurface.from_domain(body_1), [floor], youngs_modulus=1000.0, n_dofs=body_1.n_dofs
+        )
         with pytest.raises(ValueError):
             system.add_contact(wrong)
-

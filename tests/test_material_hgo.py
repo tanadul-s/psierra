@@ -218,6 +218,7 @@ class TestHGOMaterial:
         iso = IsotropicElasticParameters()
         iso.set_from_bulk_shear(params.bulk_modulus, params.c, params.mass_density)
         from psierra.material.neohookean import NeoHookean
+
         mat_neo = NeoHookean(iso)
         _, S_neo = mat_neo.compute_stress_and_tangent(F_comp)
 

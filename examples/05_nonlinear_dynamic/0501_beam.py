@@ -64,9 +64,7 @@ INTEGRATOR_SPECTRAL_RADIUS = {
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0501: Master Nonlinear Dynamic Cantilever Beam"
-    )
+    parser = argparse.ArgumentParser(description="Example 0501: Master Nonlinear Dynamic Cantilever Beam")
     parser.add_argument(
         "--formulation",
         type=str,
@@ -194,9 +192,7 @@ def run_single_simulation(
             fluid_density=fluid_density,
             acceleration=(0.0, g_acc, 0.0),
         )
-        f_buoy = buoy.compute_force_vector(
-            domain, mass_matrix=M, solid_density=params.mass_density
-        )
+        f_buoy = buoy.compute_force_vector(domain, mass_matrix=M, solid_density=params.mass_density)
         f_ext = f_ext + f_buoy
 
     damping = RayleighDamping(alpha=2.0, beta=0.001)
@@ -345,7 +341,9 @@ def main() -> None:
         table.add_row("Solver Runtime", f"{res['wall_time_s']:.2f} s")
         table.add_row("ParaView Output", str(res["output_path"]))
         console.print(table)
-        console.print(f"\n[bold green]✓ Simulation complete. XDMF dataset saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n")
+        console.print(
+            f"\n[bold green]✓ Simulation complete. XDMF dataset saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n"
+        )
 
 
 if __name__ == "__main__":

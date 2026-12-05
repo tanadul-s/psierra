@@ -177,9 +177,7 @@ class _AffineBranchKernel:
     """
 
     @staticmethod
-    def compute(
-        x: np.ndarray, w0: np.ndarray, W: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def compute(x: np.ndarray, w0: np.ndarray, W: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Evaluate s, grad s, Hess s for pairs ``x`` of shape (N, k, 3)."""
         n, k = x.shape[0], len(w0)
         nz = W.shape[1]
@@ -196,9 +194,9 @@ class _AffineBranchKernel:
                 # z <- z - D* r that removes the in-plane residual left by roundoff.
                 nvec = np.cross(D[:, 0], D[:, 1])
                 det = np.einsum("na,na->n", nvec, nvec)
-                D_dual = np.stack(
-                    [np.cross(D[:, 1], nvec), np.cross(nvec, D[:, 0])], axis=1
-                ) / det[:, None, None]  # (N, 2, 3)
+                D_dual = (
+                    np.stack([np.cross(D[:, 1], nvec), np.cross(nvec, D[:, 0])], axis=1) / det[:, None, None]
+                )  # (N, 2, 3)
                 z = -np.einsum("nja,na->nj", D_dual, r0)
                 r = r0 + np.einsum("nj,nja->na", z, D)
                 z = z - np.einsum("nja,na->nj", D_dual, r)
@@ -235,7 +233,6 @@ class _AffineBranchKernel:
         hessian = H.reshape(n, 3 * k, 3 * k)
         hessian = 0.5 * (hessian + np.swapaxes(hessian, 1, 2))
         return s, gradient, hessian
-
 
     @staticmethod
     def compute_residual(x: np.ndarray, w0: np.ndarray, W: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -322,11 +319,13 @@ class PointTriangleDistance:
         a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
         ab, ac = b - a, c - a
         twice_area = np.linalg.norm(np.cross(ab, ac), axis=1)
-        scale = np.maximum.reduce([
-            np.einsum("ij,ij->i", ab, ab),
-            np.einsum("ij,ij->i", ac, ac),
-            np.einsum("ij,ij->i", c - b, c - b),
-        ])
+        scale = np.maximum.reduce(
+            [
+                np.einsum("ij,ij->i", ab, ab),
+                np.einsum("ij,ij->i", ac, ac),
+                np.einsum("ij,ij->i", c - b, c - b),
+            ]
+        )
         if np.any(twice_area <= cls.degenerate_tolerance * scale) or np.any(scale == 0.0):
             raise ValueError("Degenerate triangle: nonzero relative area required")
 
@@ -552,7 +551,8 @@ class PointEdgeDistance:
             raise ValueError("Degenerate edge: nonzero length required")
         t = np.einsum("ij,ij->i", p - e[:, 0], d) / dd
         return np.where(
-            t <= 0.0, int(PointEdgeBranch.POINT_POINT_0),
+            t <= 0.0,
+            int(PointEdgeBranch.POINT_POINT_0),
             np.where(t >= 1.0, int(PointEdgeBranch.POINT_POINT_1), int(PointEdgeBranch.POINT_EDGE)),
         ).astype(np.int64)
 
@@ -684,7 +684,9 @@ class EdgeEdgeMollifier:
     """
 
     @staticmethod
-    def compute_threshold(edges_a_reference: np.ndarray, edges_b_reference: np.ndarray, ratio: float = 1e-3) -> np.ndarray:
+    def compute_threshold(
+        edges_a_reference: np.ndarray, edges_b_reference: np.ndarray, ratio: float = 1e-3
+    ) -> np.ndarray:
         """eps_x = ratio * |a|^2 |b|^2 from reference edge geometry [L^4]."""
         ea = _as_pairs(edges_a_reference, "edges_a_reference", (0, 2, 3))
         eb = _as_pairs(edges_b_reference, "edges_b_reference", (0, 2, 3))

@@ -71,9 +71,7 @@ def compute_twist_angles(
     y_def = Yc + disp[:, 1]
 
     theta_rad = np.zeros(len(nodes_ref), dtype=np.float64)
-    theta_rad[valid] = np.arctan2(y_def[valid], x_def[valid]) - np.arctan2(
-        Yc[valid], Xc[valid]
-    )
+    theta_rad[valid] = np.arctan2(y_def[valid], x_def[valid]) - np.arctan2(Yc[valid], Xc[valid])
     theta_rad = (theta_rad + np.pi) % (2.0 * np.pi) - np.pi
     if not np.all(valid):
         mean_valid = np.mean(theta_rad[valid]) if np.any(valid) else 0.0
@@ -269,6 +267,7 @@ def run_bending_simulation(args: argparse.Namespace, is_headless: bool, out_dir:
     else:
         console.print("[green]Opening interactive PyVista bending window...[/green]")
         import pyvista as pv
+
         plotter = pv.Plotter(title="Example 1101: Interactive Dynamic Beam Bending")
         grid = domain.to_pyvista(factor=1.0)
         grid.point_data["Displacement_Y"] = np.zeros(mesh.n_nodes, dtype=np.float32)
@@ -404,7 +403,7 @@ def run_bending_simulation(args: argparse.Namespace, is_headless: bool, out_dir:
 
                 tip_y = float(disp[tip_center_node, 1])
                 telemetry = (
-                    f"Time: {sim.current_time:.3f} s | Rate: {1.0/args.dt:.0f} Hz (dt={args.dt*1e3:.1f}ms)\n"
+                    f"Time: {sim.current_time:.3f} s | Rate: {1.0 / args.dt:.0f} Hz (dt={args.dt * 1e3:.1f}ms)\n"
                     f"Tip Deflection Y: {tip_y:+.2f} mm | FPS: {current_fps:.1f}\n"
                     f"Harmonic: {'ACTIVE (10 Hz)' if gui_state['harmonic_active'] else 'OFF'} | "
                     f"Manual Force: {gui_state['current_force_val']:+.2f} N"
@@ -515,11 +514,14 @@ def run_torsion_simulation(args: argparse.Namespace, is_headless: bool, out_dir:
         table.add_row("Real-Time Speedup", f"{rate_hz * args.dt:.1f}x real-time")
         table.add_row("Max Tip Twist", f"{max(tip_twist_history):.2f}°")
         console.print(table)
-        console.print("\n[bold green]✔ Interactive Dynamic Axial Torsion Pipeline completed successfully![/bold green]\n")
+        console.print(
+            "\n[bold green]✔ Interactive Dynamic Axial Torsion Pipeline completed successfully![/bold green]\n"
+        )
         return {"rate_hz": rate_hz, "speedup": rate_hz * args.dt}
     else:
         console.print("[green]Opening interactive PyVista torsion window...[/green]")
         import pyvista as pv
+
         plotter = pv.Plotter(title="Example 1101: Interactive Dynamic Beam Torsion")
         grid = domain.to_pyvista(factor=1.0)
         grid.point_data["Twist_deg"] = np.zeros(mesh.n_nodes, dtype=np.float32)
@@ -655,7 +657,7 @@ def run_torsion_simulation(args: argparse.Namespace, is_headless: bool, out_dir:
 
                 tip_twist = float(np.mean(thetas[tip_nodes]))
                 telemetry = (
-                    f"Time: {sim.current_time:.3f} s | Rate: {1.0/args.dt:.0f} Hz (dt={args.dt*1e3:.1f}ms)\n"
+                    f"Time: {sim.current_time:.3f} s | Rate: {1.0 / args.dt:.0f} Hz (dt={args.dt * 1e3:.1f}ms)\n"
                     f"Tip Twist: {tip_twist:+.2f}° | FPS: {current_fps:.1f}\n"
                     f"Harmonic: {'ACTIVE (15 Hz)' if gui_state['harmonic_active'] else 'OFF'} | "
                     f"Torque: {gui_state['current_torque_val']:.2e} N*mm"
@@ -671,15 +673,13 @@ def run_torsion_simulation(args: argparse.Namespace, is_headless: bool, out_dir:
 
 def main() -> None:
     args = parse_arguments()
-    is_headless = args.headless or (
-        not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-    )
+    is_headless = args.headless or (not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"))
     out_dir = Path(args.output_dir)
 
     console.print(
         Panel.fit(
             "[bold cyan]Example 1101: Real-Time Interactive Dynamic Cantilever Beam Simulation[/bold cyan]\n"
-            f"[white]Decoupled Generalized-alpha Dynamic Physics Engine • dt = {args.dt*1e3:.1f} ms ({1/args.dt:.0f} Hz)[/white]\n"
+            f"[white]Decoupled Generalized-alpha Dynamic Physics Engine • dt = {args.dt * 1e3:.1f} ms ({1 / args.dt:.0f} Hz)[/white]\n"
             f"[dim]Mode: {'All (Bending + Torsion)' if args.all else args.mode} • {'Headless' if is_headless else 'Interactive GUI'}[/dim]",
             title="[bold blue]project-sierra / interactive[/bold blue]",
             border_style="cyan",
@@ -694,9 +694,7 @@ def main() -> None:
     else:
         run_torsion_simulation(args, is_headless=is_headless, out_dir=out_dir)
 
-    console.print(
-        "\n[bold green]✔ Interactive Dynamic Simulation Pipeline completed successfully![/bold green]\n"
-    )
+    console.print("\n[bold green]✔ Interactive Dynamic Simulation Pipeline completed successfully![/bold green]\n")
 
 
 if __name__ == "__main__":

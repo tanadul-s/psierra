@@ -147,9 +147,7 @@ def run_simulation(args: argparse.Namespace) -> None:
     tip_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max", tolerance=1e-3)
 
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0))
 
     # Gravity load: downward in -Y direction
     gravity = GravityLoad(acceleration=(0.0, -float(args.gravity), 0.0))
@@ -167,16 +165,13 @@ def run_simulation(args: argparse.Namespace) -> None:
         f"{domain.n_dofs} total DOFs ({len(dirichlet.free_dofs)} free DOFs)"
     )
     console.print(
-        f"[green]✓ Root clamped:[/green] {len(root_nodes)} nodes | "
-        f"[green]Tip tracking:[/green] {len(tip_nodes)} nodes"
+        f"[green]✓ Root clamped:[/green] {len(root_nodes)} nodes | [green]Tip tracking:[/green] {len(tip_nodes)} nodes"
     )
 
     # =========================================================================
     # Phase 1: Full-Order Model (FOM) Offline Trajectory & Snapshot Harvesting
     # =========================================================================
-    console.print(
-        "\n[bold yellow]─── Phase 1: Full-Order Model (FOM) Dynamic Simulation ───[/bold yellow]"
-    )
+    console.print("\n[bold yellow]─── Phase 1: Full-Order Model (FOM) Dynamic Simulation ───[/bold yellow]")
 
     u_snapshots: list[np.ndarray] = []
     f_snapshots: list[np.ndarray] = []
@@ -202,9 +197,7 @@ def run_simulation(args: argparse.Namespace) -> None:
         def __init__(self) -> None:
             self.last_step_time = time.perf_counter()
 
-        def add_timestep(
-            self, time: float, domain: Domain, step_index: int = 0, **kwargs
-        ) -> None:
+        def add_timestep(self, time: float, domain: Domain, step_index: int = 0, **kwargs) -> None:
             t_now = time
             u_arr = domain.u.copy()
             u_snapshots.append(u_arr)
@@ -224,9 +217,7 @@ def run_simulation(args: argparse.Namespace) -> None:
             )
 
     collector = FOMSnapshotCollector()
-    fom_analyzer = NonlinearDynamicAnalysis(
-        domain=domain, damping=damping, spectral_radius=0.8
-    )
+    fom_analyzer = NonlinearDynamicAnalysis(domain=domain, damping=damping, spectral_radius=0.8)
 
     t_fom_start = time.perf_counter()
     fom_result = fom_analyzer.solve(
@@ -252,9 +243,7 @@ def run_simulation(args: argparse.Namespace) -> None:
     # =========================================================================
     # Phase 2: Model Order Reduction (POD Basis)
     # =========================================================================
-    console.print(
-        "\n[bold yellow]─── Phase 2: Model Order Reduction (Thin SVD) ───[/bold yellow]"
-    )
+    console.print("\n[bold yellow]─── Phase 2: Model Order Reduction (Thin SVD) ───[/bold yellow]")
 
     snap_mgr = SnapshotManager(domain.n_dofs)
     for u in u_snapshots:
@@ -271,9 +260,7 @@ def run_simulation(args: argparse.Namespace) -> None:
     # =========================================================================
     # Phase 3: Energy-Conserving Sampling and Weighting (ECSW) Training
     # =========================================================================
-    console.print(
-        "\n[bold yellow]─── Phase 3: ECSW Empirical Cubature Training ───[/bold yellow]"
-    )
+    console.print("\n[bold yellow]─── Phase 3: ECSW Empirical Cubature Training ───[/bold yellow]")
 
     t_ecsw_train = time.perf_counter()
     A_ecsw, b_ecsw = ECSWTrainingMatrix.build(
@@ -312,9 +299,7 @@ def run_simulation(args: argparse.Namespace) -> None:
     h5_force_path = out_dir / "deim_force_snapshots.h5"
 
     with ForceSnapshotManager(n_dofs=domain.n_dofs) as force_mgr:
-        force_mgr.enable_hdf5_streaming(
-            h5_force_path, dataset_name="f_int", chunk_size=8
-        )
+        force_mgr.enable_hdf5_streaming(h5_force_path, dataset_name="f_int", chunk_size=8)
         force_mgr.add_snapshots(np.column_stack(f_snapshots))
 
         deim_basis = force_mgr.compute_basis(
@@ -346,9 +331,7 @@ def run_simulation(args: argparse.Namespace) -> None:
     # =========================================================================
     # Phase 5: Online Dynamic Simulation: ECSW vs. DEIM
     # =========================================================================
-    console.print(
-        "\n[bold yellow]─── Phase 5: Real-Time Online Dynamic Simulation ───[/bold yellow]"
-    )
+    console.print("\n[bold yellow]─── Phase 5: Real-Time Online Dynamic Simulation ───[/bold yellow]")
 
     # 5.1 ECSW Online Dynamic Run
     ecsw_solver = HyperReducedDynamicSolver(
@@ -449,12 +432,8 @@ def run_simulation(args: argparse.Namespace) -> None:
     ecsw_peak = float(np.min(ecsw_arr))
     deim_peak = float(np.min(deim_arr))
 
-    ecsw_l2_err = float(
-        np.linalg.norm(ecsw_arr - fom_arr) / max(np.linalg.norm(fom_arr), 1e-12)
-    )
-    deim_l2_err = float(
-        np.linalg.norm(deim_arr - fom_arr) / max(np.linalg.norm(fom_arr), 1e-12)
-    )
+    ecsw_l2_err = float(np.linalg.norm(ecsw_arr - fom_arr) / max(np.linalg.norm(fom_arr), 1e-12))
+    deim_l2_err = float(np.linalg.norm(deim_arr - fom_arr) / max(np.linalg.norm(fom_arr), 1e-12))
 
     ecsw_peak_rel_err = abs(ecsw_peak - fom_peak) / max(abs(fom_peak), 1e-12)
     deim_peak_rel_err = abs(deim_peak - fom_peak) / max(abs(fom_peak), 1e-12)

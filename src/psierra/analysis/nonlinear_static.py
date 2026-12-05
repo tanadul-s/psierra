@@ -31,9 +31,7 @@ class NonlinearStaticResult:
     converged: bool  # Whether the solve succeeded
     steps_completed: int  # Number of successful load steps
     iteration_history: list[int] = field(default_factory=list)  # Newton iterations per step
-    time_series_files: list[Path] = field(
-        default_factory=list
-    )  # Exported .vtu file paths
+    time_series_files: list[Path] = field(default_factory=list)  # Exported .vtu file paths
     saved_file: Path | None = None  # Saved primary visualization file (e.g. result.xdmf)
     newton_history: list[NewtonResult] = field(default_factory=list)  # Per-step Newton outcome
     failure_reason: str = ""  # Why the failed step stopped ('' when converged)
@@ -71,9 +69,7 @@ class NonlinearStaticAnalysis(Analysis):
         linear_solver: SparseLinearSolver | None = None,
     ) -> None:
         self.domain = domain
-        self.linear_solver = (
-            linear_solver if linear_solver is not None else DirectSolver()
-        )
+        self.linear_solver = linear_solver if linear_solver is not None else DirectSolver()
 
     def solve(
         self,
@@ -186,9 +182,7 @@ class NonlinearStaticAnalysis(Analysis):
         u_p = manager.prescribed_values
 
         if len(free_dofs) == 0:
-            raise ValueError(
-                "All degrees of freedom are constrained. Nothing to solve."
-            )
+            raise ValueError("All degrees of freedom are constrained. Nothing to solve.")
 
         save_dir = Path(save_directory) if save_directory is not None else None
         created_internal_writer = False
@@ -218,9 +212,7 @@ class NonlinearStaticAnalysis(Analysis):
         exported_files: list[Path] = []
 
         if verbose:
-            print(
-                "[bold cyan]Nonlinear Static Analysis (Incremental Newton-Raphson)[/bold cyan]"
-            )
+            print("[bold cyan]Nonlinear Static Analysis (Incremental Newton-Raphson)[/bold cyan]")
             print(
                 f"Total DOFs: {len(u_current)} | Free DOFs: {len(free_dofs)} | Load Steps: {n_steps} | Max Iter/Step: {nr_iterations} | Tol: {nr_tol:.1e}\n"
             )
@@ -311,7 +303,9 @@ class NonlinearStaticAnalysis(Analysis):
                     if result.friction_lag_iterations
                     else ""
                 )
-                print(f"  [bold green]✓ Step {step} accepted in {result.iterations} Newton iteration(s){lag}.[/bold green]\n")
+                print(
+                    f"  [bold green]✓ Step {step} accepted in {result.iterations} Newton iteration(s){lag}.[/bold green]\n"
+                )
 
             # Save frame if history recording requested and matching stride or final step
             step_idx = initial_step + step

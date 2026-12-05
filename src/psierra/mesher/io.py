@@ -61,9 +61,7 @@ def read_surface(
             elif isinstance(raw, pv.PolyData):
                 pdata = raw
         except Exception as e:
-            raise RuntimeError(
-                f"Failed to load surface mesh from '{path}' with PyVista and Meshio: {e}"
-            )
+            raise RuntimeError(f"Failed to load surface mesh from '{path}' with PyVista and Meshio: {e}")
 
     if pdata is None:
         raise RuntimeError(f"Could not parse surface mesh from '{path}'.")

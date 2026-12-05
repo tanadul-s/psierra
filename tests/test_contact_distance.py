@@ -179,7 +179,10 @@ def _sampled_point_triangle(p, t0, t1, t2) -> float:
         return r @ r
 
     out = minimize(
-        f, [U[k], V[k]], method="SLSQP", bounds=[(0, 1), (0, 1)],
+        f,
+        [U[k], V[k]],
+        method="SLSQP",
+        bounds=[(0, 1), (0, 1)],
         constraints=[{"type": "ineq", "fun": lambda z: 1 - z[0] - z[1]}],
         options={"ftol": 1e-15, "maxiter": 200},
     )
@@ -196,8 +199,13 @@ def _sampled_segment_segment(a0, a1, b0, b1) -> float:
         r = a0 + z[0] * (a1 - a0) - b0 - z[1] * (b1 - b0)
         return r @ r
 
-    out = minimize(f, [U.ravel()[k], V.ravel()[k]], method="L-BFGS-B", bounds=[(0, 1), (0, 1)],
-                   options={"ftol": 1e-16, "gtol": 1e-14, "maxiter": 500})
+    out = minimize(
+        f,
+        [U.ravel()[k], V.ravel()[k]],
+        method="L-BFGS-B",
+        bounds=[(0, 1), (0, 1)],
+        options={"ftol": 1e-16, "gtol": 1e-14, "maxiter": 500},
+    )
     return float(min(out.fun, f([U.ravel()[k], V.ravel()[k]])))
 
 
@@ -253,9 +261,11 @@ def test_near_zero_distance_fd() -> None:
     for _ in range(10):
         R, t = _rigid(rng)
         # point just above the face, above edge 01 (outside), and beyond vertex t0
-        for p, br in (([0.3, 0.3, d], PointTriangleBranch.POINT_TRIANGLE),
-                      ([0.5, -d, 0.0], PointTriangleBranch.POINT_EDGE_01),
-                      ([-d / np.sqrt(2), -d / np.sqrt(2), 0.0], PointTriangleBranch.POINT_POINT_0)):
+        for p, br in (
+            ([0.3, 0.3, d], PointTriangleBranch.POINT_TRIANGLE),
+            ([0.5, -d, 0.0], PointTriangleBranch.POINT_EDGE_01),
+            ([-d / np.sqrt(2), -d / np.sqrt(2), 0.0], PointTriangleBranch.POINT_POINT_0),
+        ):
             qs.append((np.vstack([p, _TRI]) @ R.T + t).reshape(12))
             expected.append(br)
     q = np.array(qs)
@@ -304,7 +314,7 @@ def test_near_parallel_edges_fd(angle: float) -> None:
 
 def _line_line_s_exact(v: list[Fraction]) -> Fraction:
     """Interior EE branch in closed form: s = ((a0 - b0) . w)^2 / |w|^2, w = da x db."""
-    a0, a1, b0, b1 = (v[3 * i:3 * i + 3] for i in range(4))
+    a0, a1, b0, b1 = (v[3 * i : 3 * i + 3] for i in range(4))
     da = [a1[k] - a0[k] for k in range(3)]
     db = [b1[k] - b0[k] for k in range(3)]
     w = [da[1] * db[2] - da[2] * db[1], da[2] * db[0] - da[0] * db[2], da[0] * db[1] - da[1] * db[0]]
@@ -325,13 +335,17 @@ def test_near_parallel_edges_exact_reference(angle: float) -> None:
     g = np.zeros(12)
     H = np.zeros((12, 12))
     for i in range(12):
-        qi_p = list(q); qi_p[i] += h
-        qi_m = list(q); qi_m[i] -= h
+        qi_p = list(q)
+        qi_p[i] += h
+        qi_m = list(q)
+        qi_m[i] -= h
         g[i] = float((_line_line_s_exact(qi_p) - _line_line_s_exact(qi_m)) / (2 * h))
         for j in range(i, 12):
             vals = []
             for si, sj in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
-                v = list(q); v[i] += si * h; v[j] += sj * h
+                v = list(q)
+                v[i] += si * h
+                v[j] += sj * h
                 vals.append(_line_line_s_exact(v))
             H[i, j] = H[j, i] = float((vals[0] - vals[1] - vals[2] + vals[3]) / (4 * h * h))
     np.testing.assert_allclose(res.value[0], float(_line_line_s_exact(q)), rtol=1e-10)
@@ -423,8 +437,9 @@ def test_invariance_momentum_symmetry(kind: str) -> None:
     moved = evaluate((x @ R.T + t).reshape(-1, 12))
     np.testing.assert_allclose(moved.value, res.value, rtol=1e-10, atol=1e-14)
     # Gradient is covariant: g' = R g per vertex block.
-    np.testing.assert_allclose(moved.gradient.reshape(-1, 4, 3), res.gradient.reshape(-1, 4, 3) @ R.T,
-                               rtol=1e-8, atol=1e-10)
+    np.testing.assert_allclose(
+        moved.gradient.reshape(-1, 4, 3), res.gradient.reshape(-1, 4, 3) @ R.T, rtol=1e-8, atol=1e-10
+    )
 
     g = res.gradient.reshape(-1, 4, 3)
     scale = np.linalg.norm(res.gradient, axis=1)
@@ -969,7 +984,7 @@ def _cross_f(u, v):
 
 
 def _plane_s_exact(v: list[Fraction], kind: str) -> Fraction:
-    x = [v[3 * i:3 * i + 3] for i in range(4)]
+    x = [v[3 * i : 3 * i + 3] for i in range(4)]
     if kind == "ee":
         n = _cross_f([x[1][k] - x[0][k] for k in range(3)], [x[3][k] - x[2][k] for k in range(3)])
         w = [x[0][k] - x[2][k] for k in range(3)]
@@ -1164,7 +1179,7 @@ def test_edge_edge_branch_agrees_with_exact_minimizer() -> None:
             R, t = _rigid(rng)
             x = np.vstack([_EDGE_A, b0, b0 + L * d]) @ R.T + t
             q = [Fraction(float(c)) for c in x.reshape(12)]
-            a0, a1, c0, c1 = (q[3 * i:3 * i + 3] for i in range(4))
+            a0, a1, c0, c1 = (q[3 * i : 3 * i + 3] for i in range(4))
             da = [a1[k] - a0[k] for k in range(3)]
             db = [c1[k] - c0[k] for k in range(3)]
             w = [c0[k] - a0[k] for k in range(3)]
@@ -1285,7 +1300,7 @@ _BOUNDARY_FEATURE = {
 
 
 def _feature_s_exact(q: list, feature: tuple) -> Fraction:
-    x = [q[3 * i:3 * i + 3] for i in range(4)]
+    x = [q[3 * i : 3 * i + 3] for i in range(4)]
     if feature[0] == "pp":
         return sum((x[feature[1]][k] - x[feature[2]][k]) ** 2 for k in range(3))
     return _s_point_line_exact(x[feature[1]], x[feature[2]], x[feature[3]])

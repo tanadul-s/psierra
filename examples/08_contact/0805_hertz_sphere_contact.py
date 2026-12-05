@@ -72,9 +72,16 @@ C_GEO_TET10 = 0.966
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Example 0805: Hertz sphere-on-block contact (contact barrier)")
     parser.add_argument("--radius", type=float, default=10.0, help="Sphere radius R \\[mm] (default: 10)")
-    parser.add_argument("--modulus", type=float, default=21000.0, help="Young's modulus E \\[Pa] (default: 21000 = 21 kPa; units mm–g–s)")
+    parser.add_argument(
+        "--modulus",
+        type=float,
+        default=21000.0,
+        help="Young's modulus E \\[Pa] (default: 21000 = 21 kPa; units mm–g–s)",
+    )
     parser.add_argument("--poisson", type=float, default=0.3, help="Poisson's ratio ν (default: 0.3)")
-    parser.add_argument("--order", type=int, choices=[1, 2], default=2, help="1 = Tet4 (fast, ~25%% stiff), 2 = Tet10 (default)")
+    parser.add_argument(
+        "--order", type=int, choices=[1, 2], default=2, help="1 = Tet4 (fast, ~25%% stiff), 2 = Tet10 (default)"
+    )
     parser.add_argument(
         "--dhat-ratio",
         type=float,
@@ -130,14 +137,20 @@ def main() -> None:
     if args.order == 2:
         grid = upgrade_tet4_to_tet10(grid)
     mesh = VolumetricMesh(grid)
-    console.print(f"  • Block (quarter model) : [0, {H:g}]² × [−{H:g}, 0] mm, finest h0 = {h0:g} mm = a/{a_target / h0:g}")
+    console.print(
+        f"  • Block (quarter model) : [0, {H:g}]² × [−{H:g}, 0] mm, finest h0 = {h0:g} mm = a/{a_target / h0:g}"
+    )
     console.print(f"  • Nodes / DOFs          : [green]{mesh.n_nodes}[/green] ({3 * mesh.n_nodes} DOFs)")
-    console.print(f"  • Elements              : [green]{mesh.n_elements}[/green] {'Tet10' if args.order == 2 else 'Tet4'}")
+    console.print(
+        f"  • Elements              : [green]{mesh.n_elements}[/green] {'Tet10' if args.order == 2 else 'Tet4'}"
+    )
 
     # 2. Material & element (small strain: Hertz theory is linear elastic)
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=E, poissons_ratio=nu, mass_density=1100e-6)  # silicone, g/mm³ (unused: static)
+    params.set_from_youngs_poisson(
+        youngs_modulus=E, poissons_ratio=nu, mass_density=1100e-6
+    )  # silicone, g/mm³ (unused: static)
     material = Hookean(params)
     element = Tet10Linear(material) if args.order == 2 else Tet4Linear(material)
     console.print(f"  • Material : [cyan]Hookean[/cyan] (E = {E:g} Pa, ν = {nu:g})")
@@ -149,10 +162,10 @@ def main() -> None:
     surface = ContactSurface.from_domain(domain)
     # Centre 1e-4 a above touching, so the barrier starts at φ > 0 everywhere.
     sphere = SphereObstacle([0.0, 0.0, R + 1e-4 * a_target], R)
-    contact = ObstacleContact(
-        surface, [sphere], youngs_modulus=E, n_dofs=domain.n_dofs, dhat_ratio=args.dhat_ratio
+    contact = ObstacleContact(surface, [sphere], youngs_modulus=E, n_dofs=domain.n_dofs, dhat_ratio=args.dhat_ratio)
+    console.print(
+        f"  • Contact surface : {surface.n_vertices} vertices, mean edge h̄ = {surface.mean_edge_length:.4g} mm"
     )
-    console.print(f"  • Contact surface : {surface.n_vertices} vertices, mean edge h̄ = {surface.mean_edge_length:.4g} mm")
     console.print(
         f"  • Barrier         : d̂ = {contact.activation_distance:.3g} mm "
         f"(= {contact.activation_distance / delta:.3g} δ), κ = {contact.stiffness:.3g} µN/mm³"
@@ -167,7 +180,9 @@ def main() -> None:
     dirichlet.prescribe_dofs(3 * bottom + 2, approach)
     dirichlet.prescribe_dofs(3 * np.flatnonzero(np.isclose(X[:, 0], 0.0)), 0.0)
     dirichlet.prescribe_dofs(3 * np.flatnonzero(np.isclose(X[:, 1], 0.0)) + 1, 0.0)
-    console.print(f"  • Bottom (z = −H)  : u_z = c_geo δ = {C_GEO_TET10} × {delta:g} = {approach:.4g} mm ({len(bottom)} nodes)")
+    console.print(
+        f"  • Bottom (z = −H)  : u_z = c_geo δ = {C_GEO_TET10} × {delta:g} = {approach:.4g} mm ({len(bottom)} nodes)"
+    )
     console.print("  • Symmetry planes  : u_x = 0 on x = 0, u_y = 0 on y = 0")
 
     # 5. Solve
@@ -178,9 +193,13 @@ def main() -> None:
     )
     runtime = time.perf_counter() - t0
     if not result.converged:
-        console.print(f"  [bold red]✗ Not converged after {result.steps_completed} steps: {result.failure_reason}[/bold red]")
+        console.print(
+            f"  [bold red]✗ Not converged after {result.steps_completed} steps: {result.failure_reason}[/bold red]"
+        )
     else:
-        console.print(f"  [green]✓ Converged[/green] in {runtime:.1f} s; Newton iterations per step: {result.iteration_history}")
+        console.print(
+            f"  [green]✓ Converged[/green] in {runtime:.1f} s; Newton iterations per step: {result.iteration_history}"
+        )
 
     # 6. Verification and export
     console.print("\n[bold yellow][6/6] Verifying Results & State Export[/bold yellow]")
@@ -223,7 +242,12 @@ def main() -> None:
     table.add_row("Contact radius a \\[mm] (from δ)", f"{a_fe:.5g}", f"{a_h:.5g}", rel(a_fe, a_h))
     table.add_row("Contact radius a \\[mm] (from F_FE)", f"{a_fe:.5g}", f"{a_of_F:.5g}", rel(a_fe, a_of_F))
     table.add_section()
-    table.add_row("Min distance sphere–surface \\[mm]", f"{diag.min_distance:.3g}", f"d̂ = {contact.activation_distance:.3g}", "> 0 required")
+    table.add_row(
+        "Min distance sphere–surface \\[mm]",
+        f"{diag.min_distance:.3g}",
+        f"d̂ = {contact.activation_distance:.3g}",
+        "> 0 required",
+    )
     table.add_row("Active contact vertices", f"{diag.n_active}", "", "")
     table.add_row("Newton iterations (total)", f"{sum(result.iteration_history)}", "", "")
     table.add_row("Converged", f"{result.converged}", "", "")

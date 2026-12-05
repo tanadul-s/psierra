@@ -60,9 +60,7 @@ class ConjugateGradientSolver(SparseLinearSolver):
             inv_diag = np.where(np.abs(diag) > 1e-14, 1.0 / diag, 1.0)
             M_prec = spspla.LinearOperator(shape=A.shape, matvec=lambda x: inv_diag * x)
 
-        x, info = spspla.cg(
-            A, b, M=M_prec, rtol=self.tolerance, maxiter=self.max_iterations
-        )
+        x, info = spspla.cg(A, b, M=M_prec, rtol=self.tolerance, maxiter=self.max_iterations)
         if info != 0:
             raise RuntimeError(f"Conjugate Gradient did not converge (info={info}).")
         return x

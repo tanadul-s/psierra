@@ -86,8 +86,9 @@ def _sheets(alpha: float = 1.0, flat: bool = False, gap_ratio: float = 0.5, seed
     gap = gap_ratio * probe.activation_distance
     XU = XU + np.array([0.0, 0.0, (XL[:, 2].max() if not flat else 0.0) + gap])
     su = ContactSurface.from_arrays(XU, FU, vertex_nodes=nL + np.arange(len(XU)))
-    sc = SurfaceContact([sl, su], self_contact=False, youngs_modulus=E_REF, n_dofs=n_dofs,
-                        friction=MU, point_fraction=alpha)
+    sc = SurfaceContact(
+        [sl, su], self_contact=False, youngs_modulus=E_REF, n_dofs=n_dofs, friction=MU, point_fraction=alpha
+    )
     twin = SurfaceContact([sl, su], self_contact=False, youngs_modulus=E_REF, n_dofs=n_dofs, point_fraction=alpha)
     x = np.vstack([XL, XU])
     return sc, twin, x, nL
@@ -139,8 +140,9 @@ def test_surface_friction_gradient_and_hessian_fd(alpha: float, regime: str, mon
 
 @pytest.mark.parametrize("alpha", [1.0, 0.5])
 @pytest.mark.parametrize("regime", ["smooth", "slip"])
-def test_surface_friction_hessian_psd_and_projection_active(alpha: float, regime: str,
-                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+def test_surface_friction_hessian_psd_and_projection_active(
+    alpha: float, regime: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sc, x, _ = _surface_case(alpha, regime)
     H = sc.friction.compute_hessian(x, sc.n_dofs).toarray()
     w = np.linalg.eigvalsh(0.5 * (H + H.T))
@@ -184,7 +186,9 @@ def test_obstacle_friction_gradient_and_hessian_fd(kind: str, regime: str, monke
     assert sum(len(t.normal_force) for t in fr.terms) == len(x)
     h = 1e-3 * eps
     g = fr.compute_gradient(x, n)
-    assert np.linalg.norm(_fd_grad(lambda v: fr.compute_energy(v.reshape(-1, 3)), x, h) - g) / np.linalg.norm(g) < FD_RTOL
+    assert (
+        np.linalg.norm(_fd_grad(lambda v: fr.compute_energy(v.reshape(-1, 3)), x, h) - g) / np.linalg.norm(g) < FD_RTOL
+    )
     _no_clamp(monkeypatch)
     H = fr.compute_hessian(x, n).toarray()
     H_fd = _fd_hess(lambda v: fr.compute_gradient(v.reshape(-1, 3), n), x, h)
@@ -253,11 +257,14 @@ def test_surface_friction_linear_momentum_and_couple_bound(alpha: float, regime:
 
 # Accepted by the user 2026-11-29 (contract Phase 3 status): the couple is bounded by
 # d̂·F_f (tested separately); kept as strict xfail to document the inexact balance.
-@pytest.mark.xfail(strict=True, reason=(
-    "Friction term forces are equal and opposite but act at closest points separated by r_k "
-    "(|r_k| < d̂): Σ x × f = Σ r_k × f_k ≠ 0. Measured (gap 0.5 d̂, full slip): |Σ x×f| / Σ|x||f| = 2.2e-2 (α = 1), "
-    "2.1e-2 (α = 1/2), i.e. |Σ x×f| = 0.52 d̂ Σ μ|λ|f1 (gap × friction force); far above 1e-10."
-))
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Friction term forces are equal and opposite but act at closest points separated by r_k "
+        "(|r_k| < d̂): Σ x × f = Σ r_k × f_k ≠ 0. Measured (gap 0.5 d̂, full slip): |Σ x×f| / Σ|x||f| = 2.2e-2 (α = 1), "
+        "2.1e-2 (α = 1/2), i.e. |Σ x×f| = 0.52 d̂ Σ μ|λ|f1 (gap × friction force); far above 1e-10."
+    ),
+)
 @pytest.mark.parametrize("alpha", [1.0, 0.5])
 def test_surface_friction_exact_angular_momentum(alpha: float) -> None:
     sc, x, _ = _surface_case(alpha, "slip")
@@ -298,8 +305,15 @@ def test_lagging_loop_reports_change_and_convergence(budget: int) -> None:
     potential = IncrementalPotential(dom, [oc], linear_term=f)
     solver = IncrementalPotentialSolver(settings=NewtonSettings(residual_tolerance=1e-10, displacement_tolerance=1e-10))
     fn_start = _normal_force(twin, dom.current_nodes.copy())
-    res = solver.solve_lagged(potential, np.zeros(dom.n_dofs), free, fixed, np.zeros(len(fixed)),
-                              lag_tolerance=1e-3, max_lag_iterations=budget)
+    res = solver.solve_lagged(
+        potential,
+        np.zeros(dom.n_dofs),
+        free,
+        fixed,
+        np.zeros(len(fixed)),
+        lag_tolerance=1e-3,
+        max_lag_iterations=budget,
+    )
     assert res.converged, res.reason
     assert 1 <= res.friction_lag_iterations <= budget
     assert res.friction_lag_converged == (res.friction_lag_change < 1e-3)
@@ -407,15 +421,21 @@ def test_frictional_dynamics_without_smoothing_velocity_raises_and_keeps_state()
     from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
 
     dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, 0.03))
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs, friction=0.5)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom),
+        [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+        youngs_modulus=1.0e3,
+        n_dofs=dom.n_dofs,
+        friction=0.5,
+    )
     v0 = np.tile([0.1, 0.0, -0.2], dom.mesh.n_nodes)
     dom.update_state(v=v0)
     u0 = dom.u.copy()
     eps_before = oc.friction.smoothing.smoothing_distance
     with pytest.raises(ValueError, match="friction_smoothing_velocity"):
-        NonlinearDynamicAnalysis(dom).solve(DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=1e-3, n_steps=2,
-                                            contact=[oc], verbose=False)
+        NonlinearDynamicAnalysis(dom).solve(
+            DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=1e-3, n_steps=2, contact=[oc], verbose=False
+        )
     np.testing.assert_array_equal(dom.u, u0)
     np.testing.assert_array_equal(dom.v, v0)
     assert oc.friction.smoothing.smoothing_distance == eps_before
@@ -425,10 +445,17 @@ def test_dynamics_sets_eps_u_every_step() -> None:
     from psierra.analysis.nonlinear_dynamic import NonlinearDynamicAnalysis
 
     dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, 0.03))
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs, friction=0.5, friction_smoothing_velocity=2e-3)
-    res = NonlinearDynamicAnalysis(dom).solve(DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=5e-3, n_steps=2,
-                                              contact=[oc], verbose=False)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom),
+        [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+        youngs_modulus=1.0e3,
+        n_dofs=dom.n_dofs,
+        friction=0.5,
+        friction_smoothing_velocity=2e-3,
+    )
+    res = NonlinearDynamicAnalysis(dom).solve(
+        DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=5e-3, n_steps=2, contact=[oc], verbose=False
+    )
     assert res.converged
     assert oc.friction.smoothing.smoothing_distance == pytest.approx(2e-3 * 5e-3, rel=1e-14)
 
@@ -439,11 +466,18 @@ def test_statics_after_dynamics_use_the_static_smoothing() -> None:
     from psierra.analysis.nonlinear_static import NonlinearStaticAnalysis
 
     dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, 0.03))
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1.0e3, n_dofs=dom.n_dofs, friction=0.5, friction_smoothing_velocity=2e-3)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom),
+        [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+        youngs_modulus=1.0e3,
+        n_dofs=dom.n_dofs,
+        friction=0.5,
+        friction_smoothing_velocity=2e-3,
+    )
     static_eps = 1e-3 * oc.mean_edge_length
-    NonlinearDynamicAnalysis(dom).solve(DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=5e-3, n_steps=1,
-                                        contact=[oc], verbose=False)
+    NonlinearDynamicAnalysis(dom).solve(
+        DirichletManager(dom.n_dofs), np.zeros(dom.n_dofs), dt=5e-3, n_steps=1, contact=[oc], verbose=False
+    )
     X = dom.mesh.nodes
     top, _ = top_bottom(X)
     mgr = DirichletManager(dom.n_dofs)

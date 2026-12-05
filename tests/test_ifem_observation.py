@@ -111,9 +111,9 @@ class TestDiscreteSensorDataModel:
         n_dofs = 3 * 5  # 5 nodes
         u = np.zeros(n_dofs)
         # Node 1 disp: [10, 20, 30]
-        u[3 : 6] = [10.0, 20.0, 30.0]
+        u[3:6] = [10.0, 20.0, 30.0]
         # Node 2 disp: [2, 4, 6]
-        u[6 : 9] = [2.0, 4.0, 6.0]
+        u[6:9] = [2.0, 4.0, 6.0]
 
         u_sensor = sensor.evaluate(u)
         expected = 0.25 * np.array([10.0, 20.0, 30.0]) + 0.75 * np.array([2.0, 4.0, 6.0])
@@ -152,9 +152,7 @@ class TestSensorObservationOperatorAssembly:
         with pytest.raises(IndexError, match="out-of-range"):
             SensorObservationOperator.from_node_indices(beam_mesh, [999999])
 
-    def test_from_surface_coordinates_barycentric_locator(
-        self, beam_mesh: VolumetricMesh
-    ) -> None:
+    def test_from_surface_coordinates_barycentric_locator(self, beam_mesh: VolumetricMesh) -> None:
         smesh = beam_mesh.surface
 
         # Select 5 target coordinates from known surface nodes with slight offsets
@@ -188,18 +186,18 @@ class TestSensorObservationOperatorAssembly:
 
         # With tight tolerance, must raise ValueError
         with pytest.raises(ValueError, match="exceeding distance_tolerance"):
-            SensorObservationOperator.from_surface_coordinates(
-                beam_mesh, far_point, distance_tolerance=1.0
-            )
+            SensorObservationOperator.from_surface_coordinates(beam_mesh, far_point, distance_tolerance=1.0)
 
     def test_from_volumetric_coordinates(self, beam_mesh: VolumetricMesh) -> None:
         # Interior points near domain centroid
         centroid = beam_mesh.centroid
-        coords = np.array([
-            centroid,
-            centroid + [2.0, 0.0, 5.0],
-            centroid - [1.0, 3.0, 2.0],
-        ])
+        coords = np.array(
+            [
+                centroid,
+                centroid + [2.0, 0.0, 5.0],
+                centroid - [1.0, 3.0, 2.0],
+            ]
+        )
 
         op = SensorObservationOperator.from_volumetric_coordinates(beam_mesh, coords)
         assert op.n_sensors == 3
@@ -250,9 +248,7 @@ class TestObservationOperatorInvarianceAndAlgebra:
         for k in range(op.n_sensors):
             assert np.allclose(u_obs_3d[k], t, atol=1e-14)
 
-    def test_linear_displacement_field_preservation(
-        self, beam_mesh: VolumetricMesh
-    ) -> None:
+    def test_linear_displacement_field_preservation(self, beam_mesh: VolumetricMesh) -> None:
         rng = np.random.default_rng(999)
         sample_pts = beam_mesh.surface.nodes[rng.choice(beam_mesh.surface.n_nodes, 6)]
         op = SensorObservationOperator.from_surface_coordinates(beam_mesh, sample_pts)
@@ -372,7 +368,7 @@ class TestReducedSensorObservationOperator:
         rate_hz = 1.0 / dt_per_eval
 
         # Must execute in < 10 microseconds (typically ~0.7 microseconds, > 1 MHz)
-        assert dt_per_eval < 10e-6, f"Observation too slow: {dt_per_eval*1e6:.2f} us"
+        assert dt_per_eval < 10e-6, f"Observation too slow: {dt_per_eval * 1e6:.2f} us"
         assert rate_hz > 100_000, f"Observation rate too low: {rate_hz:.0f} Hz"
 
 

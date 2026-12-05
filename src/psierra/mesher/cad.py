@@ -10,6 +10,7 @@ def is_gmsh_available() -> bool:
     """Returns True if the 'gmsh' Python package is installed and importable."""
     try:
         import gmsh  # type: ignore[import-not-found]
+
         return True
     except ImportError:
         return False
@@ -113,9 +114,7 @@ def read_step(
                     triangles_list.append([tag_to_idx[tri[0]], tag_to_idx[tri[1]], tag_to_idx[tri[2]]])
 
         if not triangles_list:
-            raise RuntimeError(
-                f"No 2D triangular surface elements could be generated from CAD file: {path}"
-            )
+            raise RuntimeError(f"No 2D triangular surface elements could be generated from CAD file: {path}")
 
         tri_connectivity = np.array(triangles_list, dtype=np.int64)
 
@@ -134,4 +133,3 @@ def read_step(
             pass
         if not was_initialized:
             gmsh.finalize()
-

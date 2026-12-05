@@ -125,9 +125,9 @@ class Shell6Base(Element):
                 L1 * (2.0 * L1 - 1.0),  # Node 0 (corner 0: xi=0, eta=0)
                 L2 * (2.0 * L2 - 1.0),  # Node 1 (corner 1: xi=1, eta=0)
                 L3 * (2.0 * L3 - 1.0),  # Node 2 (corner 2: xi=0, eta=1)
-                4.0 * L1 * L2,          # Node 3 (mid 0-1: xi=0.5, eta=0)
-                4.0 * L2 * L3,          # Node 4 (mid 1-2: xi=0.5, eta=0.5)
-                4.0 * L3 * L1,          # Node 5 (mid 2-0: xi=0, eta=0.5)
+                4.0 * L1 * L2,  # Node 3 (mid 0-1: xi=0.5, eta=0)
+                4.0 * L2 * L3,  # Node 4 (mid 1-2: xi=0.5, eta=0.5)
+                4.0 * L3 * L1,  # Node 5 (mid 2-0: xi=0, eta=0.5)
             ],
             dtype=np.float64,
         )
@@ -200,9 +200,7 @@ class Shell6Base(Element):
 
         detJ = J[0, 0] * J[1, 1] - J[0, 1] * J[1, 0]
         if detJ <= 1e-15:
-            raise ValueError(
-                f"Degenerate or inverted shell element geometry detected (detJ = {detJ:.3e} <= 0)."
-            )
+            raise ValueError(f"Degenerate or inverted shell element geometry detected (detJ = {detJ:.3e} <= 0).")
 
         invJ = (1.0 / detJ) * np.array(
             [
@@ -379,12 +377,12 @@ class Shell6Base(Element):
         # At each of the 6 nodes, couples the drilling rotation th_z to the in-plane
         # rotation omega_z = 0.5 * (dv/dx - du/dy)
         node_xi_eta = [
-            (0.0, 0.0),      # Node 0
-            (1.0, 0.0),      # Node 1
-            (0.0, 1.0),      # Node 2
-            (0.5, 0.0),      # Node 3
-            (0.5, 0.5),      # Node 4
-            (0.0, 0.5),      # Node 5
+            (0.0, 0.0),  # Node 0
+            (1.0, 0.0),  # Node 1
+            (0.0, 1.0),  # Node 2
+            (0.5, 0.0),  # Node 3
+            (0.5, 0.5),  # Node 4
+            (0.0, 0.5),  # Node 5
         ]
         gamma_drill = self._drilling_factor * G * t * (area / 6.0)
         for k in range(6):
@@ -392,9 +390,9 @@ class Shell6Base(Element):
             dN_dxy, _ = self.compute_shape_gradients_physical(xi_k, eta_k, X_loc)
             B_drill = np.zeros((1, 36), dtype=np.float64)
             for j in range(6):
-                B_drill[0, 6 * j] = -0.5 * dN_dxy[1, j]      # -0.5 * du/dy
-                B_drill[0, 6 * j + 1] = 0.5 * dN_dxy[0, j]   # +0.5 * dv/dx
-            B_drill[0, 6 * k + 5] = -1.0                      # - th_zk
+                B_drill[0, 6 * j] = -0.5 * dN_dxy[1, j]  # -0.5 * du/dy
+                B_drill[0, 6 * j + 1] = 0.5 * dN_dxy[0, j]  # +0.5 * dv/dx
+            B_drill[0, 6 * k + 5] = -1.0  # - th_zk
             K_local += gamma_drill * (B_drill.T @ B_drill)
 
         # Symmetrize local stiffness matrix
@@ -475,4 +473,3 @@ class Shell6Base(Element):
                 M_local[i * 6 + 3 : i * 6 + 6, j * 6 + 3 : j * 6 + 6] = m_rot_ij * I3
 
         return 0.5 * (M_local + M_local.T)
-

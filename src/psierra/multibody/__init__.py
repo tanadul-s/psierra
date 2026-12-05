@@ -4,4 +4,3 @@ from psierra.multibody.system import MultiBodySystem
 MultiDomain = MultiBodySystem
 
 __all__ = ["MultiBodySystem", "MultiDomain"]
-

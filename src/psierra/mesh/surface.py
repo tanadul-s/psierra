@@ -41,17 +41,10 @@ class SurfaceMesh:
             )
 
         # Ensure linear surface is fully triangulated
-        if (
-            isinstance(self._polydata, pv.PolyData)
-            and not self._polydata.is_all_triangles
-        ):
+        if isinstance(self._polydata, pv.PolyData) and not self._polydata.is_all_triangles:
             self._polydata = self._polydata.triangulate()
 
-        self._node_indices = (
-            np.asarray(node_indices, dtype=np.int64)
-            if node_indices is not None
-            else None
-        )
+        self._node_indices = np.asarray(node_indices, dtype=np.int64) if node_indices is not None else None
 
     # =========================================================================
     # Internal File Reader
@@ -200,24 +193,18 @@ class SurfaceMesh:
     @property
     def normals(self) -> np.ndarray:
         """Outward unit normal vectors for each triangle face (N_triangles, 3)."""
-        pdata_normals = self._polydata.compute_normals(
-            cell_normals=True, point_normals=False
-        )
+        pdata_normals = self._polydata.compute_normals(cell_normals=True, point_normals=False)
         return np.array(pdata_normals.cell_data["Normals"], dtype=np.float64)
 
     @property
     def nodal_normals(self) -> np.ndarray:
         """Outward unit normal vectors at each surface node (N_surf_nodes, 3)."""
-        pdata_normals = self._polydata.compute_normals(
-            cell_normals=False, point_normals=True
-        )
+        pdata_normals = self._polydata.compute_normals(cell_normals=False, point_normals=True)
         return np.array(pdata_normals.point_data["Normals"], dtype=np.float64)
 
     def compute_qualities(
         self,
-        metric: Literal[
-            "aspect_ratio", "min_angle", "max_angle", "radius_ratio"
-        ] = "aspect_ratio",
+        metric: Literal["aspect_ratio", "min_angle", "max_angle", "radius_ratio"] = "aspect_ratio",
     ) -> np.ndarray:
         """
         Computes element mesh qualities for all triangles.
@@ -237,9 +224,7 @@ class SurfaceMesh:
         """Returns a deep copy of the SurfaceMesh."""
         return SurfaceMesh(
             self._polydata.copy(deep=True),
-            node_indices=(
-                self._node_indices.copy() if self._node_indices is not None else None
-            ),
+            node_indices=(self._node_indices.copy() if self._node_indices is not None else None),
         )
 
     def transform(
@@ -271,9 +256,7 @@ class SurfaceMesh:
         else:
             s = np.asarray(scale, dtype=np.float64)
             if s.shape != (3,):
-                raise ValueError(
-                    f"Scale must be a scalar or 3-element vector, got shape {s.shape}."
-                )
+                raise ValueError(f"Scale must be a scalar or 3-element vector, got shape {s.shape}.")
 
         tf1 = np.eye(4)
         tf1[:3, 3] = -about_point

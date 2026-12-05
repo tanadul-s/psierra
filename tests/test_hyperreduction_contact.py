@@ -52,8 +52,13 @@ def translating_block():  # noqa: ANN201
         PODBasis(basis=Phi, singular_values=np.ones(1), cumulative_energy=1.0, total_energy=1.0),
         ReducedIntegrationDomain(np.arange(n_el), np.ones(n_el), n_el, 0.0),
     )
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1e3, n_dofs=dom.n_dofs, potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom),
+        [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+        youngs_modulus=1e3,
+        n_dofs=dom.n_dofs,
+        potential="penalty",
+    )
     rc = ReducedObstacleContact(model, oc)
     m = float(model.M_r[0, 0])
     k = float(rc.evaluate_reduced_forces_and_stiffness(np.array([-1e-3]))[1][0, 0])
@@ -63,8 +68,7 @@ def translating_block():  # noqa: ANN201
 def _impact(model, rc, m: float, k: float, rho_inf: float, steps_per_contact: int):  # noqa: ANN001, ANN202
     T_c = np.pi * np.sqrt(m / k)
     dt = T_c / steps_per_contact
-    solver = HyperReducedDynamicSolver(model, dt=dt, spectral_radius=rho_inf, nr_max_iter=20, nr_tol=1e-11,
-                                       contact=rc)
+    solver = HyperReducedDynamicSolver(model, dt=dt, spectral_radius=rho_inf, nr_max_iter=20, nr_tol=1e-11, contact=rc)
     v0 = -1.0
     solver.v_r[:] = v0  # a_r(0) = 0: no internal, contact or external force at the touching start
     E0 = 0.5 * m * v0**2

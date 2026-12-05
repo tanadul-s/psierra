@@ -18,9 +18,7 @@ class LinearDynamicResult:
     """Container for linear dynamic time-history results."""
 
     time: np.ndarray  # Time points (n_steps + 1,)
-    time_series_files: list[Path] = field(
-        default_factory=list
-    )  # Exported .vtu file paths
+    time_series_files: list[Path] = field(default_factory=list)  # Exported .vtu file paths
     converged: bool = True  # True if dynamic integration completed
     steps_completed: int = 0  # Number of completed steps
     steady_state_converged: bool = False  # True if early equilibrium stopping occurred
@@ -71,9 +69,7 @@ class LinearDynamicAnalysis(Analysis):
               Provides strong damping of high-frequency oscillations.
         """
         if not (0.0 <= spectral_radius <= 1.0):
-            raise ValueError(
-                f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}"
-            )
+            raise ValueError(f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}")
 
         self.domain = domain
         self.damping = damping if damping is not None else RayleighDamping(0.0, 0.0)
@@ -172,9 +168,7 @@ class LinearDynamicAnalysis(Analysis):
         u_p = manager.prescribed_values
 
         if len(free_dofs) == 0:
-            raise ValueError(
-                "All degrees of freedom are constrained. Nothing to solve."
-            )
+            raise ValueError("All degrees of freedom are constrained. Nothing to solve.")
 
         save_dir = Path(save_directory) if save_directory is not None else None
         created_internal_writer = False
@@ -231,11 +225,7 @@ class LinearDynamicAnalysis(Analysis):
 
         # 4. Form Effective Dynamic Tangent Matrix K_eff (Constant in Linear Dynamics!)
         # K_eff = (1 - alpha_f) * K_ff + (1 - alpha_m) * a0 * M_ff + (1 - alpha_f) * a1 * C_ff
-        K_eff = (
-            (1.0 - alpha_f) * K_ff
-            + (1.0 - alpha_m) * a0 * M_ff
-            + (1.0 - alpha_f) * a1 * C_ff
-        ).tocsc()
+        K_eff = ((1.0 - alpha_f) * K_ff + (1.0 - alpha_m) * a0 * M_ff + (1.0 - alpha_f) * a1 * C_ff).tocsc()
 
         # Factorize K_eff ONCE via SuperLU for blazingly fast O(N) back-substitutions
         solve_step = spspla.factorized(K_eff)
@@ -281,9 +271,7 @@ class LinearDynamicAnalysis(Analysis):
             )
 
         if verbose:
-            print(
-                "[bold cyan]Linear Dynamic Analysis (Implicit Generalized-alpha)[/bold cyan]"
-            )
+            print("[bold cyan]Linear Dynamic Analysis (Implicit Generalized-alpha)[/bold cyan]")
             print(
                 f"Total DOFs: {self.domain.n_dofs} | Free DOFs: {len(free_dofs)} | Total Steps: {n_steps} | dt = {dt:.4e} s | rho_inf = {self.spectral_radius:.2f}\n"
             )
@@ -332,9 +320,7 @@ class LinearDynamicAnalysis(Analysis):
 
             if verbose and (step % max(1, n_steps // 10) == 0 or step == n_steps):
                 max_d = np.linalg.norm(self.domain.displacement, axis=1).max()
-                print(
-                    f"  Step {step:5d}/{n_steps} (t = {t_current:.4f} s) | Max Disp = {max_d:.3f} mm"
-                )
+                print(f"  Step {step:5d}/{n_steps} (t = {t_current:.4f} s) | Max Disp = {max_d:.3f} mm")
 
             # Steady-state equilibrium check (dynamic relaxation / steady state)
             if steady_state_tol is not None:
@@ -346,11 +332,7 @@ class LinearDynamicAnalysis(Analysis):
 
                 is_equilibrated = rel_res_static <= steady_state_tol
                 if kinetic_energy_tol is not None:
-                    rel_ke = (
-                        ke_current / max_kinetic_energy
-                        if max_kinetic_energy > 1e-14
-                        else 0.0
-                    )
+                    rel_ke = ke_current / max_kinetic_energy if max_kinetic_energy > 1e-14 else 0.0
                     is_equilibrated = is_equilibrated and (rel_ke <= kinetic_energy_tol)
 
                 if is_equilibrated:

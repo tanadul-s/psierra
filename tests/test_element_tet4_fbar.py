@@ -124,17 +124,13 @@ def create_cantilever_beam_mesh(nx: int = 4, ny: int = 1, nz: int = 1) -> Volume
 class TestTet4Fbar:
     """Rigorous mathematical and physical verification of Tet4Fbar element."""
 
-    def test_pure_translation_invariance(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_pure_translation_invariance(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """Under arbitrary rigid translation, internal forces must vanish to machine precision."""
         tet = Tet4Fbar(hookean_material)
         t = np.array([14.2, -8.7, 3.1], dtype=np.float64)
         u_nodes = np.tile(t, (4, 1))
 
-        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes
-        )
+        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
         assert np.allclose(f_int, 0.0, atol=1e-10)
 
     def test_pure_rotation_invariance_nonlinear(
@@ -157,14 +153,10 @@ class TestTet4Fbar:
         x_rot = regular_tet_coords @ R.T
         u_nodes = x_rot - regular_tet_coords
 
-        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_nodes
-        )
+        k_tan, f_int = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_nodes)
         assert np.allclose(f_int, 0.0, atol=1e-10)
 
-    def test_small_strain_limit_matches_linear(
-        self, hookean_material: Hookean, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_small_strain_limit_matches_linear(self, hookean_material: Hookean, regular_tet_coords: np.ndarray) -> None:
         """In the infinitesimal limit, Tet4Fbar internal force matches linear stiffness * u."""
         tet = Tet4Fbar(hookean_material)
         K_lin = tet.compute_linear_stiffness_matrix(regular_tet_coords)
@@ -173,9 +165,7 @@ class TestTet4Fbar:
         u_small = 1e-6 * np.random.randn(4, 3)
         f_expected = K_lin @ u_small.ravel()
 
-        _, f_fbar = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u_small
-        )
+        _, f_fbar = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_small)
 
         rel_diff = np.linalg.norm(f_fbar - f_expected) / np.linalg.norm(f_expected)
         assert rel_diff < 1e-4
@@ -191,26 +181,18 @@ class TestTet4Fbar:
         v_dir = np.random.randn(4, 3)
         v_dir = v_dir / np.linalg.norm(v_dir)
 
-        k_tan, _ = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u0
-        )
+        k_tan, _ = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u0)
 
         h = 1e-7
-        _, f_plus = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u0 + h * v_dir
-        )
-        _, f_minus = tet.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet_coords, u0 - h * v_dir
-        )
+        _, f_plus = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u0 + h * v_dir)
+        _, f_minus = tet.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u0 - h * v_dir)
         df_fd = (f_plus - f_minus) / (2.0 * h)
         df_exact = k_tan @ v_dir.ravel()
 
         rel_err = np.linalg.norm(df_exact - df_fd) / np.linalg.norm(df_exact)
         assert rel_err < 1e-5
 
-    def test_material_models_compatibility(
-        self, regular_tet_coords: np.ndarray
-    ) -> None:
+    def test_material_models_compatibility(self, regular_tet_coords: np.ndarray) -> None:
         """Verifies Tet4Fbar compatibility with Hookean, NeoHookean, MooneyRivlin, and Yeoh."""
         params_iso = IsotropicElasticParameters()
         params_iso.set_from_youngs_poisson(1e5, 0.499, 1000.0)
@@ -218,16 +200,8 @@ class TestTet4Fbar:
         materials = [
             Hookean(params_iso),
             NeoHookean(params_iso),
-            MooneyRivlin(
-                MooneyRivlinParameters(
-                    c10=2e4, c01=1e4, bulk_modulus=1e7, mass_density=1000.0
-                )
-            ),
-            Yeoh(
-                YeohParameters(
-                    c10=2e4, c20=-1e3, c30=500.0, bulk_modulus=1e7, mass_density=1000.0
-                )
-            ),
+            MooneyRivlin(MooneyRivlinParameters(c10=2e4, c01=1e4, bulk_modulus=1e7, mass_density=1000.0)),
+            Yeoh(YeohParameters(c10=2e4, c20=-1e3, c30=500.0, bulk_modulus=1e7, mass_density=1000.0)),
         ]
 
         u_test = np.array(
@@ -242,17 +216,13 @@ class TestTet4Fbar:
 
         for mat in materials:
             elem = Tet4Fbar(mat)
-            k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet_coords, u_test
-            )
+            k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet_coords, u_test)
             assert k_tan.shape == (12, 12)
             assert f_int.shape == (12,)
             assert np.all(np.isfinite(k_tan))
             assert np.all(np.isfinite(f_int))
 
-    def test_inverted_element_detection(
-        self, hookean_material: Hookean, inverted_tet_coords: np.ndarray
-    ) -> None:
+    def test_inverted_element_detection(self, hookean_material: Hookean, inverted_tet_coords: np.ndarray) -> None:
         """Inverted reference coordinates must raise ValueError."""
         tet = Tet4Fbar(hookean_material)
         with pytest.raises(ValueError, match="Negative or zero element volume detected"):
@@ -265,9 +235,7 @@ class TestTet4Fbar:
         """
         mesh = create_five_tet_cube()
         params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(
-            youngs_modulus=1e5, poissons_ratio=0.499, mass_density=1000.0
-        )
+        params.set_from_youngs_poisson(youngs_modulus=1e5, poissons_ratio=0.499, mass_density=1000.0)
         mat = NeoHookean(params)
         elem = Tet4Fbar(mat)
         domain = SolidDomain(mesh, mat, elem)
@@ -308,9 +276,7 @@ class TestTet4Fbar:
         """
         mesh = create_cantilever_beam_mesh(nx=4, ny=2, nz=2)
         params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(
-            youngs_modulus=1e5, poissons_ratio=0.499, mass_density=1000.0
-        )
+        params.set_from_youngs_poisson(youngs_modulus=1e5, poissons_ratio=0.499, mass_density=1000.0)
         mat = NeoHookean(params)
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="yz", bound="min")
@@ -367,9 +333,7 @@ class TestTet4Fbar:
         """Verifies consistent mass matrix total mass matches total reference mass."""
         mesh = create_five_tet_cube()
         params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(
-            youngs_modulus=1e5, poissons_ratio=0.499, mass_density=1050.0
-        )
+        params.set_from_youngs_poisson(youngs_modulus=1e5, poissons_ratio=0.499, mass_density=1050.0)
         mat = NeoHookean(params)
         elem = Tet4Fbar(mat)
         domain = SolidDomain(mesh, mat, elem)

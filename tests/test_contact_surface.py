@@ -306,8 +306,15 @@ def test_from_domain_shell6_quadratic_split() -> None:
     # Two quadratic triangles forming the unit square in z = 0, wound +z.
     pts = np.array(
         [
-            [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],  # corners 0-3
-            [0.5, 0, 0], [1, 0.5, 0], [0.5, 0.5, 0], [0, 0.5, 0], [0.5, 1, 0],  # midsides 4-8
+            [0, 0, 0],
+            [1, 0, 0],
+            [1, 1, 0],
+            [0, 1, 0],  # corners 0-3
+            [0.5, 0, 0],
+            [1, 0.5, 0],
+            [0.5, 0.5, 0],
+            [0, 0.5, 0],
+            [0.5, 1, 0],  # midsides 4-8
         ],
         dtype=float,
     )

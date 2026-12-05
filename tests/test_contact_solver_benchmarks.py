@@ -79,8 +79,9 @@ def _hertz_run(rho_d: float | None, monkeypatch, order: int = 1, c_geo: float | 
     surf = ContactSurface.from_domain(dom)
     sphere = SphereObstacle([0.0, 0.0, R + 1e-4 * a], R)
     if rho_d is None:
-        oc = ObstacleContact(surf, [sphere], youngs_modulus=E, n_dofs=dom.n_dofs, potential="penalty",
-                             stiffness_ratio=1e3)
+        oc = ObstacleContact(
+            surf, [sphere], youngs_modulus=E, n_dofs=dom.n_dofs, potential="penalty", stiffness_ratio=1e3
+        )
     else:
         oc = ObstacleContact(surf, [sphere], youngs_modulus=E, n_dofs=dom.n_dofs, dhat_ratio=rho_d)
     delta = a * a / R
@@ -93,8 +94,9 @@ def _hertz_run(rho_d: float | None, monkeypatch, order: int = 1, c_geo: float | 
     mgr.prescribe_dofs(3 * np.flatnonzero(np.isclose(X[:, 0], 0.0)), 0.0)
     mgr.prescribe_dofs(3 * np.flatnonzero(np.isclose(X[:, 1], 0.0)) + 1, 0.0)
     rec = LineSearchRecorder().install(monkeypatch)
-    res = NonlinearStaticAnalysis(dom).solve(mgr, contact=[oc], n_steps=3, nr_iterations=80, verbose=False,
-                                              save_history=False)
+    res = NonlinearStaticAnalysis(dom).solve(
+        mgr, contact=[oc], n_steps=3, nr_iterations=80, verbose=False, save_history=False
+    )
     x = dom.current_nodes
     oc.update_candidates(x)
     fz = -oc.compute_gradient(x).reshape(-1, 3)[:, 2]  # ≤ 0: the sphere pushes the block down
@@ -103,10 +105,16 @@ def _hertz_run(rho_d: float | None, monkeypatch, order: int = 1, c_geo: float | 
     a_meas = np.sqrt(2.5 * (fz * r2).sum() / fz.sum())
     Es = E / (1.0 - nu**2)
     return dict(
-        converged=res.converged, reason=res.failure_reason, F=F, a=a_meas,
-        F_hertz=4.0 / 3.0 * Es * np.sqrt(R) * delta**1.5, a_hertz=a,
-        a_of_F=(3.0 * F * R / (4.0 * Es)) ** (1.0 / 3.0), min_phi=float(oc.compute_min_distance(x)),
-        growth=rec.residual_growth(), summary=rec.summary(),
+        converged=res.converged,
+        reason=res.failure_reason,
+        F=F,
+        a=a_meas,
+        F_hertz=4.0 / 3.0 * Es * np.sqrt(R) * delta**1.5,
+        a_hertz=a,
+        a_of_F=(3.0 * F * R / (4.0 * Es)) ** (1.0 / 3.0),
+        min_phi=float(oc.compute_min_distance(x)),
+        growth=rec.residual_growth(),
+        summary=rec.summary(),
     )
 
 
@@ -138,10 +146,19 @@ C_GEO_TET10 = 0.966
 @pytest.mark.parametrize(
     "rho_d",
     [
-        pytest.param(0.01, marks=pytest.mark.xfail(strict=True, reason=(
-            "barrier gap at ρ_d = 0.01 (d̂ = 6.6e-4 = 6.6 % of δ): F/F_H − 1 = +14.2 %, a/a_H − 1 = +3.2 %"))),
-        pytest.param(0.003, marks=pytest.mark.xfail(strict=True, reason=(
-            "barrier gap at ρ_d = 0.003 (d̂ = 2.0e-4): F/F_H − 1 = +7.0 %, a/a_H − 1 = +1.3 %"))),
+        pytest.param(
+            0.01,
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason=("barrier gap at ρ_d = 0.01 (d̂ = 6.6e-4 = 6.6 % of δ): F/F_H − 1 = +14.2 %, a/a_H − 1 = +3.2 %"),
+            ),
+        ),
+        pytest.param(
+            0.003,
+            marks=pytest.mark.xfail(
+                strict=True, reason=("barrier gap at ρ_d = 0.003 (d̂ = 2.0e-4): F/F_H − 1 = +7.0 %, a/a_H − 1 = +1.3 %")
+            ),
+        ),
         0.001,
     ],
 )
@@ -187,8 +204,9 @@ def test_tet10_volume_mesh_surface_maps_onto_nodes() -> None:
 def _drop(dt: float, T: float, monkeypatch=None):  # noqa: ANN001, ANN202
     rec = LineSearchRecorder().install(monkeypatch) if monkeypatch is not None else None
     dom = neohookean_block((3, 3, 3), origin=(0.0, 0.0, 0.2), E=1.0e4, nu=0.3, rho=1.0)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=1.0e4, n_dofs=dom.n_dofs)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])], youngs_modulus=1.0e4, n_dofs=dom.n_dofs
+    )
     M = dom.assemble_mass_matrix()
     f = M @ np.tile([0.0, 0.0, -196.2], dom.mesh.n_nodes)
     dom.update_state(v=np.tile([0.0, 0.0, -3.0], dom.mesh.n_nodes))
@@ -238,15 +256,24 @@ def test_drop_on_plane_energy_never_increases(dt: float) -> None:
 def _incline(theta_deg: float, mu: float, n_steps: int, dt: float = 2e-3, monkeypatch=None):  # noqa: ANN001, ANN202
     E, g = 1.0e4, 9.81
     th = np.deg2rad(theta_deg)
-    probe = ObstacleContact(ContactSurface.from_domain(neohookean_block((2, 2, 1), size=(1, 1, 0.5), E=E)),
-                            [PlaneObstacle([0, 0, 0], [0, 0, 1])], youngs_modulus=E, n_dofs=3 * 18)
+    probe = ObstacleContact(
+        ContactSurface.from_domain(neohookean_block((2, 2, 1), size=(1, 1, 0.5), E=E)),
+        [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+        youngs_modulus=E,
+        n_dofs=3 * 18,
+    )
     z0 = 0.999 * probe.activation_distance  # just inside d̂: no initial impact
     dom = neohookean_block((2, 2, 1), size=(1, 1, 0.5), origin=(0.0, 0.0, z0), E=E)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [PlaneObstacle([0, 0, 0], [0, 0, 1])],
-                         youngs_modulus=E, n_dofs=dom.n_dofs, friction=mu,
-                         # ε_v [L/T]: the block slides at up to ~0.3 L/T, so 1e-3 is ~1/300 of the
-                         # sliding speed (IPC recommends ~1e-3 of the speed scale).
-                         friction_smoothing_velocity=1e-3)
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom),
+        [PlaneObstacle([0, 0, 0], [0, 0, 1])],
+        youngs_modulus=E,
+        n_dofs=dom.n_dofs,
+        friction=mu,
+        # ε_v [L/T]: the block slides at up to ~0.3 L/T, so 1e-3 is ~1/300 of the
+        # sliding speed (IPC recommends ~1e-3 of the speed scale).
+        friction_smoothing_velocity=1e-3,
+    )
     M = dom.assemble_mass_matrix()
     f = M @ np.tile([g * np.sin(th), 0.0, -g * np.cos(th)], dom.mesh.n_nodes)
     rec = LineSearchRecorder().install(monkeypatch) if monkeypatch is not None else None
@@ -278,7 +305,9 @@ def test_incline_stick_creep_within_accepted_bound() -> None:
     steady = creep[200:]
     # 1 %: the bound uses the nominal ratio r = tan θ / μ, the solver the lagged normal force of the
     # deformed contact (measured steady creep 0.4796 ε_u vs nominal bound 0.4784 ε_u, +0.25 %).
-    assert np.all(steady <= bound * (1.0 + 1e-2)), f"max creep/step {steady.max() / eps:.4f} ε_u, bound {bound / eps:.4f} ε_u"
+    assert np.all(steady <= bound * (1.0 + 1e-2)), (
+        f"max creep/step {steady.max() / eps:.4f} ε_u, bound {bound / eps:.4f} ε_u"
+    )
     assert np.all(steady >= -1e-3 * eps)  # never moves uphill once settled
     assert steady[-1] > 0.9 * bound  # the bound is attained (measured 0.479 ε_u)
     assert xs[-1] < 1e-3  # total stick displacement (measured 4.0e-4 over 300 steps)
@@ -299,13 +328,16 @@ def test_incline_slide_acceleration_in_full_slip() -> None:
     assert a_fit == pytest.approx(a_exact, rel=1e-2), f"a = {a_fit:.5f} vs {a_exact:.5f}"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "After the switch to velocity smoothing ε_u = ε_v dt (user decision 2026-11-29) the smoothing no longer "
-    "depends on dt, but the block chatters on the barrier at small dt: fitted a over t ∈ [0.10, 0.2] s is "
-    "1.608 (dt = 2e-3, −0.03 %), 1.649 (1e-3, +2.5 %), 1.708 (5e-4, +6.2 %) vs 1.609. Normal force at "
-    "dt = 5e-4 ranges 0–2.8 m g cos θ (mean 0.957), friction stays exactly μ F_n; at dt = 2e-3 it is "
-    "within ±3 %. Backward Euler damps the contact vibration less as dt shrinks (contract Phase 3 status)."
-))
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "After the switch to velocity smoothing ε_u = ε_v dt (user decision 2026-11-29) the smoothing no longer "
+        "depends on dt, but the block chatters on the barrier at small dt: fitted a over t ∈ [0.10, 0.2] s is "
+        "1.608 (dt = 2e-3, −0.03 %), 1.649 (1e-3, +2.5 %), 1.708 (5e-4, +6.2 %) vs 1.609. Normal force at "
+        "dt = 5e-4 ranges 0–2.8 m g cos θ (mean 0.957), friction stays exactly μ F_n; at dt = 2e-3 it is "
+        "within ±3 %. Backward Euler damps the contact vibration less as dt shrinks (contract Phase 3 status)."
+    ),
+)
 def test_incline_slide_acceleration_is_independent_of_dt() -> None:
     dt = 1e-3
     xs, vs, eps, g, th, _, _ = _incline(35.0, 0.5, 200, dt=dt)
@@ -319,6 +351,7 @@ def test_incline_slide_acceleration_is_independent_of_dt() -> None:
 # ---------------------------------------------------------------------------
 # Gate: no accepted step with residual growth (dynamic benchmarks)
 # ---------------------------------------------------------------------------
+
 
 def _growth_case(name: str, monkeypatch) -> LineSearchRecorder:  # noqa: ANN001
     if name == "drop_dt2e-3":
@@ -340,8 +373,10 @@ _DYN_GROWTH = {
 
 @pytest.mark.parametrize(
     "name",
-    [pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=_DYN_GROWTH[n])) if n in _DYN_GROWTH else n
-     for n in ("drop_dt2e-3", "incline_stick", "incline_slide")],
+    [
+        pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=_DYN_GROWTH[n])) if n in _DYN_GROWTH else n
+        for n in ("drop_dt2e-3", "incline_stick", "incline_slide")
+    ],
 )
 def test_gate_no_residual_growth_dynamic_benchmarks(name: str, monkeypatch) -> None:  # noqa: ANN001
     rec = _growth_case(name, monkeypatch)

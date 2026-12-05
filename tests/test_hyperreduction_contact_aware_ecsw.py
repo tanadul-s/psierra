@@ -57,14 +57,16 @@ def probe_training() -> SimpleNamespace:
     mgr = DirichletManager(dom.n_dofs)
     mgr.prescribe_dofs(np.concatenate([3 * bot, 3 * bot + 1, 3 * bot + 2]), 0.0)
     sphere = SphereObstacle([0.0, 0.0, 0.5 + R_PROBE], R_PROBE)
-    oc = ObstacleContact(ContactSurface.from_domain(dom), [sphere], youngs_modulus=1e3, n_dofs=dom.n_dofs,
-                         potential="penalty")
+    oc = ObstacleContact(
+        ContactSurface.from_domain(dom), [sphere], youngs_modulus=1e3, n_dofs=dom.n_dofs, potential="penalty"
+    )
     U, Fc = [], []
     for p in PROBES:
         sphere.set_pose([p[0], p[1], -DELTA])
         dom.update_state(u=np.zeros(dom.n_dofs))
-        res = NonlinearStaticAnalysis(dom).solve(mgr, contact=[oc], n_steps=1, nr_iterations=60, nr_tol=1e-10,
-                                                  verbose=False, save_history=False)
+        res = NonlinearStaticAnalysis(dom).solve(
+            mgr, contact=[oc], n_steps=1, nr_iterations=60, nr_tol=1e-10, verbose=False, save_history=False
+        )
         assert res.converged, res.failure_reason
         u = dom.u.copy()
         x = X + u.reshape(-1, 3)
@@ -81,14 +83,19 @@ def probe_training() -> SimpleNamespace:
     K0[p_dofs, :] = 0.0
     K0[:, p_dofs] = 0.0
     K0[p_dofs, p_dofs] = 1.0
-    return SimpleNamespace(dom=dom, mgr=mgr, oc=oc, sphere=sphere, U=U, Fc=Fc, K0=spsp.csr_matrix(K0),
-                           top=top, prescribed=p_dofs)
+    return SimpleNamespace(
+        dom=dom, mgr=mgr, oc=oc, sphere=sphere, U=U, Fc=Fc, K0=spsp.csr_matrix(K0), top=top, prescribed=p_dofs
+    )
 
 
 def _enriched(t: SimpleNamespace) -> EnrichedPODBasis:
     """All snapshot modes kept (u_k ∈ span Φ) plus the compliance modes K₀⁻¹ f_c."""
     return EnrichedPODBasis.from_snapshots_and_contact(
-        bulk_snapshots=t.U, contact_forces=t.Fc, K_0=t.K0, energy_threshold_bulk=1.0, energy_threshold_contact=1.0,
+        bulk_snapshots=t.U,
+        contact_forces=t.Fc,
+        K_0=t.K0,
+        energy_threshold_bulk=1.0,
+        energy_threshold_contact=1.0,
     )
 
 
@@ -117,7 +124,11 @@ class TestContactAwareECSWTrainingMatrix:
         Phi = basis.basis_matrix
         r = basis.n_modes
         A, b, info = ContactAwareECSWTrainingMatrix.build_joint(
-            domain=dom, basis=basis, snapshots=t.U, contact_forces=t.Fc, contact_nodes=t.top,
+            domain=dom,
+            basis=basis,
+            snapshots=t.U,
+            contact_forces=t.Fc,
+            contact_nodes=t.top,
         )
         n_vol, n_con, alpha = info["n_vol_rows"], info["n_contact_rows"], info["alpha_c"]
         assert A.shape == (n_vol + n_con, dom.mesh.n_elements)
@@ -128,9 +139,9 @@ class TestContactAwareECSWTrainingMatrix:
             dom.update_state(u=t.U[:, k])
             f_int = dom.assemble_internal_forces()
             # Volumetric targets: Φᵀ f_int(u_k) assembled by the domain.
-            np.testing.assert_allclose(b[k * r:(k + 1) * r], Phi.T @ f_int, rtol=0, atol=1e-10 * scale)
+            np.testing.assert_allclose(b[k * r : (k + 1) * r], Phi.T @ f_int, rtol=0, atol=1e-10 * scale)
             # Contact targets: α_c Φᵀ f_c,k (every node with nonzero force is a top-face node).
-            b_c = b[n_vol + k * r:n_vol + (k + 1) * r] / alpha
+            b_c = b[n_vol + k * r : n_vol + (k + 1) * r] / alpha
             np.testing.assert_allclose(b_c, Phi.T @ t.Fc[:, k], rtol=0, atol=1e-12 * scale)
             # Equilibrium of a converged snapshot: Φᵀ (f_int − f_c) = Φ_fᵀ r_f ≈ 0.
             assert np.linalg.norm(Phi.T @ f_int - b_c) <= 1e-8 * np.linalg.norm(b_c)
@@ -140,7 +151,7 @@ class TestContactAwareECSWTrainingMatrix:
         top = set(t.top.tolist())
         bulk = [e for e in range(dom.mesh.n_elements) if not top.intersection(dom.mesh.elements[e].tolist())]
         assert len(bulk) > 0
-        assert np.all(A[n_vol:n_vol + n_con][:, bulk] == 0.0)
+        assert np.all(A[n_vol : n_vol + n_con][:, bulk] == 0.0)
         assert set(info["contact_elements"].tolist()) == set(range(dom.mesh.n_elements)) - set(bulk)
 
 
@@ -150,10 +161,15 @@ class TestContactAwareECSWOptimizer:
         basis = _enriched(t)
         tol = 0.05
         A, b, info = ContactAwareECSWTrainingMatrix.build_joint(
-            domain=t.dom, basis=basis, snapshots=t.U, contact_forces=t.Fc, contact_nodes=t.top,
+            domain=t.dom,
+            basis=basis,
+            snapshots=t.U,
+            contact_forces=t.Fc,
+            contact_nodes=t.top,
         )
-        rid = ContactAwareECSWOptimizer(tolerance=tol, contact_priority_weight=2.0, min_contact_elements=2,
-                                        verbose=False).optimize(A=A, b=b, contact_elements=info["contact_elements"])
+        rid = ContactAwareECSWOptimizer(
+            tolerance=tol, contact_priority_weight=2.0, min_contact_elements=2, verbose=False
+        ).optimize(A=A, b=b, contact_elements=info["contact_elements"])
         assert isinstance(rid, ContactAwareReducedIntegrationDomain)
         assert np.all(rid.weights > 0.0)
         assert np.linalg.norm(A[:, rid.element_indices] @ rid.weights - b) <= tol * np.linalg.norm(b) * (1 + 1e-12)
@@ -169,7 +185,7 @@ class TestContactAwareECSWOptimizer:
             u_r = basis.basis_matrix.T @ t.U[:, k]
             assert np.linalg.norm(basis.basis_matrix @ u_r - t.U[:, k]) <= 1e-10 * np.linalg.norm(t.U[:, k])
             f_r, _ = model.evaluate_forces_and_stiffness(u_r)
-            expected = A[k * r:(k + 1) * r][:, rid.element_indices] @ rid.weights
+            expected = A[k * r : (k + 1) * r][:, rid.element_indices] @ rid.weights
             np.testing.assert_allclose(f_r, expected, rtol=0, atol=1e-10 * np.abs(expected).max())
 
     def test_persistence_roundtrip(self) -> None:
@@ -204,8 +220,12 @@ class TestContactAwareHyperReducedModel:
         basis = _enriched(t)
         n = t.dom.mesh.n_elements
         rid = ContactAwareReducedIntegrationDomain(
-            element_indices=np.arange(n), weights=np.ones(n), n_total_elements=n, relative_error=0.0,
-            contact_element_indices=np.array([], dtype=np.int64), bulk_element_indices=np.arange(n),
+            element_indices=np.arange(n),
+            weights=np.ones(n),
+            n_total_elements=n,
+            relative_error=0.0,
+            contact_element_indices=np.array([], dtype=np.int64),
+            bulk_element_indices=np.arange(n),
             n_contact_elements_in_full_mesh=0,
         )
         model = ContactAwareHyperReducedModel(t.dom, basis, rid, dirichlet=t.mgr)

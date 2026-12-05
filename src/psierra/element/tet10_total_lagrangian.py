@@ -19,9 +19,7 @@ class Tet10TotalLagrangian(Tet10Base):
     def __init__(self, material: Material, default_quadrature_order: int = 4) -> None:
         super().__init__(material, default_quadrature_order=default_quadrature_order)
 
-    def compute_nonlinear_B_matrix(
-        self, H: np.ndarray, u_nodes: np.ndarray
-    ) -> np.ndarray:
+    def compute_nonlinear_B_matrix(self, H: np.ndarray, u_nodes: np.ndarray) -> np.ndarray:
         """
         Computes the Total Lagrangian strain-displacement matrix B(u) = B_L + B_NL(u) (6 x 30).
         """
@@ -86,11 +84,7 @@ class Tet10TotalLagrangian(Tet10Base):
         f_int : np.ndarray of shape (30,)
             Internal force vector.
         """
-        order = (
-            self._default_quadrature_order
-            if quadrature_order is None
-            else quadrature_order
-        )
+        order = self._default_quadrature_order if quadrature_order is None else quadrature_order
         qp, qw = get_tetrahedral_quadrature(order)
 
         x = node_coords + u_nodes
@@ -103,17 +97,13 @@ class Tet10TotalLagrangian(Tet10Base):
             J = node_coords.T @ dN_dxi
             detJ = np.linalg.det(J)
             if detJ <= 0.0:
-                raise ValueError(
-                    f"Negative or zero Jacobian determinant: det(J) = {detJ:.4e}."
-                )
+                raise ValueError(f"Negative or zero Jacobian determinant: det(J) = {detJ:.4e}.")
 
             H = dN_dxi @ np.linalg.inv(J)
             F = x.T @ H
             detF = np.linalg.det(F)
             if detF <= 0.0:
-                raise ValueError(
-                    f"Element inversion detected: det(F) = {detF:.4e} <= 0."
-                )
+                raise ValueError(f"Element inversion detected: det(F) = {detF:.4e} <= 0.")
 
             C, S = self._material.compute_stress_and_tangent(F)
             B = self.compute_nonlinear_B_matrix(H, u_nodes)

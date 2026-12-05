@@ -218,15 +218,11 @@ class ECSWTrainingMatrix:
                 raise ValueError("Snapshots list cannot be empty.")
             snap_mat = np.column_stack(snapshots)
         else:
-            raise ValueError(
-                f"Snapshots must be a 2D array or sequence of 1D vectors, got type {type(snapshots)}"
-            )
+            raise ValueError(f"Snapshots must be a 2D array or sequence of 1D vectors, got type {type(snapshots)}")
 
         n_dofs, m_snapshots = snap_mat.shape
         if n_dofs != domain.n_dofs:
-            raise ValueError(
-                f"Snapshot DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs})."
-            )
+            raise ValueError(f"Snapshot DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs}).")
 
         r = basis.n_modes
         Phi = basis.basis_matrix  # (n_dofs, r)
@@ -490,7 +486,7 @@ class ECSWOptimizer:
         if self.verbose:
             print(
                 f"[ECSW] Starting greedy NNLS cubature: {n_elems:,} candidate elements, "
-                f"target error <= {tol*100:.2f}%, max elements = {p_max}"
+                f"target error <= {tol * 100:.2f}%, max elements = {p_max}"
             )
 
         for iteration in range(1, p_max + 1):
@@ -528,7 +524,7 @@ class ECSWOptimizer:
             if self.verbose and (iteration % 5 == 0 or rel_error <= tol or iteration == p_max):
                 print(
                     f"  • Iteration {iteration:3d}: {len(active_indices):3d} elements retained | "
-                    f"Relative error = {rel_error*100:.3f}%"
+                    f"Relative error = {rel_error * 100:.3f}%"
                 )
 
             if rel_error <= tol:
@@ -539,7 +535,7 @@ class ECSWOptimizer:
         if self.verbose:
             print(
                 f"[ECSW] ✓ Converged in {t_elapsed:.2f}s: {len(active_indices):,} / {n_elems:,} elements "
-                f"({len(active_indices)/n_elems*100:.2f}%) with relative error = {rel_error*100:.3f}%"
+                f"({len(active_indices) / n_elems * 100:.2f}%) with relative error = {rel_error * 100:.3f}%"
             )
 
         return ReducedIntegrationDomain(
@@ -598,7 +594,7 @@ class ECSWOptimizer:
                 if verbose:
                     print(
                         f"[ECSW] ✓ Loaded cached Reduced Integration Domain from {cache} "
-                        f"({rid.n_selected:,} / {rid.n_total_elements:,} elements, error: {rid.relative_error*100:.2f}%)"
+                        f"({rid.n_selected:,} / {rid.n_total_elements:,} elements, error: {rid.relative_error * 100:.2f}%)"
                     )
                 return rid
             except Exception as e:

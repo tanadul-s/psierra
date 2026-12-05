@@ -135,9 +135,7 @@ class TestAdaptiveDynamicSubstepping:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(top_nodes, [0.0, 0.0, 15.0 / len(top_nodes)])
@@ -176,9 +174,7 @@ class TestAdaptiveDynamicSubstepping:
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         # High shock tensile load on flexible Neo-Hookean cube
         shock_fz = 2000.0
@@ -247,9 +243,7 @@ class TestAdaptiveDynamicSubstepping:
         fixed_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="min")
         top_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="max")
         dirichlet = DirichletManager(five_tet_cube_mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         load = NodalForce(top_nodes, [0.0, 0.0, 2000.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(five_tet_cube_mesh.n_dofs)
@@ -279,7 +273,6 @@ class TestAdaptiveDynamicSubstepping:
         assert "Q" in history
         assert np.all(np.isfinite(history["Q"]))
 
-
     def test_cutback_exhaustion_fails_gracefully(
         self, five_tet_cube_mesh: VolumetricMesh, neohookean_material: NeoHookean
     ) -> None:
@@ -293,9 +286,7 @@ class TestAdaptiveDynamicSubstepping:
         fixed_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="min")
         top_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="max")
         dirichlet = DirichletManager(five_tet_cube_mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
         load = NodalForce(top_nodes, [0.0, 0.0, 150.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(five_tet_cube_mesh.n_dofs)
 
@@ -333,9 +324,7 @@ class TestAdaptiveDynamicSubstepping:
         fixed_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="min")
         top_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="max")
         dirichlet = DirichletManager(five_tet_cube_mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
         load = NodalForce(top_nodes, [0.0, 0.0, 50.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(five_tet_cube_mesh.n_dofs)
 
@@ -367,9 +356,7 @@ class TestAdaptiveDynamicSubstepping:
         fixed_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="min")
         top_nodes = select_nodes_by_plane(five_tet_cube_mesh, plane="xy", bound="max")
         dirichlet = DirichletManager(five_tet_cube_mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
         load = NodalForce(top_nodes, [0.0, 0.0, 20.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(five_tet_cube_mesh.n_dofs)
 

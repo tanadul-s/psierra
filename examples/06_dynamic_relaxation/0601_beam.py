@@ -34,9 +34,7 @@ from psierra.analysis import DynamicRelaxationAnalysis
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0601: Matrix-Free Dynamic Relaxation Cantilever Beam"
-    )
+    parser = argparse.ArgumentParser(description="Example 0601: Matrix-Free Dynamic Relaxation Cantilever Beam")
     parser.add_argument(
         "--damping",
         type=str,
@@ -134,9 +132,7 @@ def run_dr_simulation(
         console.print(f"  • Running DR solver: [bold cyan]{case_tag}[/bold cyan] (damping={damping_type})")
 
     t0 = time.perf_counter()
-    solver = DynamicRelaxationAnalysis(
-        domain, damping_type=damping_type, safety_factor=1.1, dt=1.0
-    )
+    solver = DynamicRelaxationAnalysis(domain, damping_type=damping_type, safety_factor=1.1, dt=1.0)
     result = solver.solve(
         dirichlet=dirichlet,
         f_ext=f_ext,
@@ -236,7 +232,9 @@ def main() -> None:
         console.print(table)
 
     else:
-        console.print(f"\n[bold yellow]Executing Canonical Dynamic Relaxation ({args.damping} damping)...[/bold yellow]")
+        console.print(
+            f"\n[bold yellow]Executing Canonical Dynamic Relaxation ({args.damping} damping)...[/bold yellow]"
+        )
         res = run_dr_simulation(
             damping_type=args.damping,
             material_type=args.material,
@@ -255,14 +253,19 @@ def main() -> None:
         table.add_row("Constitutive Law", str(res["material"]))
         table.add_row("Iterations to Equilibrium", f"{res['steps_completed']} steps")
         table.add_row("Kinetic Energy Peak Resets", str(res["kinetic_peaks"]))
-        table.add_row("Convergence Status", "[bold green]Converged[/bold green]" if res["converged"] else "[bold red]Max Steps[/bold red]")
+        table.add_row(
+            "Convergence Status",
+            "[bold green]Converged[/bold green]" if res["converged"] else "[bold red]Max Steps[/bold red]",
+        )
         table.add_row("Max Resultant Displacement", f"{res['max_disp_mm']:.4f} mm")
         table.add_row("Tip Deflection Sag", f"{res['tip_sag_mm']:.4f} mm")
         table.add_row("Solver Runtime", f"{res['wall_time_s']:.3f} s")
         table.add_row("ParaView Dataset", str(res["output_path"]))
         console.print(table)
         if res["converged"]:
-            console.print(f"\n[bold green]✓ Dynamic relaxation equilibrium achieved. Output saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n")
+            console.print(
+                f"\n[bold green]✓ Dynamic relaxation equilibrium achieved. Output saved to:[/bold green] [cyan]{res['output_path']}[/cyan]\n"
+            )
         else:
             console.print(
                 f"\n[bold red]✗ Dynamic relaxation stopped at --max-steps before reaching the tolerance; "

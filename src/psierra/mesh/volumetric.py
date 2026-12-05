@@ -32,28 +32,20 @@ class VolumetricMesh:
         elif isinstance(source, pv.UnstructuredGrid):
             self._ugrid = source
         else:
-            raise TypeError(
-                f"VolumetricMesh expects a pathlib.Path or pv.UnstructuredGrid, got {type(source)}."
-            )
+            raise TypeError(f"VolumetricMesh expects a pathlib.Path or pv.UnstructuredGrid, got {type(source)}.")
 
         has_tet4 = pv.CellType.TETRA in self._ugrid.cells_dict
         has_tet10 = pv.CellType.QUADRATIC_TETRA in self._ugrid.cells_dict
 
         if not (has_tet4 or has_tet10):
-            raise ValueError(
-                "Mesh does not contain tetrahedral cells (CellType.TETRA or CellType.QUADRATIC_TETRA)."
-            )
+            raise ValueError("Mesh does not contain tetrahedral cells (CellType.TETRA or CellType.QUADRATIC_TETRA).")
 
-        self._cell_type = (
-            pv.CellType.QUADRATIC_TETRA if has_tet10 else pv.CellType.TETRA
-        )
+        self._cell_type = pv.CellType.QUADRATIC_TETRA if has_tet10 else pv.CellType.TETRA
 
         # Ensure ugrid contains ONLY 3D tetrahedral solid elements.
         # Files from Gmsh/CAD often bundle 0D points, 1D lines, and 2D triangles.
         if not np.all(self._ugrid.celltypes == self._cell_type):
-            self._ugrid = self._ugrid.extract_cells(
-                self._ugrid.celltypes == self._cell_type
-            )
+            self._ugrid = self._ugrid.extract_cells(self._ugrid.celltypes == self._cell_type)
 
         # Cached SurfaceMesh
         self._surface: SurfaceMesh | None = None
@@ -71,18 +63,14 @@ class VolumetricMesh:
         try:
             grid = pv.read(path_str)
             if isinstance(grid, pv.PolyData):
-                raise TypeError(
-                    f"File {path} contains a 2D surface PolyData. A 3D volumetric mesh is required."
-                )
+                raise TypeError(f"File {path} contains a 2D surface PolyData. A 3D volumetric mesh is required.")
             return grid
         except Exception:
             try:
                 m = meshio.read(path_str)
                 return pv.from_meshio(m)
             except Exception as e:
-                raise RuntimeError(
-                    f"Failed to read mesh from {path} with both PyVista and Meshio: {e}"
-                )
+                raise RuntimeError(f"Failed to read mesh from {path} with both PyVista and Meshio: {e}")
 
     # =========================================================================
     # Volumetric Data Queries
@@ -172,6 +160,7 @@ class VolumetricMesh:
             res = self.copy()
         else:
             from psierra.mesher.order import upgrade_tet4_to_tet10
+
             res = upgrade_tet4_to_tet10(self)  # type: ignore[assignment]
 
         return res.reorder_nodes("rcm") if reorder else res
@@ -184,6 +173,7 @@ class VolumetricMesh:
         if self.is_linear:
             return self.copy()
         from psierra.mesher.order import downgrade_tet10_to_tet4
+
         return downgrade_tet10_to_tet4(self)  # type: ignore[return-value]
 
     @property
@@ -194,6 +184,7 @@ class VolumetricMesh:
         Directly governs sparse matrix profile, bandwidth, and cache locality in FEM.
         """
         from psierra.mesher.reorder import compute_mesh_bandwidth
+
         return compute_mesh_bandwidth(self.elements)
 
     def reorder_nodes(self, method: Literal["rcm"] = "rcm") -> VolumetricMesh:
@@ -206,6 +197,7 @@ class VolumetricMesh:
             Reverse Cuthill-McKee graph ordering.
         """
         from psierra.mesher.reorder import reorder_mesh_nodes
+
         return reorder_mesh_nodes(self, method=method)  # type: ignore[return-value]
 
     @property
@@ -277,9 +269,7 @@ class VolumetricMesh:
 
     def compute_qualities(
         self,
-        metric: Literal[
-            "scaled_jacobian", "aspect_ratio", "radius_ratio", "collapse_ratio"
-        ] = "scaled_jacobian",
+        metric: Literal["scaled_jacobian", "aspect_ratio", "radius_ratio", "collapse_ratio"] = "scaled_jacobian",
     ) -> np.ndarray:
         """
         Computes element mesh qualities for all tetrahedra in compiled C++.
@@ -290,9 +280,7 @@ class VolumetricMesh:
         """
         if self._cell_type == pv.CellType.QUADRATIC_TETRA:
             # vtkMeshQuality evaluates linear simplices; compute quality on corner vertices
-            base_tet4 = pv.UnstructuredGrid(
-                {pv.CellType.TETRA: self.elements[:, :4]}, self.nodes
-            )
+            base_tet4 = pv.UnstructuredGrid({pv.CellType.TETRA: self.elements[:, :4]}, self.nodes)
             q_mesh = base_tet4.cell_quality(quality_measure=metric)
             return np.array(q_mesh.cell_data[metric], dtype=np.float64)
 
@@ -323,9 +311,7 @@ class VolumetricMesh:
             dist, node_idx = cKDTree(self.nodes).query(np.asarray(surf_polydata.points, dtype=np.float64))
             node_idx = np.asarray(node_idx, dtype=np.int64)
             if np.any(dist > tolerance) or len(np.unique(node_idx)) != len(node_idx):
-                raise ValueError(
-                    "Surface points do not map one-to-one onto volume nodes (coincident or missing nodes)"
-                )
+                raise ValueError("Surface points do not map one-to-one onto volume nodes (coincident or missing nodes)")
             surf_polydata.points = self.nodes[node_idx]
             self._surface = SurfaceMesh(surf_polydata, node_idx)
         return self._surface
@@ -378,9 +364,7 @@ class VolumetricMesh:
         else:
             s = np.asarray(scale, dtype=np.float64)
             if s.shape != (3,):
-                raise ValueError(
-                    f"Scale must be a scalar or 3-element vector, got shape {s.shape}."
-                )
+                raise ValueError(f"Scale must be a scalar or 3-element vector, got shape {s.shape}.")
 
         # 1. Translate to origin relative to pivot point
         tf1 = np.eye(4)

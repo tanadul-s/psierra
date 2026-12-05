@@ -62,8 +62,8 @@ def test_xdmf_writer_file_creation_and_xml_structure(
     xml_text = xdmf_file.read_text()
     assert '<Xdmf Version="3.0">' in xml_text
     assert 'TopologyType="Tetrahedron"' in xml_text
-    assert 'sim_xdmf.h5:/mesh/topology' in xml_text
-    assert 'sim_xdmf.h5:/mesh/geometry' in xml_text
+    assert "sim_xdmf.h5:/mesh/topology" in xml_text
+    assert "sim_xdmf.h5:/mesh/geometry" in xml_text
     assert 'Attribute Name="Displacement"' in xml_text
     assert 'Time Value="0.000000e+00"' in xml_text
     assert 'Time Value="1.000000e-02"' in xml_text
@@ -89,7 +89,7 @@ def test_pvd_writer_compatibility(
     assert (out_dir / "step_00001.vtu").exists()
 
     pvd_text = pvd_file.read_text()
-    assert "<VTKFile type=\"Collection\"" in pvd_text
+    assert '<VTKFile type="Collection"' in pvd_text
     assert "step_00000.vtu" in pvd_text
     assert "step_00001.vtu" in pvd_text
 
@@ -136,9 +136,7 @@ def test_checkpoint_save_and_restore(
     np.testing.assert_allclose(fresh_domain.a, a_test)
 
 
-def test_viscoelastic_history_checkpoint_and_resume(
-    tmp_path: Path, five_tet_cube_mesh: VolumetricMesh
-) -> None:
+def test_viscoelastic_history_checkpoint_and_resume(tmp_path: Path, five_tet_cube_mesh: VolumetricMesh) -> None:
     """Verifies that internal viscoelastic history variables (Q_m, S0) serialize and restore exactly."""
     out_prefix = tmp_path / "test_visco_ckpt"
 
@@ -319,9 +317,7 @@ def test_analysis_solver_internal_simulation_writer_pvd_and_xdmf(
     mesh = five_tet_cube_mesh
     fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
     dirichlet = DirichletManager(mesh.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
     f_ext = np.zeros(mesh.n_dofs)
     f_ext[1] = -10.0  # Small load
 
@@ -356,7 +352,3 @@ def test_analysis_solver_internal_simulation_writer_pvd_and_xdmf(
     assert (dyn_out_pvd / "result.pvd").exists()
     assert (dyn_out_pvd / "step_00000.vtu").exists()
     assert (dyn_out_pvd / "step_00001.vtu").exists()
-
-
-
-

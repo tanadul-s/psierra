@@ -147,7 +147,7 @@ class SpatialHashBroadPhase:
         # Label cells consistently across both sets.
         _, label = np.unique(np.vstack([cells_a, cells_b]), axis=0, return_inverse=True)
         label = label.ravel()
-        label_a, label_b = label[: len(box_a)], label[len(box_a):]
+        label_a, label_b = label[: len(box_a)], label[len(box_a) :]
         n_cells = int(label.max()) + 1
 
         order_b = np.argsort(label_b, kind="stable")

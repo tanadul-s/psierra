@@ -144,17 +144,32 @@ def _random_rotation(seed: int) -> np.ndarray:
 def _make_cases():
     axis = np.array([0.3, -0.5, 0.8])
     return {
-        "plane": (lambda: PlaneObstacle([0.1, 0.2, -0.3], [0.2, 0.4, 1.0]),
-                  RefPlane([0.1, 0.2, -0.3], [0.2, 0.4, 1.0]), None),
+        "plane": (
+            lambda: PlaneObstacle([0.1, 0.2, -0.3], [0.2, 0.4, 1.0]),
+            RefPlane([0.1, 0.2, -0.3], [0.2, 0.4, 1.0]),
+            None,
+        ),
         "sphere": (lambda: SphereObstacle([0.2, -0.1, 0.3], 0.7), RefSphere([0.2, -0.1, 0.3], 0.7), None),
-        "capsule": (lambda: CapsuleObstacle([-0.4, 0.1, 0.0], [0.5, 0.3, 0.6], 0.3),
-                    RefCapsule([-0.4, 0.1, 0.0], [0.5, 0.3, 0.6], 0.3), None),
-        "cylinder_infinite": (lambda: CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6),
-                              RefCylinder([0.1, 0.0, -0.2], axis, 0.6), None),
-        "cylinder_capped": (lambda: CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6, height=1.4),
-                            RefCylinder([0.1, 0.0, -0.2], axis, 0.6, 1.4), None),
-        "cylinder_capped_squat": (lambda: CylinderObstacle([0.0, 0.0, 0.0], [0, 0, 1], 1.0, height=0.6),
-                                  RefCylinder([0.0, 0.0, 0.0], [0, 0, 1], 1.0, 0.6), None),
+        "capsule": (
+            lambda: CapsuleObstacle([-0.4, 0.1, 0.0], [0.5, 0.3, 0.6], 0.3),
+            RefCapsule([-0.4, 0.1, 0.0], [0.5, 0.3, 0.6], 0.3),
+            None,
+        ),
+        "cylinder_infinite": (
+            lambda: CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6),
+            RefCylinder([0.1, 0.0, -0.2], axis, 0.6),
+            None,
+        ),
+        "cylinder_capped": (
+            lambda: CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6, height=1.4),
+            RefCylinder([0.1, 0.0, -0.2], axis, 0.6, 1.4),
+            None,
+        ),
+        "cylinder_capped_squat": (
+            lambda: CylinderObstacle([0.0, 0.0, 0.0], [0, 0, 1], 1.0, height=0.6),
+            RefCylinder([0.0, 0.0, 0.0], [0, 0, 1], 1.0, 0.6),
+            None,
+        ),
     }
 
 
@@ -204,25 +219,51 @@ def test_analytic_obstacle_fd_and_reference(name: str) -> None:
 def test_capped_cylinder_regions_hand_points() -> None:
     """Capped cylinder (center 0, axis z, R = 1, H = 4): one point per region, hand-computed."""
     cyl = CylinderObstacle([0, 0, 0], [0, 0, 1], 1.0, height=4.0)
-    x = np.array([
-        [3.0, 0.0, 1.0],   # barrel: 2
-        [0.5, 0.0, 5.0],   # top cap: 3
-        [0.0, 0.5, -4.0],  # bottom cap: 2
-        [4.0, 0.0, 6.0],   # rim: hypot(3, 4) = 5
-        [0.8, 0.0, 0.5],   # inside barrel: -0.2
-        [0.1, 0.0, 1.9],   # inside top cap: -0.1
-        [0.0, 0.0, 3.0],   # on axis beyond top cap: 1 (must not raise)
-        [0.0, 0.0, -3.0],  # on axis beyond bottom cap: 1
-        [0.0, 0.0, 1.5],   # on axis inside, nearer to the cap (0.5 < 1): -0.5
-    ])
+    x = np.array(
+        [
+            [3.0, 0.0, 1.0],  # barrel: 2
+            [0.5, 0.0, 5.0],  # top cap: 3
+            [0.0, 0.5, -4.0],  # bottom cap: 2
+            [4.0, 0.0, 6.0],  # rim: hypot(3, 4) = 5
+            [0.8, 0.0, 0.5],  # inside barrel: -0.2
+            [0.1, 0.0, 1.9],  # inside top cap: -0.1
+            [0.0, 0.0, 3.0],  # on axis beyond top cap: 1 (must not raise)
+            [0.0, 0.0, -3.0],  # on axis beyond bottom cap: 1
+            [0.0, 0.0, 1.5],  # on axis inside, nearer to the cap (0.5 < 1): -0.5
+        ]
+    )
     res = cyl.compute_signed_distance(x)
     np.testing.assert_allclose(res.value, [2, 3, 2, 5, -0.2, -0.1, 1, 1, -0.5], atol=1e-14)
-    np.testing.assert_allclose(res.gradient, [
-        [1, 0, 0], [0, 0, 1], [0, 0, -1], [0.6, 0, 0.8], [1, 0, 0], [0, 0, 1], [0, 0, 1], [0, 0, -1], [0, 0, 1],
-    ], atol=1e-14)
-    np.testing.assert_allclose(res.closest, [
-        [1, 0, 1], [0.5, 0, 2], [0, 0.5, -2], [1, 0, 2], [1, 0, 0.5], [0.1, 0, 2], [0, 0, 2], [0, 0, -2], [0, 0, 2],
-    ], atol=1e-14)
+    np.testing.assert_allclose(
+        res.gradient,
+        [
+            [1, 0, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+            [0.6, 0, 0.8],
+            [1, 0, 0],
+            [0, 0, 1],
+            [0, 0, 1],
+            [0, 0, -1],
+            [0, 0, 1],
+        ],
+        atol=1e-14,
+    )
+    np.testing.assert_allclose(
+        res.closest,
+        [
+            [1, 0, 1],
+            [0.5, 0, 2],
+            [0, 0.5, -2],
+            [1, 0, 2],
+            [1, 0, 0.5],
+            [0.1, 0, 2],
+            [0, 0, 2],
+            [0, 0, -2],
+            [0, 0, 2],
+        ],
+        atol=1e-14,
+    )
     # Barrel Hessian: (I - e_r e_r - e_z e_z)/ρ = diag(0, 1/3, 0) at (3, 0, 1).
     np.testing.assert_allclose(res.hessian[0], np.diag([0, 1 / 3, 0]), atol=1e-14)
     # Rim Hessian: (I - n n)/d restricted to the (e_r, e_z) plane + (a/(d ρ)) e_θ e_θ.
@@ -251,8 +292,9 @@ def test_analytic_values_hand_points() -> None:
     inf_cyl = CylinderObstacle([0, 0, 0], [0, 0, 1], 2.0)
     np.testing.assert_allclose(inf_cyl.compute_signed_distance([[5, 0, 100], [1, 0, -7]]).value, [3, -1])
     tilted = CylinderObstacle([0, 0, 0], [1, 1, 0], 2.0)
-    np.testing.assert_allclose(tilted.compute_signed_distance([[0, 0, 3], [1, -1, 50]]).value,
-                               [1, np.sqrt(2502) - 2], atol=1e-12)
+    np.testing.assert_allclose(
+        tilted.compute_signed_distance([[0, 0, 3], [1, -1, 50]]).value, [1, np.sqrt(2502) - 2], atol=1e-12
+    )
 
 
 def test_capped_cylinder_singular_axis_only_when_radial_needed() -> None:
@@ -307,15 +349,20 @@ def _posed_pairs(R: np.ndarray, t: np.ndarray):
     T = lambda p: R @ np.asarray(p, float) + t  # noqa: E731
     axis = np.array([0.3, -0.5, 0.8])
     out = []
-    o = PlaneObstacle([0.1, 0.2, -0.3], [0.2, 0.4, 1.0]); o.set_pose(t, R)
+    o = PlaneObstacle([0.1, 0.2, -0.3], [0.2, 0.4, 1.0])
+    o.set_pose(t, R)
     out.append((o, RefPlane(T([0.1, 0.2, -0.3]), R @ np.array([0.2, 0.4, 1.0]))))
-    o = SphereObstacle([0.2, -0.1, 0.3], 0.7); o.set_pose(t, R)
+    o = SphereObstacle([0.2, -0.1, 0.3], 0.7)
+    o.set_pose(t, R)
     out.append((o, RefSphere(T([0.2, -0.1, 0.3]), 0.7)))
-    o = CapsuleObstacle([-0.4, 0.1, 0.0], [0.5, 0.3, 0.6], 0.3); o.set_pose(t, R)
+    o = CapsuleObstacle([-0.4, 0.1, 0.0], [0.5, 0.3, 0.6], 0.3)
+    o.set_pose(t, R)
     out.append((o, RefCapsule(T([-0.4, 0.1, 0.0]), T([0.5, 0.3, 0.6]), 0.3)))
-    o = CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6); o.set_pose(t, R)
+    o = CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6)
+    o.set_pose(t, R)
     out.append((o, RefCylinder(T([0.1, 0.0, -0.2]), R @ axis, 0.6)))
-    o = CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6, height=1.4); o.set_pose(t, R)
+    o = CylinderObstacle([0.1, 0.0, -0.2], axis, 0.6, height=1.4)
+    o.set_pose(t, R)
     out.append((o, RefCylinder(T([0.1, 0.0, -0.2]), R @ axis, 0.6, 1.4)))
     return out
 
@@ -391,7 +438,7 @@ def _ref_mesh_distance(P: np.ndarray, V: np.ndarray, F: np.ndarray):
     key_out = np.empty(len(P), dtype=np.int64)
     cp_out = np.empty((len(P), 3))
     for s in range(0, len(P), 256):
-        p = P[s:s + 256]
+        p = P[s : s + 256]
         w = p[:, None, :] - A[None]
         r1, r2 = np.sum(w * e1, 2), np.sum(w * e2, 2)
         u = (g22 * r1 - g12 * r2) / det
@@ -408,17 +455,18 @@ def _ref_mesh_distance(P: np.ndarray, V: np.ndarray, F: np.ndarray):
             cp = P0 + t[..., None] * dseg
             dist = np.linalg.norm(p[:, None] - cp, axis=2)
             lo, hi = np.minimum(F[:, i0], F[:, i1]), np.maximum(F[:, i0], F[:, i1])
-            key = np.where(t <= 0, nF + nV * nV + F[:, i0],
-                           np.where(t >= 1, nF + nV * nV + F[:, i1], nF + lo * nV + hi))
+            key = np.where(
+                t <= 0, nF + nV * nV + F[:, i0], np.where(t >= 1, nF + nV * nV + F[:, i1], nF + lo * nV + hi)
+            )
             better = dist < best_d * (1 - 1e-13)
             best_d = np.where(better, dist, best_d)
             best_key = np.where(better, key, best_key)
             best_cp = np.where(better[..., None], cp, best_cp)
         j = np.argmin(best_d, axis=1)
         k = np.arange(len(p))
-        d_out[s:s + 256] = best_d[k, j]
-        key_out[s:s + 256] = best_key[k, j]
-        cp_out[s:s + 256] = best_cp[k, j]
+        d_out[s : s + 256] = best_d[k, j]
+        key_out[s : s + 256] = best_key[k, j]
+        cp_out[s : s + 256] = best_cp[k, j]
     return d_out, key_out, cp_out
 
 
@@ -433,7 +481,7 @@ def _ray_parity_outside(P: np.ndarray, V: np.ndarray, F: np.ndarray, origin=np.z
     outside = np.zeros(len(P), dtype=bool)
     ambiguous = np.zeros(len(P), dtype=bool)
     for s in range(0, len(P), 256):
-        d = P[s:s + 256] - origin
+        d = P[s : s + 256] - origin
         pvec = np.cross(d[:, None], e2[None])
         det = np.sum(e1[None] * pvec, 2)
         inv = 1.0 / det
@@ -445,8 +493,8 @@ def _ray_parity_outside(P: np.ndarray, V: np.ndarray, F: np.ndarray, origin=np.z
         hit = (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t < 1)
         near = (np.abs(u) < 1e-9) | (np.abs(v) < 1e-9) | (np.abs(1 - u - v) < 1e-9)
         cand = (u > -1e-9) & (v > -1e-9) & (u + v < 1 + 1e-9) & (t > 0) & (t < 1)
-        outside[s:s + 256] = hit.sum(1) % 2 == 1
-        ambiguous[s:s + 256] = np.any(cand & near, axis=1)
+        outside[s : s + 256] = hit.sum(1) % 2 == 1
+        ambiguous[s : s + 256] = np.any(cand & near, axis=1)
     return outside, ambiguous
 
 
@@ -552,7 +600,7 @@ def test_mesh_fd_with_region_exclusion() -> None:
     radial = V / np.linalg.norm(V, axis=1, keepdims=True)
     # Along ±radial: vertex Voronoi regions of convex (outside) and concave (inside) vertices.
     near_vertex = np.vstack([V + 3e-2 * radial + 3e-3 * w, V - 3e-2 * radial + 3e-3 * w])
-    P = np.vstack([P[:1000], _near_feature_points(V, F, rng, offsets=(2e-2,))[len(V)::4], near_vertex])
+    P = np.vstack([P[:1000], _near_feature_points(V, F, rng, offsets=(2e-2,))[len(V) :: 4], near_vertex])
     h = 1e-6
     res = obstacle.compute_signed_distance(P)
     _, key0, cp0 = _ref_mesh_distance(P, V, F)
@@ -596,8 +644,9 @@ def test_open_plane_mesh_phi_equals_z() -> None:
     obstacle = MeshObstacle(V, F)
     assert not obstacle.is_closed
     rng = np.random.default_rng(76)
-    P = np.column_stack([rng.uniform(0.05, 1.95, size=(2000, 2)),
-                         rng.choice([-1, 1], 2000) * rng.uniform(1e-6, 0.8, 2000)])
+    P = np.column_stack(
+        [rng.uniform(0.05, 1.95, size=(2000, 2)), rng.choice([-1, 1], 2000) * rng.uniform(1e-6, 0.8, 2000)]
+    )
     res = obstacle.compute_signed_distance(P)
     np.testing.assert_allclose(res.value, P[:, 2], rtol=1e-12, atol=1e-15)
     np.testing.assert_allclose(res.gradient, np.tile([0, 0, 1.0], (len(P), 1)), atol=1e-12)
@@ -608,13 +657,15 @@ def test_open_plane_mesh_above_edges_and_vertices() -> None:
     """φ = z is affine, so ∇²φ = 0 also where the projection lands exactly on a mesh edge or vertex."""
     V, F = _plane_mesh()
     obstacle = MeshObstacle(V, F)
-    P = np.array([
-        [0.5, 0.5, 0.3],    # above an interior vertex
-        [1.0, 1.0, -0.2],   # below an interior vertex
-        [0.25, 0.5, 0.4],   # above an axis-aligned interior edge
-        [0.25, 0.25, 0.4],  # above a diagonal interior edge
-        [0.5, 0.75, -0.1],  # below an axis-aligned interior edge
-    ])
+    P = np.array(
+        [
+            [0.5, 0.5, 0.3],  # above an interior vertex
+            [1.0, 1.0, -0.2],  # below an interior vertex
+            [0.25, 0.5, 0.4],  # above an axis-aligned interior edge
+            [0.25, 0.25, 0.4],  # above a diagonal interior edge
+            [0.5, 0.75, -0.1],  # below an axis-aligned interior edge
+        ]
+    )
     res = obstacle.compute_signed_distance(P)
     np.testing.assert_allclose(res.value, P[:, 2], atol=1e-15)
     np.testing.assert_allclose(res.gradient, np.tile([0, 0, 1.0], (len(P), 1)), atol=1e-14)
@@ -623,10 +674,13 @@ def test_open_plane_mesh_above_edges_and_vertices() -> None:
     for k in range(3):
         e = np.zeros(3)
         e[k] = h
-        fd = (obstacle.compute_signed_distance(P + e).gradient - obstacle.compute_signed_distance(P - e).gradient) / (2 * h)
+        fd = (obstacle.compute_signed_distance(P + e).gradient - obstacle.compute_signed_distance(P - e).gradient) / (
+            2 * h
+        )
         np.testing.assert_allclose(fd, 0.0, atol=1e-9)
-    np.testing.assert_allclose(res.hessian, 0.0, atol=1e-12,
-                               err_msg="MeshObstacle Hessian on coplanar-face edge/vertex is not zero")
+    np.testing.assert_allclose(
+        res.hessian, 0.0, atol=1e-12, err_msg="MeshObstacle Hessian on coplanar-face edge/vertex is not zero"
+    )
 
 
 def test_closed_box_mesh_above_face_diagonal() -> None:
@@ -644,8 +698,9 @@ def test_closed_box_mesh_above_face_diagonal() -> None:
     res = obstacle.compute_signed_distance(P)
     np.testing.assert_allclose(res.value, [0.3, -0.2], atol=1e-14)
     np.testing.assert_allclose(res.gradient, [[0, 0, 1.0], [0, 0, 1.0]], atol=1e-14)
-    np.testing.assert_allclose(res.hessian, 0.0, atol=1e-12,
-                               err_msg="MeshObstacle Hessian above a coplanar diagonal edge is not zero")
+    np.testing.assert_allclose(
+        res.hessian, 0.0, atol=1e-12, err_msg="MeshObstacle Hessian above a coplanar diagonal edge is not zero"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -702,14 +757,22 @@ def test_open_curved_mesh_sign_follows_winding() -> None:
     d_cap, key_cap, _ = _ref_mesh_distance(P, V, F_cap)
     d_closed, _, _ = _ref_mesh_distance(P, V, F_closed)
     boundary_vertices = np.unique(
-        [e for e, c in zip(*np.unique(np.sort(np.concatenate(
-            [F_cap[:, [0, 1]], F_cap[:, [1, 2]], F_cap[:, [2, 0]]]), axis=1), axis=0, return_counts=True))
-         if c == 1]
+        [
+            e
+            for e, c in zip(
+                *np.unique(
+                    np.sort(np.concatenate([F_cap[:, [0, 1]], F_cap[:, [1, 2]], F_cap[:, [2, 0]]]), axis=1),
+                    axis=0,
+                    return_counts=True,
+                )
+            )
+            if c == 1
+        ]
     )
     res = cap.compute_signed_distance(P)
-    closest_on_boundary = np.min(
-        np.linalg.norm(res.closest[:, None] - V[boundary_vertices][None], axis=2), axis=1
-    ) < 0.35  # generous: exclude everything whose closest point is near the rim
+    closest_on_boundary = (
+        np.min(np.linalg.norm(res.closest[:, None] - V[boundary_vertices][None], axis=2), axis=1) < 0.35
+    )  # generous: exclude everything whose closest point is near the rim
     sel = (np.abs(d_cap - d_closed) < 1e-12) & ~closest_on_boundary & (np.abs(margin) > 1e-12)
     assert sel.sum() > 800
     np.testing.assert_allclose(np.abs(res.value), d_cap, rtol=1e-10, atol=1e-14)
@@ -823,10 +886,14 @@ def test_mesh_fd_close_to_edges_and_vertices() -> None:
     mid = 0.5 * (V[edges[:, 0]] + V[edges[:, 1]])
     d0 = 1e-3
     jitter = lambda n: 0.2 * d0 * rng.normal(size=(n, 3))  # noqa: E731
-    P = np.vstack([
-        V + d0 * vn, V - d0 * vn,  # vertex cones are narrow on a fine mesh: no jitter
-        mid + d0 * en + jitter(len(mid)), mid - d0 * en + jitter(len(mid)),
-    ])
+    P = np.vstack(
+        [
+            V + d0 * vn,
+            V - d0 * vn,  # vertex cones are narrow on a fine mesh: no jitter
+            mid + d0 * en + jitter(len(mid)),
+            mid - d0 * en + jitter(len(mid)),
+        ]
+    )
     P = P[rng.choice(len(P), 1500, replace=False)]
     h = 1e-7
     res = obstacle.compute_signed_distance(P)
@@ -877,10 +944,12 @@ def _torus(R: float = 2.0, r: float = 0.5, nu: int = 48, nv: int = 24):
     def idx(a, b):
         return (a % nu) * nv + (b % nv)
 
-    F = np.vstack([
-        np.column_stack([idx(i, j), idx(i + 1, j), idx(i + 1, j + 1)]),
-        np.column_stack([idx(i, j), idx(i + 1, j + 1), idx(i, j + 1)]),
-    ])
+    F = np.vstack(
+        [
+            np.column_stack([idx(i, j), idx(i + 1, j), idx(i + 1, j + 1)]),
+            np.column_stack([idx(i, j), idx(i + 1, j + 1), idx(i, j + 1)]),
+        ]
+    )
     return V, F
 
 

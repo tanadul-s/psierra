@@ -218,10 +218,15 @@ def test_swept_mid_path_crossing_edges_and_vertex_through_face() -> None:
     """Pairs far apart at t = 0 and t = 1 that collide at t = 1/2 must be candidates."""
     X = np.array(
         [
-            [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, -0.5],  # triangle A (edge 0-1 along x)
-            [0.0, -1.0, 2.0], [0.0, 1.0, 2.0], [0.5, 0.0, 3.0],  # triangle B (edge 3-4 along y), above
+            [-1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, -0.5],  # triangle A (edge 0-1 along x)
+            [0.0, -1.0, 2.0],
+            [0.0, 1.0, 2.0],
+            [0.5, 0.0, 3.0],  # triangle B (edge 3-4 along y), above
             [0.2, -0.3, 3.0],  # loose vertex of triangle C, far above A
-            [5.0, 5.0, 3.0], [5.0, 6.0, 3.0],
+            [5.0, 5.0, 3.0],
+            [5.0, 6.0, 3.0],
         ]
     )
     F = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8]])

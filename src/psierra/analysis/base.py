@@ -15,19 +15,13 @@ class Analysis(ABC):
     @staticmethod
     def _validate_count(name: str, value: int, minimum: int = 1) -> None:
         """Reject noninteger counts before altering the physical state."""
-        if (
-            isinstance(value, (bool, np.bool_))
-            or not isinstance(value, (int, np.integer))
-            or value < minimum
-        ):
+        if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < minimum:
             raise ValueError(f"{name} must be an integer >= {minimum}, got {value}")
 
     @staticmethod
     def _validate_scalar(name: str, value: float, allow_zero: bool = False) -> None:
         """Require finite positive numerical controls (optionally including zero)."""
-        if not np.isfinite(value) or (
-            value < 0.0 if allow_zero else value <= 0.0
-        ):
+        if not np.isfinite(value) or (value < 0.0 if allow_zero else value <= 0.0):
             relation = ">= 0" if allow_zero else "> 0"
             raise ValueError(f"{name} must be finite and {relation}, got {value}")
 

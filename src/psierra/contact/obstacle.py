@@ -291,10 +291,9 @@ class CylinderObstacle(Obstacle):
                 p_theta = np.eye(3)[None] - _outer(er, er) - _outer(ez, ez)
                 value[rim] = d
                 gradient[rim] = nrm
-                hessian[rim] = (
-                    (_outer(er, er) + _outer(ez, ez) - _outer(nrm, nrm)) / d[:, None, None]
-                    + (a / (d * rho[rim]))[:, None, None] * p_theta
-                )
+                hessian[rim] = (_outer(er, er) + _outer(ez, ez) - _outer(nrm, nrm)) / d[:, None, None] + (
+                    a / (d * rho[rim])
+                )[:, None, None] * p_theta
                 closest[rim] = np.column_stack([R * er[:, 0], R * er[:, 1], sgn[rim] * h])
 
         if np.any(on_axis & uses_radial):
@@ -367,7 +366,7 @@ class MeshObstacle(Obstacle):
         order = np.argsort(label, kind="stable")
         bounds = np.searchsorted(label[order], np.arange(n_comp + 1))
         probe = V[F[order[bounds[:-1]], 0]]  # one vertex per component, (C, 3)
-        comp_vertices = [V[F[order[bounds[k]:bounds[k + 1]]]].reshape(-1, 3) for k in range(n_comp)]
+        comp_vertices = [V[F[order[bounds[k] : bounds[k + 1]]]].reshape(-1, 3) for k in range(n_comp)]
         lo = np.array([cv.min(axis=0) for cv in comp_vertices])
         hi = np.array([cv.max(axis=0) for cv in comp_vertices])
         # Candidate probes per component: inside its (closed) bounding box, found with a
@@ -387,14 +386,14 @@ class MeshObstacle(Obstacle):
             # single closed component is oriented outward by its signed volume, and
             # the angle-weighted pseudonormal sign is exact for it (Bærentzen & Aanæs).
             # Cost O(F_k log F_k) to build, O(log F_k) per probe.
-            faces_k = F[order[bounds[k]:bounds[k + 1]]]
+            faces_k = F[order[bounds[k] : bounds[k + 1]]]
             used, local = np.unique(faces_k, return_inverse=True)
             component = MeshObstacle(V[used], local.reshape(faces_k.shape))
             # Probes far inside k can have every face of k as a closest-face candidate,
             # so query in chunks of at most ~2^19 (probe, face) pairs to bound memory.
             chunk = max(1, (1 << 19) // len(faces_k))
             for start in range(0, cand.size, chunk):
-                idx = cand[start:start + chunk]
+                idx = cand[start : start + chunk]
                 depth[idx] += component.compute_signed_distance(probe[idx]).value < 0.0
         flip = volume * np.where(depth % 2 == 0, 1.0, -1.0) < 0.0
         F = F.copy()

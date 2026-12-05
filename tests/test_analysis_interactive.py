@@ -19,16 +19,12 @@ class TestInteractiveDynamicSimulation:
     def beam_domain(self, five_tet_cube_mesh: VolumetricMesh) -> SolidDomain:
         mesh = five_tet_cube_mesh
         params = IsotropicElasticParameters()
-        params.set_from_youngs_poisson(
-            youngs_modulus=10000.0, poissons_ratio=0.3, mass_density=1000e-6
-        )
+        params.set_from_youngs_poisson(youngs_modulus=10000.0, poissons_ratio=0.3, mass_density=1000e-6)
         mat = Hookean(params)
         elem = Tet4Linear(mat)
         return SolidDomain(mesh, mat, elem)
 
-    def test_interactive_initialization_and_validation(
-        self, beam_domain: SolidDomain
-    ) -> None:
+    def test_interactive_initialization_and_validation(self, beam_domain: SolidDomain) -> None:
         """Verifies parameter bounds checking and pre-factorization."""
         domain = beam_domain
         fixed_nodes = select_nodes_by_plane(domain.mesh, plane="xy", bound="min")
@@ -56,9 +52,7 @@ class TestInteractiveDynamicSimulation:
         assert sim.current_time == 0.0
         assert hasattr(sim, "_solve_step")
 
-    def test_interactive_stepping_and_time_advancement(
-        self, beam_domain: SolidDomain
-    ) -> None:
+    def test_interactive_stepping_and_time_advancement(self, beam_domain: SolidDomain) -> None:
         """Verifies step() and advance_time() execution."""
         domain = beam_domain
         fixed_nodes = select_nodes_by_plane(domain.mesh, plane="xy", bound="min")
@@ -82,9 +76,7 @@ class TestInteractiveDynamicSimulation:
         assert clock_steps == 2
         assert sim.step_count == 13
 
-    def test_interactive_perturbation_forces(
-        self, beam_domain: SolidDomain
-    ) -> None:
+    def test_interactive_perturbation_forces(self, beam_domain: SolidDomain) -> None:
         """Verifies point force perturbations, excitations, and clear operations."""
         domain = beam_domain
         fixed_nodes = select_nodes_by_plane(domain.mesh, plane="xy", bound="min")
@@ -114,9 +106,7 @@ class TestInteractiveDynamicSimulation:
         sim.clear_harmonic_excitations()
         assert len(sim._harmonic_sources) == 0
 
-    def test_interactive_energy_and_performance_telemetry(
-        self, beam_domain: SolidDomain
-    ) -> None:
+    def test_interactive_energy_and_performance_telemetry(self, beam_domain: SolidDomain) -> None:
         """Verifies kinetic energy, strain energy, and speed ratio tracking."""
         domain = beam_domain
         fixed_nodes = select_nodes_by_plane(domain.mesh, plane="xy", bound="min")
@@ -124,9 +114,7 @@ class TestInteractiveDynamicSimulation:
         clamp = DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
         damping = RayleighDamping(alpha=1.0, beta=0.001)
 
-        sim = InteractiveDynamicSimulation(
-            domain, damping=damping, dirichlet=[clamp], dt=0.005
-        )
+        sim = InteractiveDynamicSimulation(domain, damping=damping, dirichlet=[clamp], dt=0.005)
 
         # Distort structure with force pulse
         sim.apply_perturbation_force(int(top_nodes[0]), [0.0, 0.0, -200.0])
@@ -184,9 +172,7 @@ class TestInteractiveDynamicSimulation:
         assert stats.steps_completed == 5
         assert np.isclose(stats.sim_time, 0.05)
 
-    def test_interactive_closest_node_and_pyvista_update(
-        self, beam_domain: SolidDomain
-    ) -> None:
+    def test_interactive_closest_node_and_pyvista_update(self, beam_domain: SolidDomain) -> None:
         """Verifies find_closest_node and update_pyvista_grid."""
         domain = beam_domain
         fixed_nodes = select_nodes_by_plane(domain.mesh, plane="xy", bound="min")
@@ -285,9 +271,7 @@ class TestInteractiveDynamicSimulation:
         plotter.close()
         assert not is_window_active()
 
-    def test_interactive_nonlinear_tet10_stepping(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_interactive_nonlinear_tet10_stepping(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies interactive dynamic simulation in nonlinear mode with Tet10."""
         from psierra.material import NeoHookean
         from psierra.element import Tet10TotalLagrangian

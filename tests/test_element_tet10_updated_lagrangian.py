@@ -55,23 +55,17 @@ def hookean_material() -> Hookean:
 class TestTet10UpdatedLagrangian:
     """Rigorous verification of Updated Lagrangian 10-node quadratic tetrahedral element."""
 
-    def test_pure_translation_invariance(
-        self, regular_tet10_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_pure_translation_invariance(self, regular_tet10_coords: np.ndarray, hookean_material: Hookean) -> None:
         """Verifies exact zero internal force under finite 3D rigid body translation."""
         elem = Tet10UpdatedLagrangian(hookean_material)
         t_vec = np.array([15.2, -42.8, 8.4], dtype=np.float64)
         u_nodes = np.tile(t_vec, (10, 1))
 
-        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet10_coords, u_nodes
-        )
+        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_nodes)
 
         np.testing.assert_allclose(f_int, np.zeros(30), atol=1e-8)
 
-    def test_pure_rotation_invariance(
-        self, regular_tet10_coords: np.ndarray, neohookean_material: NeoHookean
-    ) -> None:
+    def test_pure_rotation_invariance(self, regular_tet10_coords: np.ndarray, neohookean_material: NeoHookean) -> None:
         """Under finite 3D rigid body rotation, internal forces must evaluate to zero."""
         elem = Tet10UpdatedLagrangian(neohookean_material)
 
@@ -81,9 +75,7 @@ class TestTet10UpdatedLagrangian:
         x_rot = regular_tet10_coords @ R.T
         u_rot = x_rot - regular_tet10_coords
 
-        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet10_coords, u_rot
-        )
+        k_tan, f_int = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_rot)
 
         np.testing.assert_allclose(f_int, np.zeros(30), atol=1e-8)
 
@@ -100,12 +92,8 @@ class TestTet10UpdatedLagrangian:
         np.random.seed(42)
         u_nodes = 0.03 * np.random.randn(10, 3)
 
-        k_tan_tl, f_int_tl = elem_tl.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet10_coords, u_nodes
-        )
-        k_tan_ul, f_int_ul = elem_ul.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet10_coords, u_nodes
-        )
+        k_tan_tl, f_int_tl = elem_tl.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_nodes)
+        k_tan_ul, f_int_ul = elem_ul.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_nodes)
 
         # Internal forces must match to within numerical precision
         np.testing.assert_allclose(
@@ -132,9 +120,7 @@ class TestTet10UpdatedLagrangian:
         np.random.seed(42)
         u_nodes = 0.01 * np.random.randn(10, 3)
 
-        k_tan, _ = elem.compute_nonlinear_force_and_tangent_stiffness(
-            regular_tet10_coords, u_nodes
-        )
+        k_tan, _ = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_nodes)
 
         # Central finite difference perturbation
         h = 1e-7
@@ -149,21 +135,15 @@ class TestTet10UpdatedLagrangian:
             u_plus[node_idx, comp_idx] += h
             u_minus[node_idx, comp_idx] -= h
 
-            _, f_plus = elem.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet10_coords, u_plus
-            )
-            _, f_minus = elem.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet10_coords, u_minus
-            )
+            _, f_plus = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_plus)
+            _, f_minus = elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_minus)
 
             k_tan_fd[:, dof] = (f_plus - f_minus) / (2.0 * h)
 
         rel_error = np.linalg.norm(k_tan - k_tan_fd) / np.linalg.norm(k_tan)
         assert rel_error < 1e-5, f"Tangent stiffness error: {rel_error:.4e}"
 
-    def test_inversion_detection(
-        self, regular_tet10_coords: np.ndarray, hookean_material: Hookean
-    ) -> None:
+    def test_inversion_detection(self, regular_tet10_coords: np.ndarray, hookean_material: Hookean) -> None:
         """Verifies that an inverted element raises ValueError."""
         elem = Tet10UpdatedLagrangian(hookean_material)
 
@@ -171,6 +151,4 @@ class TestTet10UpdatedLagrangian:
         u_invert[3, 2] = -2.0  # Inverts node 3 across XY plane
 
         with pytest.raises(ValueError, match="Element inversion detected in Tet10UpdatedLagrangian"):
-            elem.compute_nonlinear_force_and_tangent_stiffness(
-                regular_tet10_coords, u_invert
-            )
+            elem.compute_nonlinear_force_and_tangent_stiffness(regular_tet10_coords, u_invert)

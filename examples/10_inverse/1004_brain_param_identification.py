@@ -219,6 +219,7 @@ def run_linear_calibration(
 
     # Method 2: TRF
     bounds = [ParameterBounds(name="youngs_modulus", initial_value=E_0_kpa, lower_bound=0.1, upper_bound=50.0)]
+
     def forward_fn(params_dict: dict[str, float]) -> np.ndarray:
         E_cand = params_dict["youngs_modulus"]
         return (E_cand / E_0_kpa) * F_baseline_0
@@ -245,9 +246,11 @@ def run_linear_calibration(
     table.add_column("Relative Error", style="green")
     table.add_column("Solve Time", style="yellow")
 
-    table.add_row("Prior Initial Guess", f"{E_0_kpa:.2f} kPa", f"{abs(E_0_kpa - E_true_kpa)/E_true_kpa*100:+.1f}%", "N/A")
-    table.add_row("Closed-Form LLS", f"{E_cf:.4f} kPa", f"{err_cf:.4f}%", f"{t_cf*1e6:.1f} µs")
-    table.add_row("TRF Optimization", f"{E_trf:.4f} kPa", f"{err_trf:.4f}%", f"{t_trf*1e3:.2f} ms")
+    table.add_row(
+        "Prior Initial Guess", f"{E_0_kpa:.2f} kPa", f"{abs(E_0_kpa - E_true_kpa) / E_true_kpa * 100:+.1f}%", "N/A"
+    )
+    table.add_row("Closed-Form LLS", f"{E_cf:.4f} kPa", f"{err_cf:.4f}%", f"{t_cf * 1e6:.1f} µs")
+    table.add_row("TRF Optimization", f"{E_trf:.4f} kPa", f"{err_trf:.4f}%", f"{t_trf * 1e3:.2f} ms")
     table.add_row("Ground Truth Target", f"{E_true_kpa:.4f} kPa", "0.00% (Baseline)", "N/A")
     console.print(table)
 
@@ -258,7 +261,9 @@ def run_linear_calibration(
     grid.point_data["Magnitude_mm"] = np.linalg.norm(grid.point_data["Displacement"], axis=1)
     grid.save(str(vtu_path))
     console.print(f"[bold green]✓ Exported linear calibrated field to:[/bold green] [cyan]{vtu_path}[/cyan]")
-    console.print(f"[bold green]✓ CLINICAL CALIBRATION PASSED: Modulus error {err_cf:.4f}% < 0.1% threshold![/bold green]")
+    console.print(
+        f"[bold green]✓ CLINICAL CALIBRATION PASSED: Modulus error {err_cf:.4f}% < 0.1% threshold![/bold green]"
+    )
 
     return {
         "E_cf": E_cf,
@@ -315,7 +320,9 @@ def run_hyperreduced_calibration(
 
     # Indentation load vector in reduced space
     params_true = IsotropicElasticParameters()
-    params_true.set_from_youngs_poisson(youngs_modulus=E_true_kpa * 1000.0, poissons_ratio=nu_true, mass_density=1040e-6)
+    params_true.set_from_youngs_poisson(
+        youngs_modulus=E_true_kpa * 1000.0, poissons_ratio=nu_true, mass_density=1040e-6
+    )
     material_true = NeoHookean(params_true)
     element_true = Tet4TotalLagrangian(material_true)
     domain_true = SolidDomain(mesh=mesh, material=material_true, element=element_true)
@@ -406,10 +413,25 @@ def run_hyperreduced_calibration(
     table.add_column("Calibrated In-Vivo Value", justify="right", style="bold green")
     table.add_column("Ground Truth Target", justify="center", style="cyan")
 
-    table.add_row("Young's Modulus E (kPa)", f"{E_0_kpa:.2f} kPa", f"{E_opt_kpa:.4f} kPa", f"{E_true_kpa:.3f} kPa (✓ {rel_err_E:.3f}% err)")
+    table.add_row(
+        "Young's Modulus E (kPa)",
+        f"{E_0_kpa:.2f} kPa",
+        f"{E_opt_kpa:.4f} kPa",
+        f"{E_true_kpa:.3f} kPa (✓ {rel_err_E:.3f}% err)",
+    )
     table.add_row("DOFs", f"{mesh.n_dofs:,} DOFs", f"r = {r} Modes", "ECSW Hyper-ROM")
-    table.add_row("Evaluated Elements", f"{mesh.n_elements:,} (100%)", f"{rid.n_selected} elements ({rid.n_selected/mesh.n_elements*100:.3f}%)", f"{mesh.n_elements/rid.n_selected:.0f}x Reduction")
-    table.add_row("Calibration Latency", "~30 - 60 s (FOM)", f"{t_calib_ms:.1f} ms", "[bold green]Real-Time Sub-Second[/bold green]")
+    table.add_row(
+        "Evaluated Elements",
+        f"{mesh.n_elements:,} (100%)",
+        f"{rid.n_selected} elements ({rid.n_selected / mesh.n_elements * 100:.3f}%)",
+        f"{mesh.n_elements / rid.n_selected:.0f}x Reduction",
+    )
+    table.add_row(
+        "Calibration Latency",
+        "~30 - 60 s (FOM)",
+        f"{t_calib_ms:.1f} ms",
+        "[bold green]Real-Time Sub-Second[/bold green]",
+    )
     console.print(table)
 
     # Save calibrated verification state

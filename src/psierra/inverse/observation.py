@@ -80,22 +80,15 @@ class DiscreteSensor:
 
     def __post_init__(self) -> None:
         if self.coordinates.shape != (3,):
-            raise ValueError(
-                f"Sensor coordinates must have shape (3,), got {self.coordinates.shape}"
-            )
+            raise ValueError(f"Sensor coordinates must have shape (3,), got {self.coordinates.shape}")
         if self.closest_point.shape != (3,):
-            raise ValueError(
-                f"Closest point coordinates must have shape (3,), got {self.closest_point.shape}"
-            )
+            raise ValueError(f"Closest point coordinates must have shape (3,), got {self.closest_point.shape}")
         if len(self.node_indices) != len(self.weights):
             raise ValueError(
-                f"Length of node_indices ({len(self.node_indices)}) does not match "
-                f"weights ({len(self.weights)})."
+                f"Length of node_indices ({len(self.node_indices)}) does not match weights ({len(self.weights)})."
             )
         if not np.isclose(sum(self.weights), 1.0, atol=1e-7):
-            raise ValueError(
-                f"Sensor barycentric weights must sum to 1.0, got {sum(self.weights)}"
-            )
+            raise ValueError(f"Sensor barycentric weights must sum to 1.0, got {sum(self.weights)}")
 
     def evaluate(self, u: np.ndarray) -> np.ndarray:
         """
@@ -139,14 +132,11 @@ class ReducedSensorObservationOperator:
 
     def __post_init__(self) -> None:
         if self.matrix.ndim != 2:
-            raise ValueError(
-                f"Reduced observation matrix must be 2D, got shape {self.matrix.shape}"
-            )
+            raise ValueError(f"Reduced observation matrix must be 2D, got shape {self.matrix.shape}")
         expected_rows = 3 * len(self.sensors)
         if self.matrix.shape[0] != expected_rows:
             raise ValueError(
-                f"Reduced matrix rows ({self.matrix.shape[0]}) does not match "
-                f"3 * n_sensors ({expected_rows})."
+                f"Reduced matrix rows ({self.matrix.shape[0]}) does not match 3 * n_sensors ({expected_rows})."
             )
 
     @property
@@ -182,21 +172,15 @@ class ReducedSensorObservationOperator:
         if u_r.ndim == 1:
             if len(u_r) != self.n_modes:
                 raise ValueError(
-                    f"Reduced state vector length ({len(u_r)}) must match "
-                    f"operator n_modes ({self.n_modes})."
+                    f"Reduced state vector length ({len(u_r)}) must match operator n_modes ({self.n_modes})."
                 )
             return self.matrix @ u_r
         elif u_r.ndim == 2:
             if u_r.shape[0] != self.n_modes:
-                raise ValueError(
-                    f"Reduced state rows ({u_r.shape[0]}) must match "
-                    f"operator n_modes ({self.n_modes})."
-                )
+                raise ValueError(f"Reduced state rows ({u_r.shape[0]}) must match operator n_modes ({self.n_modes}).")
             return self.matrix @ u_r
         else:
-            raise ValueError(
-                f"Reduced state must be 1D or 2D array, got ndim={u_r.ndim}."
-            )
+            raise ValueError(f"Reduced state must be 1D or 2D array, got ndim={u_r.ndim}.")
 
     def observe_3d(self, u_r: np.ndarray) -> np.ndarray:
         """
@@ -265,9 +249,7 @@ class SensorObservationOperator:
         else:
             # Convenience pattern: (mesh, coordinates)
             if coordinates_or_ndofs is None:
-                raise ValueError(
-                    "SensorObservationOperator requires either (sensors, n_dofs) or (mesh, coordinates)."
-                )
+                raise ValueError("SensorObservationOperator requires either (sensors, n_dofs) or (mesh, coordinates).")
             op = self.from_surface_coordinates(
                 mesh=mesh_or_sensors,
                 coordinates=coordinates_or_ndofs,
@@ -280,9 +262,7 @@ class SensorObservationOperator:
             self._closest_points = op.closest_points
             self._distances = op.projection_distances
 
-    def _init_from_sensors(
-        self, sensors: Sequence[DiscreteSensor], n_dofs: int
-    ) -> None:
+    def _init_from_sensors(self, sensors: Sequence[DiscreteSensor], n_dofs: int) -> None:
         if len(sensors) == 0:
             raise ValueError("Cannot construct SensorObservationOperator with zero sensors.")
         if n_dofs <= 0:
@@ -301,9 +281,7 @@ class SensorObservationOperator:
         self._distances = np.array(dists, dtype=np.float64)
 
     @classmethod
-    def from_sensors(
-        cls, sensors: Sequence[DiscreteSensor], n_dofs: int
-    ) -> SensorObservationOperator:
+    def from_sensors(cls, sensors: Sequence[DiscreteSensor], n_dofs: int) -> SensorObservationOperator:
         """Constructs an operator from pre-computed DiscreteSensor objects."""
         return cls(sensors, n_dofs)
 
@@ -337,9 +315,7 @@ class SensorObservationOperator:
 
         coords = np.asarray(coordinates, dtype=np.float64)
         if coords.ndim != 2 or coords.shape[1] != 3:
-            raise ValueError(
-                f"Sensor coordinates must have shape (N_sensor, 3), got {coords.shape}"
-            )
+            raise ValueError(f"Sensor coordinates must have shape (N_sensor, 3), got {coords.shape}")
         if len(coords) == 0:
             raise ValueError("Sensor coordinates cannot be empty.")
 
@@ -431,9 +407,7 @@ class SensorObservationOperator:
         n_total_nodes = len(nodes_ref)
         if np.any(indices < 0) or np.any(indices >= n_total_nodes):
             invalid = indices[(indices < 0) | (indices >= n_total_nodes)]
-            raise IndexError(
-                f"node_indices contains out-of-range indices: {invalid} (valid: [0, {n_total_nodes - 1}])"
-            )
+            raise IndexError(f"node_indices contains out-of-range indices: {invalid} (valid: [0, {n_total_nodes - 1}])")
 
         sensors: list[DiscreteSensor] = []
         for k, node_id in enumerate(indices):
@@ -475,15 +449,11 @@ class SensorObservationOperator:
         if hasattr(mesh, "mesh"):
             mesh = mesh.mesh
         if not isinstance(mesh, VolumetricMesh):
-            raise TypeError(
-                f"from_volumetric_coordinates requires a VolumetricMesh, got {type(mesh)}."
-            )
+            raise TypeError(f"from_volumetric_coordinates requires a VolumetricMesh, got {type(mesh)}.")
 
         coords = np.asarray(coordinates, dtype=np.float64)
         if coords.ndim != 2 or coords.shape[1] != 3:
-            raise ValueError(
-                f"Sensor coordinates must have shape (N_sensor, 3), got {coords.shape}"
-            )
+            raise ValueError(f"Sensor coordinates must have shape (N_sensor, 3), got {coords.shape}")
         if len(coords) == 0:
             raise ValueError("Sensor coordinates cannot be empty.")
 
@@ -550,14 +520,10 @@ class SensorObservationOperator:
                 n_dofs = mesh.n_dofs
             return None, mesh, n_dofs
         else:
-            raise TypeError(
-                f"Expected VolumetricMesh, SurfaceMesh, or SolidDomain, got {type(mesh)}."
-            )
+            raise TypeError(f"Expected VolumetricMesh, SurfaceMesh, or SolidDomain, got {type(mesh)}.")
 
     @staticmethod
-    def _assemble_sparse_matrix(
-        sensors: Sequence[DiscreteSensor], n_dofs: int
-    ) -> spsp.csr_matrix:
+    def _assemble_sparse_matrix(sensors: Sequence[DiscreteSensor], n_dofs: int) -> spsp.csr_matrix:
         """Assembles sparse observation matrix H in R^(3 * N_sensor x n_dofs)."""
         rows: list[int] = []
         cols: list[int] = []
@@ -650,22 +616,14 @@ class SensorObservationOperator:
         u = np.asarray(u, dtype=np.float64)
         if u.ndim == 1:
             if len(u) != self.n_dofs:
-                raise ValueError(
-                    f"Displacement vector length ({len(u)}) must match "
-                    f"operator n_dofs ({self.n_dofs})."
-                )
+                raise ValueError(f"Displacement vector length ({len(u)}) must match operator n_dofs ({self.n_dofs}).")
             return self.matrix @ u
         elif u.ndim == 2:
             if u.shape[0] != self.n_dofs:
-                raise ValueError(
-                    f"Displacement rows ({u.shape[0]}) must match "
-                    f"operator n_dofs ({self.n_dofs})."
-                )
+                raise ValueError(f"Displacement rows ({u.shape[0]}) must match operator n_dofs ({self.n_dofs}).")
             return self.matrix @ u
         else:
-            raise ValueError(
-                f"Displacement must be 1D or 2D array, got ndim={u.ndim}."
-            )
+            raise ValueError(f"Displacement must be 1D or 2D array, got ndim={u.ndim}.")
 
     def observe_3d(self, u: np.ndarray) -> np.ndarray:
         """
@@ -689,9 +647,7 @@ class SensorObservationOperator:
     # Model Order Reduction Projection
     # =========================================================================
 
-    def reduce(
-        self, basis: PODBasis | np.ndarray
-    ) -> ReducedSensorObservationOperator:
+    def reduce(self, basis: PODBasis | np.ndarray) -> ReducedSensorObservationOperator:
         """
         Projects full-order observation matrix H onto reduced basis Phi:
             H_r = H @ Phi in R^(3 * N_sensor x r)
@@ -710,18 +666,12 @@ class SensorObservationOperator:
         elif isinstance(basis, np.ndarray):
             Phi = basis
         else:
-            raise TypeError(
-                f"basis must be PODBasis or np.ndarray, got {type(basis)}."
-            )
+            raise TypeError(f"basis must be PODBasis or np.ndarray, got {type(basis)}.")
 
         if Phi.ndim != 2:
-            raise ValueError(
-                f"Basis matrix must be 2D of shape (n_dofs, r), got {Phi.shape}."
-            )
+            raise ValueError(f"Basis matrix must be 2D of shape (n_dofs, r), got {Phi.shape}.")
         if Phi.shape[0] != self.n_dofs:
-            raise ValueError(
-                f"Basis rows ({Phi.shape[0]}) do not match operator n_dofs ({self.n_dofs})."
-            )
+            raise ValueError(f"Basis rows ({Phi.shape[0]}) do not match operator n_dofs ({self.n_dofs}).")
 
         # Sparse-dense matrix product: (3 * N_sensor, n_dofs) @ (n_dofs, r) -> (3 * N_sensor, r)
         H_r = self.matrix @ Phi
@@ -733,8 +683,6 @@ class SensorObservationOperator:
             basis=basis,
         )
 
-    def project(
-        self, basis: PODBasis | np.ndarray
-    ) -> ReducedSensorObservationOperator:
+    def project(self, basis: PODBasis | np.ndarray) -> ReducedSensorObservationOperator:
         """Alias for reduce(basis)."""
         return self.reduce(basis)

@@ -51,6 +51,7 @@ class PvdWriter:
         """Parses existing .pvd XML to populate entries and step_count when resuming."""
         try:
             import xml.etree.ElementTree as ET
+
             tree = ET.parse(self.pvd_path)
             root = tree.getroot()
             for ds in root.findall(".//DataSet"):
@@ -152,9 +153,7 @@ class PvdWriter:
                 # Acceleration: attach if passed explicitly or if dynamic fields are present on domain
                 if acceleration is not None:
                     ugrid.point_data["Acceleration"] = np.asarray(acceleration, dtype=np.float64).reshape(-1, 3)
-                elif hasattr(domain, "a") and (
-                    np.any(domain.v != 0.0) or np.any(domain.a != 0.0)
-                ):
+                elif hasattr(domain, "a") and (np.any(domain.v != 0.0) or np.any(domain.a != 0.0)):
                     ugrid.point_data["Acceleration"] = np.asarray(domain.a, dtype=np.float64).reshape(-1, 3)
 
                 if point_data:
@@ -290,4 +289,3 @@ class PvdWriter:
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
-

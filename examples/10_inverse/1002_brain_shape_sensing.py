@@ -78,9 +78,7 @@ SURGICAL_POSTURES: dict[str, tuple[float, float, float, str]] = {
 
 
 def parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 1002: Clinical Neurosurgical Brain Shift iFEM Shape Sensing"
-    )
+    parser = argparse.ArgumentParser(description="Example 1002: Clinical Neurosurgical Brain Shift iFEM Shape Sensing")
     parser.add_argument(
         "--headless",
         action="store_true",
@@ -139,9 +137,7 @@ def resolve_mesh_path(rel_path: str) -> Path:
 
 def main() -> None:
     args = parse_arguments()
-    is_headless = args.headless or (
-        not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-    )
+    is_headless = args.headless or (not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"))
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -157,9 +153,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [1/6] Loading Anatomical Meshes & Subcortical Lesion Target
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][1/6] Loading Patient Anatomical Meshes & Subcortical Lesion Target[/bold yellow]"
-    )
+    console.print("\n[bold yellow][1/6] Loading Patient Anatomical Meshes & Subcortical Lesion Target[/bold yellow]")
     brain_path = resolve_mesh_path("data/mrbraintumor1/mesh/brain.vtk")
     lesion_path = resolve_mesh_path("data/mrbraintumor1/mesh/lesion.vtk")
     skull_path = resolve_mesh_path("data/mrbraintumor1/mesh/skull.vtk")
@@ -186,9 +180,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [2/6] Configuring Soft Tissue Physics & Cranial Base Clamping
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][2/6] Configuring Soft Tissue Physics & Cranial Base Clamping[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/6] Configuring Soft Tissue Physics & Cranial Base Clamping[/bold yellow]")
     # Young's modulus E = 3.0 kPa = 3000.0 Pa, nu = 0.45, density = 1040 kg/m³ = 1040e-6 g/mm³
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
@@ -204,9 +196,7 @@ def main() -> None:
     clamped_node_mask = mesh.nodes[:, 1] < -20.0
     clamped_nodes = np.where(clamped_node_mask)[0]
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0))
     free_dofs = dirichlet.free_dofs
 
     console.print(
@@ -220,13 +210,9 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [3/6] Forward Ground Truth Brain Shift Simulation
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][3/6] Simulating Ground Truth Surgical Brain Shift[/bold yellow]"
-    )
+    console.print("\n[bold yellow][3/6] Simulating Ground Truth Surgical Brain Shift[/bold yellow]")
     gx, gy, gz, posture_desc = SURGICAL_POSTURES[args.posture]
-    console.print(
-        f"  • Surgical Posture  : [cyan]{args.posture.upper()}[/cyan] ({posture_desc})"
-    )
+    console.print(f"  • Surgical Posture  : [cyan]{args.posture.upper()}[/cyan] ({posture_desc})")
 
     f_ext = GravityLoad(acceleration=(gx, gy, gz)).compute_force_vector(M_global)
     K_ff = K_global[free_dofs, :][:, free_dofs]
@@ -242,9 +228,7 @@ def main() -> None:
 
     true_lesion_shift = np.mean(u_truth_3d[lesion_node_indices], axis=0)
     true_lesion_drift_mag = float(np.linalg.norm(true_lesion_shift))
-    true_max_surface_shift = float(
-        np.max(np.linalg.norm(u_truth_3d[mesh.surface.node_indices], axis=1))
-    )
+    true_max_surface_shift = float(np.max(np.linalg.norm(u_truth_3d[mesh.surface.node_indices], axis=1)))
 
     console.print(
         f"  • Max Cortical Shift: [green]{true_max_surface_shift:.2f} mm[/green]\n"
@@ -255,25 +239,18 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [4/6] Sparse Cortical Craniotomy Optical Marker Tracking
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][4/6] Deploying Intraoperative Optical Surface Tracking Markers[/bold yellow]"
-    )
+    console.print("\n[bold yellow][4/6] Deploying Intraoperative Optical Surface Tracking Markers[/bold yellow]")
     # Fronto-parietal craniotomy window above lesion:
     # Z > 45 mm, Y in [5, 55] mm, |X| < 30 mm on cortical boundary surface
     surf_nodes = mesh.surface.node_indices
     surf_pts = mesh.nodes[surf_nodes]
     cran_mask = (
-        (surf_pts[:, 2] > 45.0)
-        & (surf_pts[:, 1] > 5.0)
-        & (surf_pts[:, 1] < 55.0)
-        & (np.abs(surf_pts[:, 0]) < 30.0)
+        (surf_pts[:, 2] > 45.0) & (surf_pts[:, 1] > 5.0) & (surf_pts[:, 1] < 55.0) & (np.abs(surf_pts[:, 0]) < 30.0)
     )
     cran_nodes = surf_nodes[cran_mask]
 
     if len(cran_nodes) < args.n_sensors:
-        raise RuntimeError(
-            f"Insufficient craniotomy candidate nodes ({len(cran_nodes)}) for {args.n_sensors} sensors."
-        )
+        raise RuntimeError(f"Insufficient craniotomy candidate nodes ({len(cran_nodes)}) for {args.n_sensors} sensors.")
 
     # Evenly distribute optical marker locations across craniotomy exposure
     idx_samples = np.linspace(0, len(cran_nodes) - 1, args.n_sensors, dtype=int)
@@ -293,26 +270,18 @@ def main() -> None:
         np.random.seed(42)
         noise = np.random.normal(0.0, args.noise_std, size=d_hat_clean.shape)
         d_hat = d_hat_clean + noise
-        console.print(
-            f"  • Measurement Noise : Gaussian [cyan]sigma = {args.noise_std:.2f} mm[/cyan] applied"
-        )
+        console.print(f"  • Measurement Noise : Gaussian [cyan]sigma = {args.noise_std:.2f} mm[/cyan] applied")
     else:
         d_hat = d_hat_clean
-        console.print(
-            "  • Measurement Noise : [green]Ideal optical tracking (clean signal)[/green]"
-        )
+        console.print("  • Measurement Noise : [green]Ideal optical tracking (clean signal)[/green]")
 
     # --------------------------------------------------------------------------
     # [5/6] Executing Variational Shape Sensing (FOM vs ROM)
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][5/6] Executing Variational Shape Sensing Inverse FEM[/bold yellow]"
-    )
+    console.print("\n[bold yellow][5/6] Executing Variational Shape Sensing Inverse FEM[/bold yellow]")
 
     # A. Full-Order iFEM Shape Sensing (FOM)
-    console.print(
-        "  [dim]Solving Full-Order iFEM System (A_full = H^T W H + alpha * K)...[/dim]"
-    )
+    console.print("  [dim]Solving Full-Order iFEM System (A_full = H^T W H + alpha * K)...[/dim]")
     fom_solver = FullOrderShapeSensingSolver(
         observation_operator=obs_operator,
         stiffness_matrix=K_global,
@@ -324,9 +293,7 @@ def main() -> None:
 
     # B. Reduced-Order iFEM Shape Sensing (ROM)
     console.print("  [dim]Loading & Projecting POD Subspace Basis...[/dim]")
-    snap_path = resolve_mesh_path(
-        "data/mrbraintumor1/mor/0902_reduced_brain_shift/snapshots.npz"
-    )
+    snap_path = resolve_mesh_path("data/mrbraintumor1/mor/0902_reduced_brain_shift/snapshots.npz")
     snap_mgr = SnapshotManager.load(snap_path)
     basis = snap_mgr.compute_basis(energy_threshold=args.energy_threshold)
     r = basis.n_modes
@@ -365,9 +332,7 @@ def main() -> None:
 
     # Reconstruct subcortical lesion target shift directly via reduced coordinates
     assert res_rom.reduced_coordinates is not None
-    recon_lesion_u = rom_solver.reconstruct_target_displacement(
-        res_rom.reduced_coordinates, lesion_node_indices
-    )
+    recon_lesion_u = rom_solver.reconstruct_target_displacement(res_rom.reduced_coordinates, lesion_node_indices)
     rom_lesion_shift = np.mean(recon_lesion_u, axis=0)
     rom_lesion_err = float(np.linalg.norm(rom_lesion_shift - true_lesion_shift))
     rom_rel_lesion_err = (rom_lesion_err / true_lesion_drift_mag) * 100.0
@@ -375,13 +340,9 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [6/6] Verifying Results, Performance Benchmarks, & State Export
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][6/6] Clinical Telemetry & Inversion Accuracy Verification[/bold yellow]"
-    )
+    console.print("\n[bold yellow][6/6] Clinical Telemetry & Inversion Accuracy Verification[/bold yellow]")
 
-    results_table = Table(
-        title="Neurosurgical Shape Sensing Inversion Benchmark", border_style="cyan"
-    )
+    results_table = Table(title="Neurosurgical Shape Sensing Inversion Benchmark", border_style="cyan")
     results_table.add_column("Metric / Indicator", style="bold white")
     results_table.add_column("Ground Truth", justify="right", style="dim")
     results_table.add_column("FOM Shape Sensing", justify="right", style="yellow")
@@ -425,13 +386,9 @@ def main() -> None:
     grid.point_data["Displacement_Truth"] = u_truth_3d
     grid.point_data["Displacement_ROM"] = res_rom.displacement_3d
     grid.point_data["Tracking_Error_Vector"] = res_rom.displacement_3d - u_truth_3d
-    grid.point_data["Tracking_Error_Magnitude"] = np.linalg.norm(
-        res_rom.displacement_3d - u_truth_3d, axis=1
-    )
+    grid.point_data["Tracking_Error_Magnitude"] = np.linalg.norm(res_rom.displacement_3d - u_truth_3d, axis=1)
     grid.save(str(export_path))
-    console.print(
-        f"\n[green]✓ Exported clinical 3D volumetric fields to:[/green] [cyan]{export_path}[/cyan]"
-    )
+    console.print(f"\n[green]✓ Exported clinical 3D volumetric fields to:[/green] [cyan]{export_path}[/cyan]")
 
     # Check clinical tolerance assertion
     if rom_lesion_err < 0.5:
@@ -439,17 +396,13 @@ def main() -> None:
             f"[bold green]✓ CLINICAL ACCURACY PASSED: Deep tumor error {rom_lesion_err:.3f} mm < 0.5 mm threshold![/bold green]"
         )
     else:
-        console.print(
-            f"[bold yellow]! High tumor tracking error ({rom_lesion_err:.3f} mm)[/bold yellow]"
-        )
+        console.print(f"[bold yellow]! High tumor tracking error ({rom_lesion_err:.3f} mm)[/bold yellow]")
 
     # --------------------------------------------------------------------------
     # Interactive PyVista 3D Visualization (GUI Mode)
     # --------------------------------------------------------------------------
     if not is_headless:
-        console.print(
-            "\n[bold cyan]Launching Interactive 3D Neurosurgical Visualization...[/bold cyan]"
-        )
+        console.print("\n[bold cyan]Launching Interactive 3D Neurosurgical Visualization...[/bold cyan]")
         plotter = pv.Plotter(title="pSierra 1005: Clinical Brain Shift Shape Sensing")
         plotter.set_background("#1e1e1e")
 
@@ -464,12 +417,8 @@ def main() -> None:
 
         # 2. Deformed reconstructed brain surface with magnitude colormap
         surf_poly = mesh.surface.polydata.copy()
-        surf_poly.points = (
-            mesh.surface.nodes + res_rom.displacement_3d[mesh.surface.node_indices]
-        )
-        surf_disp_mag = np.linalg.norm(
-            res_rom.displacement_3d[mesh.surface.node_indices], axis=1
-        )
+        surf_poly.points = mesh.surface.nodes + res_rom.displacement_3d[mesh.surface.node_indices]
+        surf_disp_mag = np.linalg.norm(res_rom.displacement_3d[mesh.surface.node_indices], axis=1)
         surf_poly["Displacement_mm"] = surf_disp_mag
         plotter.add_mesh(
             surf_poly,

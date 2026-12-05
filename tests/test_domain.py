@@ -55,9 +55,7 @@ def test_shell_domain(plate_surface_mesh: SurfaceMesh) -> None:
     # Solve with LinearStaticAnalysis
     # Clamp root edge: nodes 0 and 3 (all 6 DOFs)
     dm = DirichletManager(domain.n_dofs)
-    dm.add_constraint(
-        DirichletConstraint([0, 3], components=(0, 1, 2, 3, 4, 5), value=0.0, dofs_per_node=6)
-    )
+    dm.add_constraint(DirichletConstraint([0, 3], components=(0, 1, 2, 3, 4, 5), value=0.0, dofs_per_node=6))
 
     # Apply downward tip load at nodes 1 and 2
     f_ext = np.zeros(domain.n_dofs, dtype=np.float64)
@@ -111,6 +109,7 @@ def test_coupled_solid_shell_domain(beam_vtk_path: Path) -> None:
 
     # Solve with LinearStaticAnalysis
     from psierra.boundary.selector import select_nodes_by_plane
+
     root_nodes = select_nodes_by_plane(vmesh, plane="xy", bound="min")
     dm = DirichletManager(coupled_domain.n_dofs)
     # Clamp solid translations at root face

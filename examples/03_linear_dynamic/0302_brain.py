@@ -27,9 +27,7 @@ from psierra.analysis import LinearDynamicAnalysis
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0302: Linear Dynamic Brain Shift Impulse"
-    )
+    parser = argparse.ArgumentParser(description="Example 0302: Linear Dynamic Brain Shift Impulse")
     parser.add_argument(
         "--steps",
         type=int,
@@ -83,13 +81,15 @@ def main() -> None:
     console.print("\n[bold yellow][2/6] Configuring Parenchymal Tissue Properties[/bold yellow]")
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
-        youngs_modulus=3000.0,       # 3.0 kPa in Pa (g/(mm·s²))
+        youngs_modulus=3000.0,  # 3.0 kPa in Pa (g/(mm·s²))
         poissons_ratio=0.45,
-        mass_density=1040e-6,        # 1040 kg/m³ = 1040e-6 g/mm³
+        mass_density=1040e-6,  # 1040 kg/m³ = 1040e-6 g/mm³
     )
     material = Hookean(params)
     element = Tet4Linear(material)
-    console.print("  • Material : [cyan]Hookean Elastic Parenchyma[/cyan] (E = 3.0 kPa, nu = 0.45, rho = 1040e-6 g/mm³)")
+    console.print(
+        "  • Material : [cyan]Hookean Elastic Parenchyma[/cyan] (E = 3.0 kPa, nu = 0.45, rho = 1040e-6 g/mm³)"
+    )
     console.print("  • Element  : [cyan]Tet4Linear[/cyan]")
 
     # 3. Domain
@@ -121,7 +121,7 @@ def main() -> None:
     # 5. Solver
     console.print("\n[bold yellow][5/6] Executing Linear Dynamic Integration[/bold yellow]")
     analysis = LinearDynamicAnalysis(domain, damping=damping, spectral_radius=0.8)
-    
+
     result = analysis.solve(
         dirichlet=dirichlet,
         f_ext=f_ext,
@@ -143,13 +143,17 @@ def main() -> None:
     summary_table.add_column("Value", style="cyan")
     summary_table.add_column("Status / Note", style="green")
 
-    summary_table.add_row("Time Integrator", f"Generalized-alpha (ρ∞={analysis.spectral_radius})", "Unconditionally Stable")
+    summary_table.add_row(
+        "Time Integrator", f"Generalized-alpha (ρ∞={analysis.spectral_radius})", "Unconditionally Stable"
+    )
     summary_table.add_row("Step Size (dt)", f"{args.dt:.4f} s", "Time Increment")
     summary_table.add_row("Dynamic Steps", f"{args.steps}", f"Duration = {total_time:.2f} s")
     summary_table.add_row("Peak Cortical Sag", f"{max_disp:.4f} mm", "Dynamic Parenchymal Peak")
     summary_table.add_row("Exported Animation", f"{out_dir / 'result.xdmf'}", "XDMF + HDF5 Time Series")
     console.print(summary_table)
-    console.print(f"\n[bold green]✓ ParaView animation written to:[/bold green] [cyan]{out_dir / 'result.xdmf'}[/cyan]\n")
+    console.print(
+        f"\n[bold green]✓ ParaView animation written to:[/bold green] [cyan]{out_dir / 'result.xdmf'}[/cyan]\n"
+    )
 
 
 if __name__ == "__main__":

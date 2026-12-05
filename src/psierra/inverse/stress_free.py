@@ -139,9 +139,7 @@ class StressFreeResult:
             Deep copy of the base mesh with nodal coordinates set to X_0*.
         """
         if base_mesh.n_nodes != self.n_nodes:
-            raise ValueError(
-                f"Base mesh has {base_mesh.n_nodes} nodes; expected {self.n_nodes}."
-            )
+            raise ValueError(f"Base mesh has {base_mesh.n_nodes} nodes; expected {self.n_nodes}.")
         mesh_copy = base_mesh.copy()
         mesh_copy.nodes = self.reference_nodes.copy()
         return mesh_copy
@@ -161,9 +159,7 @@ class StressFreeResult:
             Deep copy of the base mesh with nodal coordinates set to x*.
         """
         if base_mesh.n_nodes != self.n_nodes:
-            raise ValueError(
-                f"Base mesh has {base_mesh.n_nodes} nodes; expected {self.n_nodes}."
-            )
+            raise ValueError(f"Base mesh has {base_mesh.n_nodes} nodes; expected {self.n_nodes}.")
         mesh_copy = base_mesh.copy()
         mesh_copy.nodes = self.predicted_scan_nodes.copy()
         return mesh_copy
@@ -225,19 +221,13 @@ class StressFreeConfigurationSolver:
         nonlinear_kwargs: dict[str, Any] | None = None,
     ) -> None:
         if not (0.0 < relaxation_factor <= 1.0):
-            raise ValueError(
-                f"relaxation_factor must lie in (0, 1], got {relaxation_factor}."
-            )
+            raise ValueError(f"relaxation_factor must lie in (0, 1], got {relaxation_factor}.")
         if tolerance <= 0.0:
             raise ValueError(f"tolerance must be strictly positive, got {tolerance}.")
         if max_iterations < 1:
-            raise ValueError(
-                f"max_iterations must be >= 1, got {max_iterations}."
-            )
+            raise ValueError(f"max_iterations must be >= 1, got {max_iterations}.")
         if analysis_type not in ("linear", "nonlinear"):
-            raise ValueError(
-                f"analysis_type must be 'linear' or 'nonlinear', got '{analysis_type}'."
-            )
+            raise ValueError(f"analysis_type must be 'linear' or 'nonlinear', got '{analysis_type}'.")
 
         self._domain = domain
         self._load = load
@@ -301,9 +291,7 @@ class StressFreeConfigurationSolver:
                 )
             return f
         else:
-            raise TypeError(
-                f"Unsupported load type: {type(self._load)}. Expected GravityLoad, ndarray, or callable."
-            )
+            raise TypeError(f"Unsupported load type: {type(self._load)}. Expected GravityLoad, ndarray, or callable.")
 
     def solve(
         self,
@@ -337,14 +325,10 @@ class StressFreeConfigurationSolver:
         elif isinstance(scan_mesh_or_nodes, np.ndarray):
             X_scan = np.asarray(scan_mesh_or_nodes, dtype=np.float64).copy()
         else:
-            raise TypeError(
-                f"scan_mesh_or_nodes must be VolumetricMesh or np.ndarray, got {type(scan_mesh_or_nodes)}."
-            )
+            raise TypeError(f"scan_mesh_or_nodes must be VolumetricMesh or np.ndarray, got {type(scan_mesh_or_nodes)}.")
 
         if X_scan.ndim != 2 or X_scan.shape[1] != 3:
-            raise ValueError(
-                f"scan coordinates must have shape (N_nodes, 3), got {X_scan.shape}."
-            )
+            raise ValueError(f"scan coordinates must have shape (N_nodes, 3), got {X_scan.shape}.")
         if len(X_scan) != self._domain.mesh.n_nodes:
             raise ValueError(
                 f"scan node count ({len(X_scan)}) does not match template domain ({self._domain.mesh.n_nodes})."
@@ -358,21 +342,15 @@ class StressFreeConfigurationSolver:
         elif isinstance(initial_guess, np.ndarray):
             X_0 = np.asarray(initial_guess, dtype=np.float64).copy()
         else:
-            raise TypeError(
-                f"initial_guess must be VolumetricMesh, np.ndarray, or None, got {type(initial_guess)}."
-            )
+            raise TypeError(f"initial_guess must be VolumetricMesh, np.ndarray, or None, got {type(initial_guess)}.")
 
         if X_0.shape != X_scan.shape:
-            raise ValueError(
-                f"initial_guess shape {X_0.shape} does not match X_scan shape {X_scan.shape}."
-            )
+            raise ValueError(f"initial_guess shape {X_0.shape} does not match X_scan shape {X_scan.shape}.")
 
         # 3. Setup isolated working domain and forward solver
         work_mesh = self._domain.mesh.copy()
         work_mesh.nodes = X_0.copy()
-        work_domain = SolidDomain(
-            work_mesh, self._domain.material, self._domain.element
-        )
+        work_domain = SolidDomain(work_mesh, self._domain.material, self._domain.element)
 
         if self._analysis_type == "linear":
             forward_analysis = LinearStaticAnalysis(work_domain)
@@ -427,9 +405,7 @@ class StressFreeConfigurationSolver:
             nodal_norms = np.linalg.norm(R, axis=1)
             last_max_res = float(np.max(nodal_norms))
             last_rms_res = float(np.sqrt(np.mean(nodal_norms**2)))
-            last_rel_res = float(
-                np.linalg.norm(R) / (np.linalg.norm(X_scan) + 1e-15)
-            )
+            last_rel_res = float(np.linalg.norm(R) / (np.linalg.norm(X_scan) + 1e-15))
             residual_history.append(last_max_res)
 
             if verbose:

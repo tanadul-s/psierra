@@ -199,7 +199,6 @@ class Shell3Corotational(Shell3Base):
 
         return K_tan, f_int
 
-
     def compute_strain_energy(
         self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
     ) -> float:

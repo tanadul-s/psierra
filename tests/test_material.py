@@ -66,9 +66,7 @@ class TestIsotropicElasticParameters:
 class TestHookeanMaterial:
     """Validates linear Hookean constitutive tensor properties."""
 
-    def test_constitutive_matrix_symmetry_and_positive_definiteness(
-        self, hookean_material: Hookean
-    ) -> None:
+    def test_constitutive_matrix_symmetry_and_positive_definiteness(self, hookean_material: Hookean) -> None:
         C = hookean_material.compute_constitutive_matrix()
         assert C.shape == (6, 6)
 
@@ -103,9 +101,7 @@ class TestNeoHookeanMaterial:
         C_hookean = hookean.compute_constitutive_matrix()
         assert np.allclose(C, C_hookean, rtol=1e-5)
 
-    def test_tangent_consistency_finite_difference(
-        self, neohookean_material: NeoHookean
-    ) -> None:
+    def test_tangent_consistency_finite_difference(self, neohookean_material: NeoHookean) -> None:
         """
         Verifies that analytical tangent elasticity matrix C matches numerical
         differentiation of 2nd PK stress S with respect to Green-Lagrange strain E.
@@ -247,9 +243,7 @@ class TestMooneyRivlinMaterial:
 
         assert np.allclose(S, np.zeros((3, 3)), atol=1e-14)
 
-    def test_tangent_at_identity_matches_linear_matrix(
-        self, mooney_rivlin_material: MooneyRivlin
-    ) -> None:
+    def test_tangent_at_identity_matches_linear_matrix(self, mooney_rivlin_material: MooneyRivlin) -> None:
         F_identity = np.eye(3, dtype=np.float64)
         C_tangent, _ = mooney_rivlin_material.compute_stress_and_tangent(F_identity)
         C_linear = mooney_rivlin_material.compute_constitutive_matrix()
@@ -285,9 +279,7 @@ class TestMooneyRivlinMaterial:
         assert np.allclose(S_mr, S_neo, rtol=1e-12)
         assert np.allclose(C_mr, C_neo, rtol=1e-12)
 
-    def test_tangent_consistency_finite_difference(
-        self, mooney_rivlin_material: MooneyRivlin
-    ) -> None:
+    def test_tangent_consistency_finite_difference(self, mooney_rivlin_material: MooneyRivlin) -> None:
         """Verifies analytical tangent C matches numerical differentiation of 2nd PK stress S."""
         F0 = np.array(
             [
@@ -349,9 +341,7 @@ class TestYeohMaterial:
 
         assert np.allclose(S, np.zeros((3, 3)), atol=1e-14)
 
-    def test_tangent_at_identity_matches_linear_matrix(
-        self, yeoh_material: Yeoh
-    ) -> None:
+    def test_tangent_at_identity_matches_linear_matrix(self, yeoh_material: Yeoh) -> None:
         F_identity = np.eye(3, dtype=np.float64)
         C_tangent, _ = yeoh_material.compute_stress_and_tangent(F_identity)
         C_linear = yeoh_material.compute_constitutive_matrix()
@@ -399,7 +389,9 @@ class TestYeohMaterial:
         mat_neo = Yeoh(neo_params)
 
         # Stiffening Yeoh (c30 > 0)
-        stiff_params = YeohParameters.from_constants(c10=c10, c20=-100.0, c30=500.0, bulk_modulus=bulk, mass_density=rho)
+        stiff_params = YeohParameters.from_constants(
+            c10=c10, c20=-100.0, c30=500.0, bulk_modulus=bulk, mass_density=rho
+        )
         mat_stiff = Yeoh(stiff_params)
 
         # Large unconstrained uniaxial stretch lambda = 1.6
@@ -414,9 +406,7 @@ class TestYeohMaterial:
         # Tensile PK2 stress along stretch direction must be strictly higher due to strain-stiffening
         assert S_stiff[0, 0] > S_neo[0, 0]
 
-    def test_tangent_consistency_finite_difference(
-        self, yeoh_material: Yeoh
-    ) -> None:
+    def test_tangent_consistency_finite_difference(self, yeoh_material: Yeoh) -> None:
         """Verifies analytical tangent C matches numerical differentiation of 2nd PK stress S."""
         F0 = np.array(
             [
@@ -467,4 +457,3 @@ class TestYeohMaterial:
         F_inverted = np.diag([1.0, 1.0, -0.5])
         with pytest.raises(ValueError, match="Element inversion detected"):
             yeoh_material.compute_stress_and_tangent(F_inverted)
-

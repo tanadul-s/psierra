@@ -176,9 +176,7 @@ class HeadOrientationManager:
 
 def main() -> None:
     args = parse_arguments()
-    is_headless = args.headless or (
-        not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-    )
+    is_headless = args.headless or (not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"))
 
     console.print(
         Panel.fit(
@@ -194,9 +192,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [1/6] Loading Anatomical Meshes
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][1/6] Loading Anatomical Datasets (Brain, Skull, Lesion)[/bold yellow]"
-    )
+    console.print("\n[bold yellow][1/6] Loading Anatomical Datasets (Brain, Skull, Lesion)[/bold yellow]")
     brain_mesh_path = Path("data/mrbraintumor1/mesh/brain.vtk")
     lesion_mesh_path = Path("data/mrbraintumor1/mesh/lesion.vtk")
     skull_mesh_path = Path("data/mrbraintumor1/mesh/skull.vtk")
@@ -245,9 +241,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [2/6] Configuring Nonlinear Material & Kinematics
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][2/6] Configuring Nonlinear Material & Kinematics[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/6] Configuring Nonlinear Material & Kinematics[/bold yellow]")
     E_pa = float(args.youngs_modulus)  # Pa (g/(mm·s²))
     rho_g_mm3 = float(args.mass_density)  # g/mm³
     nu = float(args.poissons_ratio)
@@ -261,61 +255,47 @@ def main() -> None:
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)
 
-    console.print(
-        f"  • Constitutive Law  : [cyan]{material.__class__.__name__}[/cyan] (Finite-Strain Hyperelasticity)"
-    )
+    console.print(f"  • Constitutive Law  : [cyan]{material.__class__.__name__}[/cyan] (Finite-Strain Hyperelasticity)")
     console.print(
         f"  • Element Kinematics: [cyan]{element.__class__.__name__}[/cyan] (Green-Lagrange Strain, 2nd PK Stress)"
     )
     console.print(
-        f"  • Elastic Moduli    : E = {E_pa:.1f} Pa ({E_pa/1000.0:.2f} kPa), ν = {nu:.2f}, ρ = {rho_g_mm3:.2e} g/mm³"
+        f"  • Elastic Moduli    : E = {E_pa:.1f} Pa ({E_pa / 1000.0:.2f} kPa), ν = {nu:.2f}, ρ = {rho_g_mm3:.2e} g/mm³"
     )
 
     # --------------------------------------------------------------------------
     # [3/6] Setting Up Physical Domain & Cranial Base Clamping
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][3/6] Setting Up Physical Domain & Cranial Base Anchors[/bold yellow]"
-    )
+    console.print("\n[bold yellow][3/6] Setting Up Physical Domain & Cranial Base Anchors[/bold yellow]")
     domain = SolidDomain(mesh=mesh, material=material, element=element)
     damping = RayleighDamping(alpha=0.5, beta=0.001)
 
     # Cranial base support: Y < clamp_y in RAS
     clamped_node_mask = mesh.nodes[:, 1] < args.clamp_y
     clamped_nodes = np.where(clamped_node_mask)[0]
-    cortical_free_nodes = np.array(
-        [idx for idx in surf_nodes if idx not in clamped_nodes]
-    )
+    cortical_free_nodes = np.array([idx for idx in surf_nodes if idx not in clamped_nodes])
 
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0))
     free_dofs = dirichlet.free_dofs
 
     console.print(
-        f"  • Skull Base Clamp  : [green]{len(clamped_nodes):,}[/green] nodes ({len(clamped_nodes)/mesh.n_nodes*100:.1f}%) "
+        f"  • Skull Base Clamp  : [green]{len(clamped_nodes):,}[/green] nodes ({len(clamped_nodes) / mesh.n_nodes * 100:.1f}%) "
         f"fixed at Y < {args.clamp_y:.1f} mm"
     )
-    console.print(
-        f"  • Free Cortical Nodes: [green]{len(cortical_free_nodes):,}[/green] tracked"
-    )
+    console.print(f"  • Free Cortical Nodes: [green]{len(cortical_free_nodes):,}[/green] tracked")
     console.print(f"  • Free DOFs         : [green]{len(free_dofs):,}[/green] degrees of freedom")
 
     M_global = domain.assemble_mass_matrix()
     initial_gravity_vec = orientation.local_gravity
-    f_ext_initial = GravityLoad(
-        acceleration=tuple(initial_gravity_vec)
-    ).compute_force_vector(M_global)
+    f_ext_initial = GravityLoad(acceleration=tuple(initial_gravity_vec)).compute_force_vector(M_global)
     total_weight = abs(float(f_ext_initial[1::3].sum()))
     console.print(f"  • Total Brain Weight: [green]{total_weight:.2f} N[/green]")
 
     # --------------------------------------------------------------------------
     # [4/6] Managing Offline Multi-Axial Brain-Shift Snapshots (.npz Caching)
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][4/6] Managing Offline Brain-Shift Snapshots (.npz Caching)[/bold yellow]"
-    )
+    console.print("\n[bold yellow][4/6] Managing Offline Brain-Shift Snapshots (.npz Caching)[/bold yellow]")
     cache_dir = Path(args.cache_dir)
     if not cache_dir.exists():
         legacy_dir = brain_mesh_path.parent.parent / "mor" / "0904_hyperreduced_brain_shift"
@@ -331,9 +311,7 @@ def main() -> None:
 
     def compute_fom_multiaxial_snapshots(mgr: SnapshotManager) -> None:
         """Collects high-fidelity non-inverted multi-axial displacement snapshots."""
-        console.print(
-            "    [dim]Harvesting high-fidelity non-inverted multi-axial snapshots...[/dim]"
-        )
+        console.print("    [dim]Harvesting high-fidelity non-inverted multi-axial snapshots...[/dim]")
         t_start = time.perf_counter()
 
         # Check if 0902 raw snapshots exist as a source of non-inverted multi-axial states
@@ -403,24 +381,22 @@ def main() -> None:
     )
     t_snap_load = time.perf_counter() - t0_snap
     console.print(
-        f"  • Snapshots Loaded  : [green]{snapshot_mgr.n_snapshots:,}[/green] vectors in {t_snap_load*1000:.1f} ms "
+        f"  • Snapshots Loaded  : [green]{snapshot_mgr.n_snapshots:,}[/green] vectors in {t_snap_load * 1000:.1f} ms "
         f"(from {snapshots_cache_path})"
     )
 
     # --------------------------------------------------------------------------
     # [5/6] Energy-Conserving Hyper-Reduction (ECSW Cubature Optimization)
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][5/6] Energy-Conserving Hyper-Reduction (ECSW Cubature Optimization)[/bold yellow]"
-    )
+    console.print("\n[bold yellow][5/6] Energy-Conserving Hyper-Reduction (ECSW Cubature Optimization)[/bold yellow]")
     # 5.1 Thin SVD Modal Basis Extraction
     t_svd_start = time.perf_counter()
     basis = snapshot_mgr.compute_basis(energy_threshold=args.energy_threshold)
     t_svd = time.perf_counter() - t_svd_start
 
     console.print(
-        f"  • Thin SVD Modal Basis   : [green]{t_svd*1000:.2f} ms[/green] | "
-        f"Retained modes: [cyan]r = {basis.n_modes}[/cyan] ({basis.cumulative_energy*100:.3f}% energy)"
+        f"  • Thin SVD Modal Basis   : [green]{t_svd * 1000:.2f} ms[/green] | "
+        f"Retained modes: [cyan]r = {basis.n_modes}[/cyan] ({basis.cumulative_energy * 100:.3f}% energy)"
     )
     console.print(
         f"  • Basis Orthonormality   : Error ||ΦᵀΦ - I_r||_F = [green]{basis.orthonormality_error():.2e}[/green]"
@@ -456,7 +432,7 @@ def main() -> None:
         f"([bold green]{rid.element_reduction_pct:.2f}% reduction[/bold green], {rid.speedup_factor:.1f}x theoretical speedup)"
     )
     console.print(
-        f"  • Virtual Work Cubature Error: [green]{rid.relative_error*100:.2f}%[/green] (target <= {args.ecsw_tolerance*100:.1f}%)"
+        f"  • Virtual Work Cubature Error: [green]{rid.relative_error * 100:.2f}%[/green] (target <= {args.ecsw_tolerance * 100:.1f}%)"
     )
 
     # 5.3 Construct Hyper-Reduced Nonlinear Model
@@ -471,7 +447,7 @@ def main() -> None:
         surface_nodes=surf_nodes,
     )
     t_model = time.perf_counter() - t_model_start
-    console.print(f"  • Hyper-Reduced Model Setup  : [green]{t_model*1000:.2f} ms[/green]")
+    console.print(f"  • Hyper-Reduced Model Setup  : [green]{t_model * 1000:.2f} ms[/green]")
 
     # 5.4 Extract Instantaneous Sub-Bases for Surface & Tumor Target
     t_sub_start = time.perf_counter()
@@ -479,7 +455,7 @@ def main() -> None:
     lesion_basis = basis.extract_surface_basis(lesion_point_to_brain, is_node_indices=True)
     t_sub = time.perf_counter() - t_sub_start
     console.print(
-        f"  • Sub-Bases Extraction       : [green]{t_sub*1000:.2f} ms[/green] "
+        f"  • Sub-Bases Extraction       : [green]{t_sub * 1000:.2f} ms[/green] "
         f"(Phi_surf: {surf_basis.n_surface_nodes:,} nodes, Phi_lesion: {lesion_basis.n_surface_nodes:,} nodes)"
     )
 
@@ -492,7 +468,7 @@ def main() -> None:
     static_cortical_sag = float(np.linalg.norm(u_surf_static, axis=1).max())
     console.print(
         f"  • Nonlinear Static Equilibrium: Max Cortical Sag = [bold cyan]{static_cortical_sag:.2f} mm[/bold cyan] "
-        f"({t_static*1000:.2f} ms across 3 NR increments)"
+        f"({t_static * 1000:.2f} ms across 3 NR increments)"
     )
 
     # Instantiate Hyper-Reduced Dynamic Solver
@@ -533,9 +509,7 @@ def main() -> None:
     # [6/6] Headless Verification Sequence or Interactive 3D GUI
     # --------------------------------------------------------------------------
     if is_headless:
-        console.print(
-            "\n[bold yellow][6/6] Executing Automated Headless Validation Sequence[/bold yellow]"
-        )
+        console.print("\n[bold yellow][6/6] Executing Automated Headless Validation Sequence[/bold yellow]")
         angles = [
             (0.0, 0.0, 0.0, "Supine (Neutral)"),
             (0.0, 0.0, 30.0, "Lateral Head Turn +30° (Pterional)"),
@@ -573,7 +547,7 @@ def main() -> None:
             l_vec, l_mag, c_mag, c_idx, c_vec = evaluate_shift_metrics()
             rate_hz = 1.0 / max(step_duration, 1e-9)
 
-            g_str = f"[{g_local[0]/1000:+.2f}, {g_local[1]/1000:+.2f}, {g_local[2]/1000:+.2f}]"
+            g_str = f"[{g_local[0] / 1000:+.2f}, {g_local[1] / 1000:+.2f}, {g_local[2] / 1000:+.2f}]"
             results_table.add_row(
                 pose_name,
                 g_str,
@@ -599,12 +573,22 @@ def main() -> None:
         summary_table.add_row(
             "Elements Evaluated per NR Step",
             f"{mesh.n_elements:,} elements (100%)",
-            f"{rid.n_selected:,} elements ({rid.compression_ratio*100:.2f}%)",
+            f"{rid.n_selected:,} elements ({rid.compression_ratio * 100:.2f}%)",
         )
-        summary_table.add_row("Kinematic Formulation", "Finite-Strain Neo-Hookean (TL)", "Finite-Strain Neo-Hookean (TL)")
-        summary_table.add_row("Max Cortical Sag (Supine)", f"{static_cortical_sag:.2f} mm", f"{static_cortical_sag:.2f} mm")
-        summary_table.add_row("Average Solve Time per Step", "~7.5 - 22.0 s / step", f"{stats.average_step_ms:.4f} ms ({stats.effective_hz:.0f} Hz)")
-        summary_table.add_row("Theoretical Speedup Factor", "1.0x (Baseline)", f"~{rid.speedup_factor:,.0f}x Element Reduction")
+        summary_table.add_row(
+            "Kinematic Formulation", "Finite-Strain Neo-Hookean (TL)", "Finite-Strain Neo-Hookean (TL)"
+        )
+        summary_table.add_row(
+            "Max Cortical Sag (Supine)", f"{static_cortical_sag:.2f} mm", f"{static_cortical_sag:.2f} mm"
+        )
+        summary_table.add_row(
+            "Average Solve Time per Step",
+            "~7.5 - 22.0 s / step",
+            f"{stats.average_step_ms:.4f} ms ({stats.effective_hz:.0f} Hz)",
+        )
+        summary_table.add_row(
+            "Theoretical Speedup Factor", "1.0x (Baseline)", f"~{rid.speedup_factor:,.0f}x Element Reduction"
+        )
 
         console.print("\n", summary_table)
 
@@ -847,7 +831,7 @@ def main() -> None:
         brain_opacity_idx = (brain_opacity_idx + 1) % len(brain_opacities)
         op = brain_opacities[brain_opacity_idx]
         brain_actor.GetProperty().SetOpacity(op)
-        console.print(f"[dim]Brain opacity set to {int(op*100)}%[/dim]")
+        console.print(f"[dim]Brain opacity set to {int(op * 100)}%[/dim]")
 
     def cycle_skull_opacity() -> None:
         nonlocal skull_opacity_idx
@@ -855,7 +839,7 @@ def main() -> None:
             skull_opacity_idx = (skull_opacity_idx + 1) % len(skull_opacities)
             op = skull_opacities[skull_opacity_idx]
             skull_actor.GetProperty().SetOpacity(op)
-            console.print(f"[dim]Skull opacity set to {int(op*100)}%[/dim]")
+            console.print(f"[dim]Skull opacity set to {int(op * 100)}%[/dim]")
 
     def toggle_ghost() -> None:
         nonlocal show_ghost
@@ -931,8 +915,8 @@ def main() -> None:
     # Set isometric neurosurgical view
     plotter.camera_position = [
         (240.0, 180.0, 240.0),  # Camera eye position in RAS
-        (0.0, 10.0, 10.0),      # Focal point near cranial center
-        (0.0, 1.0, 0.0),        # View up vector (+Y Anterior pointing upward)
+        (0.0, 10.0, 10.0),  # Focal point near cranial center
+        (0.0, 1.0, 0.0),  # View up vector (+Y Anterior pointing upward)
     ]
 
     # Neutralize default VTK CharEvent observers
@@ -941,9 +925,7 @@ def main() -> None:
         if plotter.iren.get_interactor_style() is not None:
             plotter.iren.get_interactor_style().RemoveObservers("CharEvent")
 
-    console.print(
-        "[bold green]Neurosurgical GUI launched (ECSW Hyper-ROM)! Use controls in 3D window.[/bold green]"
-    )
+    console.print("[bold green]Neurosurgical GUI launched (ECSW Hyper-ROM)! Use controls in 3D window.[/bold green]")
     plotter.show(interactive_update=True)
 
     if getattr(plotter, "render_window", None) is not None:
@@ -993,9 +975,7 @@ def main() -> None:
             # Update lesion centroid sphere marker
             cur_lesion_center_local = deformed_lesion_local.mean(axis=0)
             cur_lesion_center_world = cur_lesion_center_local @ R.T
-            centroid_marker_actor.GetMapper().SetInputData(
-                pv.Sphere(radius=3.0, center=cur_lesion_center_world)
-            )
+            centroid_marker_actor.GetMapper().SetInputData(pv.Sphere(radius=3.0, center=cur_lesion_center_world))
 
             # Scalar coloring: cortical displacement magnitude norm
             cortex_disp_norms = np.linalg.norm(u_surf, axis=1)
@@ -1032,7 +1012,7 @@ def main() -> None:
                 f"  Head Pitch       {orientation.pitch:+5.1f}°",
                 f"  Head Roll        {orientation.roll:+5.1f}°",
                 f"  Head Yaw         {orientation.yaw:+5.1f}°",
-                f"  Gravity Vector   [{g_loc[0]/1000:+5.2f}, {g_loc[1]/1000:+5.2f}, {g_loc[2]/1000:+5.2f}] m/s²",
+                f"  Gravity Vector   [{g_loc[0] / 1000:+5.2f}, {g_loc[1] / 1000:+5.2f}, {g_loc[2] / 1000:+5.2f}] m/s²",
                 f"  Physics Rate     {stats.effective_hz:5.0f} Hz ({stats.average_step_ms:.4f} ms/step)",
                 f"  Render Rate      {current_fps:4.1f} FPS",
                 f"  ECSW Sub-Mesh    {rid.n_selected} / {rid.n_total_elements:,} elements ({rid.element_reduction_pct:.2f}% reduction)",

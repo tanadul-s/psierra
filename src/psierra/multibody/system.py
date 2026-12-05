@@ -73,9 +73,7 @@ class MultiBodySystem(Domain):
             else:
                 self._names = [f"Body_{i}" for i in range(len(self._bodies))]
         else:
-            raise ValueError(
-                "MultiBodySystem requires a dictionary of {name: domain} or a list of domains."
-            )
+            raise ValueError("MultiBodySystem requires a dictionary of {name: domain} or a list of domains.")
 
         if not self._bodies:
             raise ValueError("MultiBodySystem requires at least one body domain.")
@@ -143,6 +141,7 @@ class MultiBodySystem(Domain):
         """
         if self._combined_mesh is None:
             from psierra.mesh.volumetric import VolumetricMesh
+
             pv_grid = self.to_pyvista(factor=0.0)
             self._combined_mesh = VolumetricMesh(pv_grid)
         return self._combined_mesh
@@ -165,9 +164,7 @@ class MultiBodySystem(Domain):
         """Retrieves a constituent body domain by name or integer index."""
         if isinstance(key, str):
             if key not in self._names:
-                raise KeyError(
-                    f"Body '{key}' not found in MultiBodySystem. Available: {self._names}"
-                )
+                raise KeyError(f"Body '{key}' not found in MultiBodySystem. Available: {self._names}")
             idx = self._names.index(key)
             return self._bodies[idx]
         elif isinstance(key, int):
@@ -194,15 +191,11 @@ class MultiBodySystem(Domain):
         """Resolves body identifier (name, index, or domain instance) to integer index."""
         if isinstance(body, int):
             if body < 0 or body >= self._n_bodies:
-                raise IndexError(
-                    f"Body index {body} out of range [0, {self._n_bodies})."
-                )
+                raise IndexError(f"Body index {body} out of range [0, {self._n_bodies}).")
             return body
         if isinstance(body, str):
             if body not in self._names:
-                raise KeyError(
-                    f"Body '{body}' not found. Available bodies: {self._names}"
-                )
+                raise KeyError(f"Body '{body}' not found. Available bodies: {self._names}")
             return self._names.index(body)
         if body in self._bodies:
             return self._bodies.index(body)

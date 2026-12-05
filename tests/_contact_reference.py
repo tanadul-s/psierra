@@ -320,6 +320,4 @@ class ImprovedMaxReference:
             np.repeat(yv[a0][None], gs.size, 0), np.repeat(yv[a1][None], gs.size, 0), yv[eb[:, 0]], yv[eb[:, 1]]
         )
         d_pe = point_segment_distance(yv[js], np.repeat(yv[a0][None], js.size, 0), np.repeat(yv[a1][None], js.size, 0))
-        return float(
-            barrier(d_ee**2, s_hat)[0].sum() - np.sum((self.valence[js] - 1) * barrier(d_pe**2, s_hat)[0])
-        )
+        return float(barrier(d_ee**2, s_hat)[0].sum() - np.sum((self.valence[js] - 1) * barrier(d_pe**2, s_hat)[0]))

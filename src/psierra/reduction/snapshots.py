@@ -82,9 +82,7 @@ class SnapshotManager:
         if self.n_dofs is None:
             self.n_dofs = u_arr.size
         elif u_arr.size != self.n_dofs:
-            raise ValueError(
-                f"Snapshot dimension {u_arr.size} does not match expected n_dofs {self.n_dofs}."
-            )
+            raise ValueError(f"Snapshot dimension {u_arr.size} does not match expected n_dofs {self.n_dofs}.")
         self._snapshots.append(u_arr.copy())
 
     def add_snapshots(self, U: np.ndarray) -> None:
@@ -98,17 +96,13 @@ class SnapshotManager:
         """
         U_arr = np.asarray(U, dtype=np.float64)
         if U_arr.ndim != 2:
-            raise ValueError(
-                f"Multi-snapshot array must be 2D of shape (n_dofs, m), got {U_arr.shape}"
-            )
+            raise ValueError(f"Multi-snapshot array must be 2D of shape (n_dofs, m), got {U_arr.shape}")
 
         n, m = U_arr.shape
         if self.n_dofs is None:
             self.n_dofs = n
         elif n != self.n_dofs:
-            raise ValueError(
-                f"Snapshot matrix rows ({n}) do not match expected n_dofs ({self.n_dofs})."
-            )
+            raise ValueError(f"Snapshot matrix rows ({n}) do not match expected n_dofs ({self.n_dofs}).")
 
         for col in range(m):
             self._snapshots.append(U_arr[:, col].copy())
@@ -123,9 +117,7 @@ class SnapshotManager:
         S : np.ndarray of shape (n_dofs, n_snapshots)
         """
         if not self._snapshots:
-            raise ValueError(
-                "Cannot construct snapshot matrix: no snapshots have been collected."
-            )
+            raise ValueError("Cannot construct snapshot matrix: no snapshots have been collected.")
         return np.column_stack(self._snapshots)
 
     def save(self, filepath: Path | str, **metadata) -> Path:
@@ -177,9 +169,7 @@ class SnapshotManager:
 
         archive = np.load(path, allow_pickle=True)
         if "snapshots" not in archive:
-            raise KeyError(
-                f"Invalid snapshot archive '{path}': missing required array 'snapshots'."
-            )
+            raise KeyError(f"Invalid snapshot archive '{path}': missing required array 'snapshots'.")
 
         S = archive["snapshots"]
         n_dofs = int(archive["n_dofs"]) if "n_dofs" in archive else S.shape[0]
@@ -241,9 +231,7 @@ class SnapshotManager:
         compute_fn(manager)
 
         if manager.n_snapshots == 0:
-            raise RuntimeError(
-                f"compute_fn failed to add any snapshots to SnapshotManager."
-            )
+            raise RuntimeError(f"compute_fn failed to add any snapshots to SnapshotManager.")
 
         manager.save(path, **save_kwargs)
         if verbose:
@@ -277,9 +265,7 @@ class SnapshotManager:
         basis : PODBasis
         """
         if not (0.0 < energy_threshold <= 1.0):
-            raise ValueError(
-                f"energy_threshold must be in (0.0, 1.0], got {energy_threshold}"
-            )
+            raise ValueError(f"energy_threshold must be in (0.0, 1.0], got {energy_threshold}")
         if max_modes is not None and max_modes < 1:
             raise ValueError(f"max_modes must be >= 1, got {max_modes}")
 

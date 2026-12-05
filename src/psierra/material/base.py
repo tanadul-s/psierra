@@ -23,9 +23,7 @@ class Material:
         --------
         C : np.ndarray of shape (6, 6)
         """
-        raise NotImplementedError(
-            "Subclasses must implement compute_constitutive_matrix."
-        )
+        raise NotImplementedError("Subclasses must implement compute_constitutive_matrix.")
 
     def compute_strain_energy(self, deformation_gradient: np.ndarray) -> float:
         """
@@ -38,9 +36,7 @@ class Material:
         """
         raise NotImplementedError(f"{type(self).__name__} has no strain energy function.")
 
-    def compute_stress_and_tangent(
-        self, deformation_gradient: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def compute_stress_and_tangent(self, deformation_gradient: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Computes the 6x6 tangent constitutive matrix C and the 3x3 Second Piola-Kirchhoff stress S.
 
@@ -56,6 +52,4 @@ class Material:
         S : np.ndarray of shape (3, 3)
             2nd Piola-Kirchhoff stress tensor.
         """
-        raise NotImplementedError(
-            "Subclasses must implement compute_stress_and_tangent."
-        )
+        raise NotImplementedError("Subclasses must implement compute_stress_and_tangent.")

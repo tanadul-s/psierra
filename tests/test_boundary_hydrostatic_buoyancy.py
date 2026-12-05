@@ -26,9 +26,7 @@ def beam_mesh() -> VolumetricMesh:
 
 
 class TestHydrostaticAndBuoyancyLoad:
-    def test_hydrostatic_pressure_cube_archimedes(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_hydrostatic_pressure_cube_archimedes(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies that surface hydrostatic pressure integration recovers Archimedes buoyancy to machine precision."""
         mesh = five_tet_cube_mesh
         volume = mesh.volume  # 1.0 mm^3 for unit cube
@@ -55,9 +53,7 @@ class TestHydrostaticAndBuoyancyLoad:
         np.testing.assert_allclose(res_3d[2], expected_buoyancy, rtol=1e-12)
         np.testing.assert_allclose(buoyant_mag, expected_buoyancy, rtol=1e-12)
 
-    def test_buoyancy_load_cube_archimedes(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_buoyancy_load_cube_archimedes(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies volumetric BuoyancyLoad matches Archimedes buoyancy."""
         mesh = five_tet_cube_mesh
         volume = mesh.volume
@@ -80,9 +76,7 @@ class TestHydrostaticAndBuoyancyLoad:
         np.testing.assert_allclose(res_3d[2], expected_buoyancy, rtol=1e-12)
         np.testing.assert_allclose(buoyant_mag, expected_buoyancy, rtol=1e-12)
 
-    def test_hydrostatic_and_buoyancy_equivalence_on_beam(
-        self, beam_mesh: VolumetricMesh
-    ) -> None:
+    def test_hydrostatic_and_buoyancy_equivalence_on_beam(self, beam_mesh: VolumetricMesh) -> None:
         """Verifies that surface HydrostaticPressureLoad and volumetric BuoyancyLoad produce identical net upward force."""
         mesh = beam_mesh
         rho_fluid = 1000e-12  # Water / CSF density
@@ -114,9 +108,7 @@ class TestHydrostaticAndBuoyancyLoad:
         assert abs(res_hydro[0]) < 1e-10
         assert abs(res_hydro[1]) < 1e-10
 
-    def test_pressure_field_depth_gradient(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_pressure_field_depth_gradient(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies facet pressures increase with depth and are zero above fluid level."""
         mesh = five_tet_cube_mesh
         rho_fluid = 1000e-12
@@ -142,9 +134,7 @@ class TestHydrostaticAndBuoyancyLoad:
                 expected_p = rho_fluid * g_accel * (h_fluid - z)
                 np.testing.assert_allclose(p, expected_p, rtol=1e-6)
 
-    def test_arbitrary_gravity_orientations(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_arbitrary_gravity_orientations(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies buoyancy direction dynamically tracks arbitrary 3D gravity vectors."""
         mesh = five_tet_cube_mesh
         rho_fluid = 1000e-12
@@ -172,9 +162,7 @@ class TestHydrostaticAndBuoyancyLoad:
         unit_res = res_tilted / np.linalg.norm(res_tilted)
         np.testing.assert_allclose(unit_res, u_expected, atol=1e-12)
 
-    def test_cantilever_beam_buoyancy_counter_deflection(
-        self, beam_mesh: VolumetricMesh
-    ) -> None:
+    def test_cantilever_beam_buoyancy_counter_deflection(self, beam_mesh: VolumetricMesh) -> None:
         """Verifies that buoyant upward forces physically reduce cantilever deflection caused by gravity."""
         mesh = beam_mesh
         params = IsotropicElasticParameters()

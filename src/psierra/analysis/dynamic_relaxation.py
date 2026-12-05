@@ -77,9 +77,7 @@ class DynamicRelaxationAnalysis(Analysis):
         self.domain = domain
         self.damping_type = damping_type.lower()
         if self.damping_type not in ("kinetic", "viscous"):
-            raise ValueError(
-                f"damping_type must be 'kinetic' or 'viscous', got '{damping_type}'"
-            )
+            raise ValueError(f"damping_type must be 'kinetic' or 'viscous', got '{damping_type}'")
         self.safety_factor = float(safety_factor)
         self.viscous_damping = viscous_damping
         self.dt = float(dt)
@@ -185,15 +183,9 @@ class DynamicRelaxationAnalysis(Analysis):
         self._validate_count("max_steps", max_steps, minimum=1)
         self._validate_count("min_steps", min_steps, minimum=1)
         self._validate_scalar("tol", tol)
-        record_trajectory = save_trajectory or (
-            save_interval is not None and save_interval > 0
-        )
+        record_trajectory = save_trajectory or (save_interval is not None and save_interval > 0)
         if record_trajectory:
-            stride = (
-                save_interval
-                if (save_interval is not None and save_interval > 0)
-                else 50
-            )
+            stride = save_interval if (save_interval is not None and save_interval > 0) else 50
             self._validate_count("save_interval", stride, minimum=1)
         else:
             stride = 50
@@ -219,9 +211,7 @@ class DynamicRelaxationAnalysis(Analysis):
         else:
             f_ext_vec = np.asarray(f_ext, dtype=np.float64).ravel()
             if f_ext_vec.shape[0] != self.domain.n_dofs:
-                raise ValueError(
-                    f"f_ext length {f_ext_vec.shape[0]} does not match domain DOFs {self.domain.n_dofs}."
-                )
+                raise ValueError(f"f_ext length {f_ext_vec.shape[0]} does not match domain DOFs {self.domain.n_dofs}.")
 
         ref_force_norm = float(np.linalg.norm(f_ext_vec[free_dofs]))
         if ref_force_norm < 1e-12:
@@ -250,9 +240,7 @@ class DynamicRelaxationAnalysis(Analysis):
         x0 = np.asarray(self.domain.current_nodes, dtype=np.float64)
         for c in contact_list:
             c.update_candidates(x0)
-        m_diag, inv_m = self._compute_fictitious_diagonal_mass(
-            dt, free_dofs, p_dofs, contact_list=contact_list
-        )
+        m_diag, inv_m = self._compute_fictitious_diagonal_mass(dt, free_dofs, p_dofs, contact_list=contact_list)
         ccd_limited_steps = 0
 
         # 5. Simulation Writer Initialization (Trajectory Mode)
@@ -330,9 +318,7 @@ class DynamicRelaxationAnalysis(Analysis):
                 # The barrier stiffness grows without bound as gaps close, so the
                 # Gerschgorin mass is recomputed every pseudo-step with contact
                 # (a candidate-count trigger alone is not enough).
-                m_diag, inv_m = self._compute_fictitious_diagonal_mass(
-                    dt, free_dofs, p_dofs, contact_list=contact_list
-                )
+                m_diag, inv_m = self._compute_fictitious_diagonal_mass(dt, free_dofs, p_dofs, contact_list=contact_list)
             u = u + alpha * step_u
             u[p_dofs] = u_p
             if alpha < 1.0:
@@ -426,11 +412,7 @@ class DynamicRelaxationAnalysis(Analysis):
                 Ek = 0.5 * float(np.sum(m_diag[free_dofs] * (v_half[free_dofs] ** 2)))
 
             # Logging
-            if verbose and (
-                (record_trajectory and step % stride == 0)
-                or step == 1
-                or step % 50 == 0
-            ):
+            if verbose and ((record_trajectory and step % stride == 0) or step == 1 or step % 50 == 0):
                 print(
                     f"  Step {step:5d} | ||R|| = {res_norm:11.4e} | Rel = {rel_res:11.4e} | "
                     f"Ek = {Ek:11.4e} | Peaks = {kinetic_peaks:3d}"
@@ -512,9 +494,7 @@ class DynamicRelaxationAnalysis(Analysis):
             ccd_limited_steps=ccd_limited_steps,
         )
 
-    def _evaluate_contact_forces(
-        self, contact_list: list[Any], velocities: np.ndarray
-    ) -> np.ndarray:
+    def _evaluate_contact_forces(self, contact_list: list[Any], velocities: np.ndarray) -> np.ndarray:
         """Contact force f_c = −Σ ∇E_c at the current state (velocities are not used)."""
         f = np.zeros(self.domain.n_dofs, dtype=np.float64)
         x = np.asarray(self.domain.current_nodes, dtype=np.float64)

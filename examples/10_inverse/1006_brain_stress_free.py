@@ -125,9 +125,7 @@ def resolve_mesh_path(rel_path: str) -> Path:
 
 def main() -> None:
     args = parse_arguments()
-    is_headless = args.headless or (
-        not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-    )
+    is_headless = args.headless or (not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"))
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -143,9 +141,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [1/5] Loading Pre-Operative Supine MRI Scan
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][1/5] Loading Patient Pre-Operative Supine MRI Scan[/bold yellow]"
-    )
+    console.print("\n[bold yellow][1/5] Loading Patient Pre-Operative Supine MRI Scan[/bold yellow]")
     brain_path = resolve_mesh_path("data/mrbraintumor1/mesh/brain.vtk")
     lesion_path = resolve_mesh_path("data/mrbraintumor1/mesh/lesion.vtk")
     skull_path = resolve_mesh_path("data/mrbraintumor1/mesh/skull.vtk")
@@ -175,14 +171,12 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [2/5] Configuring Continuum Domain & Supine Scan Gravity
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][2/5] Configuring Tissue Biomechanics & Supine Acquisition Loads[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/5] Configuring Tissue Biomechanics & Supine Acquisition Loads[/bold yellow]")
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
         youngs_modulus=3000.0,  # 3.0 kPa in Pa (g/(mm·s²))
         poissons_ratio=0.45,
-        mass_density=1040e-6,   # 1040 kg/m³ = 1040e-6 g/mm³
+        mass_density=1040e-6,  # 1040 kg/m³ = 1040e-6 g/mm³
     )
     material = Hookean(params)
     element = Tet4Linear(material)
@@ -191,9 +185,7 @@ def main() -> None:
     clamped_node_mask = scan_mesh.nodes[:, 1] < -20.0
     clamped_nodes = np.where(clamped_node_mask)[0]
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0))
     free_dofs = dirichlet.free_dofs
 
     # Supine MRI gravity: g = (0, -9810.0, 0) mm/s²
@@ -208,12 +200,8 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [3/5] Solving Backward Stress-Free Configuration Inversion
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][3/5] Executing Backward Fixed-Point Stress-Free Inversion[/bold yellow]"
-    )
-    console.print(
-        "  [dim]Iterating Sellier backward updates with dynamic Aitken Δ² relaxation...[/dim]"
-    )
+    console.print("\n[bold yellow][3/5] Executing Backward Fixed-Point Stress-Free Inversion[/bold yellow]")
+    console.print("  [dim]Iterating Sellier backward updates with dynamic Aitken Δ² relaxation...[/dim]")
 
     solver = StressFreeConfigurationSolver(
         domain=domain,
@@ -245,13 +233,9 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [4/5] Demonstrating & Quantifying Intraoperative Double-Gravity Bias
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][4/5] Quantifying Intraoperative Double-Gravity Bias in Surgery[/bold yellow]"
-    )
+    console.print("\n[bold yellow][4/5] Quantifying Intraoperative Double-Gravity Bias in Surgery[/bold yellow]")
     gx_surg, gy_surg, gz_surg, surg_desc = SURGICAL_POSTURES[args.surgery_posture]
-    console.print(
-        f"  • Surgical Posture   : [cyan]{args.surgery_posture.upper()}[/cyan] ({surg_desc})"
-    )
+    console.print(f"  • Surgical Posture   : [cyan]{args.surgery_posture.upper()}[/cyan] ({surg_desc})")
 
     # Re-simulate forward under surgical gravity:
     g_surg = GravityLoad(acceleration=(gx_surg, gy_surg, gz_surg))
@@ -261,9 +245,7 @@ def main() -> None:
     K_scan = domain_naive.assemble_stiffness_matrix()
     M_scan = domain_naive.assemble_mass_matrix()
     f_surg_naive = g_surg.compute_force_vector(M_scan)
-    u_naive_f = spspla.spsolve(
-        K_scan[free_dofs, :][:, free_dofs], f_surg_naive[free_dofs]
-    )
+    u_naive_f = spspla.spsolve(K_scan[free_dofs, :][:, free_dofs], f_surg_naive[free_dofs])
     u_naive = np.zeros(scan_mesh.n_dofs, dtype=np.float64)
     u_naive[free_dofs] = u_naive_f
     x_biased = X_scan + u_naive.reshape(-1, 3)
@@ -274,9 +256,7 @@ def main() -> None:
     K_ref = domain_correct.assemble_stiffness_matrix()
     M_ref = domain_correct.assemble_mass_matrix()
     f_surg_correct = g_surg.compute_force_vector(M_ref)
-    u_correct_f = spspla.spsolve(
-        K_ref[free_dofs, :][:, free_dofs], f_surg_correct[free_dofs]
-    )
+    u_correct_f = spspla.spsolve(K_ref[free_dofs, :][:, free_dofs], f_surg_correct[free_dofs])
     u_correct = np.zeros(ref_mesh.n_dofs, dtype=np.float64)
     u_correct[free_dofs] = u_correct_f
     x_true = X_0_star + u_correct.reshape(-1, 3)
@@ -303,9 +283,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [5/5] Clinical Telemetry Report & Volumetric State Export
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][5/5] Clinical Verification Report & Volumetric State Export[/bold yellow]"
-    )
+    console.print("\n[bold yellow][5/5] Clinical Verification Report & Volumetric State Export[/bold yellow]")
 
     comp_table = Table(
         title="Neurosurgical Double-Gravity Bias Elimination Benchmark",
@@ -351,27 +329,19 @@ def main() -> None:
     grid.point_data["Double_Gravity_Bias_Vector"] = bias_vectors
     grid.point_data["Double_Gravity_Bias_mm"] = bias_magnitudes
     grid.save(str(export_path))
-    console.print(
-        f"\n[green]✓ Exported clinical 3D volumetric fields to:[/green] [cyan]{export_path}[/cyan]"
-    )
+    console.print(f"\n[green]✓ Exported clinical 3D volumetric fields to:[/green] [cyan]{export_path}[/cyan]")
 
     if sf_result.residual_error < 0.1:
         console.print(
             f"[bold green]✓ CLINICAL RECONSTRUCTION PASSED: Supine MRI residual {sf_result.residual_error:.4f} mm < 0.1 mm![/bold green]"
         )
     else:
-        console.print(
-            f"[bold yellow]! Inversion residual: {sf_result.residual_error:.4f} mm[/bold yellow]"
-        )
+        console.print(f"[bold yellow]! Inversion residual: {sf_result.residual_error:.4f} mm[/bold yellow]")
 
     # 3D Visual verification (GUI Mode)
     if not is_headless:
-        console.print(
-            "\n[bold cyan]Launching Interactive 3D Double-Gravity Bias Visualization...[/bold cyan]"
-        )
-        plotter = pv.Plotter(
-            title="pSierra 1007: Zero-Gravity Reference Configuration Recovery"
-        )
+        console.print("\n[bold cyan]Launching Interactive 3D Double-Gravity Bias Visualization...[/bold cyan]")
+        plotter = pv.Plotter(title="pSierra 1007: Zero-Gravity Reference Configuration Recovery")
         plotter.set_background("#1e1e1e")
 
         surf_poly = scan_mesh.surface.polydata.copy()

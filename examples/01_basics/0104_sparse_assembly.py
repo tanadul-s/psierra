@@ -41,16 +41,18 @@ def main() -> None:
     toy_dofs = compute_element_dofs(toy_elements)
     toy_k = np.stack([np.eye(12), np.eye(12)])
     K_toy = assemble_sparse_matrix(element_matrices=toy_k, element_dofs=toy_dofs, total_dofs=15)
-    
+
     console.print(f"  • Toy Element DOFs shape : [green]{toy_dofs.shape}[/green] (2 tets x 12 DOFs)")
-    console.print(f"  • Assembled Global K     : [green]{K_toy.shape}[/green] with [green]{K_toy.nnz}[/green] non-zeros")
+    console.print(
+        f"  • Assembled Global K     : [green]{K_toy.shape}[/green] with [green]{K_toy.nnz}[/green] non-zeros"
+    )
 
     # 2. Macro-scale: Volumetric beam continuum assembly
     console.print("\n[bold yellow][2/3] Macro-Scale: Global Assembly of 3D Continuum Beam[/bold yellow]")
     mesh_path = Path("data/beam1/mesh/beam1.vtk")
     if not mesh_path.exists():
         raise FileNotFoundError(f"Mesh not found at: {mesh_path}")
-    
+
     # Ingest in native Z-axis coordinates (no arbitrary Euler rotation)
     vmesh = VolumetricMesh(mesh_path)
     console.print(f"  • Ingested Native Mesh   : {vmesh.n_nodes} nodes | {vmesh.n_elements} Tet4 elements")
@@ -80,8 +82,10 @@ def main() -> None:
     K = assemble_sparse_matrix(k_all, rows=rows, cols=cols, total_dofs=vmesh.n_dofs)
     M = assemble_sparse_matrix(m_all, rows=rows, cols=cols, total_dofs=vmesh.n_dofs)
 
-    density_pct = (K.nnz / (vmesh.n_dofs ** 2)) * 100.0
-    console.print(f"  • Global Stiffness K     : {K.shape} | non-zeros = [green]{K.nnz}[/green] ({density_pct:.2f}% dense)")
+    density_pct = (K.nnz / (vmesh.n_dofs**2)) * 100.0
+    console.print(
+        f"  • Global Stiffness K     : {K.shape} | non-zeros = [green]{K.nnz}[/green] ({density_pct:.2f}% dense)"
+    )
     console.print(f"  • Global Mass M          : {M.shape} | non-zeros = [green]{M.nnz}[/green]")
 
     # 3. Physics & Symmetry Verification

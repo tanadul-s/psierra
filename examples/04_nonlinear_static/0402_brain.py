@@ -40,9 +40,7 @@ SURGICAL_POSTURES = {
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0402: Static Nonlinear Brain Shift"
-    )
+    parser = argparse.ArgumentParser(description="Example 0402: Static Nonlinear Brain Shift")
     parser.add_argument(
         "--posture",
         type=str,
@@ -96,14 +94,10 @@ def main() -> None:
     console.print(
         f"  • Nodes / Elements  : [green]{mesh.n_nodes}[/green] nodes | [green]{mesh.n_elements}[/green] Tet4 elements"
     )
-    console.print(
-        f"  • Volume            : [green]{mesh.volume * 1e-3:.1f}[/green] cm³"
-    )
+    console.print(f"  • Volume            : [green]{mesh.volume * 1e-3:.1f}[/green] cm³")
 
     # 2. Material & Element (E = 3.0 kPa, nu = 0.45, rho = 1040 kg/m^3)
-    console.print(
-        "\n[bold yellow][2/6] Configuring Hyperelastic Parenchyma Properties[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/6] Configuring Hyperelastic Parenchyma Properties[/bold yellow]")
     params = IsotropicElasticParameters()
     params.set_from_youngs_poisson(
         youngs_modulus=3000.0,  # 3.0 kPa in Pa = g/(mm·s²) (mm–g–s)
@@ -112,21 +106,15 @@ def main() -> None:
     )
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)
-    console.print(
-        "  • Material : [cyan]Compressible Neo-Hookean[/cyan] (E = 3.0 kPa, nu = 0.45)"
-    )
+    console.print("  • Material : [cyan]Compressible Neo-Hookean[/cyan] (E = 3.0 kPa, nu = 0.45)")
     console.print("  • Element  : [cyan]Tet4TotalLagrangian[/cyan]")
 
     # 3. Domain
-    console.print(
-        "\n[bold yellow][3/6] Setting Up Physical Domain Container[/bold yellow]"
-    )
+    console.print("\n[bold yellow][3/6] Setting Up Physical Domain Container[/bold yellow]")
     domain = SolidDomain(mesh, material, element)
 
     # 4. Boundary Conditions & Gravitational Vector
-    console.print(
-        "\n[bold yellow][4/6] Applying Cranial Base Anchors & Posture Gravity[/bold yellow]"
-    )
+    console.print("\n[bold yellow][4/6] Applying Cranial Base Anchors & Posture Gravity[/bold yellow]")
     clamped_node_mask = mesh.nodes[:, 1] < -20.0
     clamped_nodes = np.where(clamped_node_mask)[0]
 
@@ -139,14 +127,10 @@ def main() -> None:
     f_ext = gravity.compute_force_vector(M)
 
     console.print(f"  • Cranial Base Fixed Nodes : [green]{len(clamped_nodes)}[/green]")
-    console.print(
-        f"  • Posture Gravity Vector   : gx={gx:.0f}, gy={gy:.0f}, gz={gz:.0f} mm/s²"
-    )
+    console.print(f"  • Posture Gravity Vector   : gx={gx:.0f}, gy={gy:.0f}, gz={gz:.0f} mm/s²")
 
     # 5. Solver
-    console.print(
-        "\n[bold yellow][5/6] Executing Incremental Newton-Raphson Solver[/bold yellow]"
-    )
+    console.print("\n[bold yellow][5/6] Executing Incremental Newton-Raphson Solver[/bold yellow]")
     solver = NonlinearStaticAnalysis(domain)
 
     t0 = time.perf_counter()
@@ -159,9 +143,7 @@ def main() -> None:
         verbose=True,
     )
     wall_time = time.perf_counter() - t0
-    console.print(
-        f"  [green]✓ Static nonlinear equilibrium reached in {wall_time:.2f} s.[/green]"
-    )
+    console.print(f"  [green]✓ Static nonlinear equilibrium reached in {wall_time:.2f} s.[/green]")
 
     # 6. Verification
     console.print("\n[bold yellow][6/6] Verifying Results & State Export[/bold yellow]")
@@ -183,9 +165,7 @@ def main() -> None:
 
     out_file = out_dir / "result.vtu"
     domain.save_state(filepath=out_file)
-    console.print(
-        f"\n[bold green]✓ Deformed anatomical state saved to:[/bold green] [cyan]{out_file}[/cyan]\n"
-    )
+    console.print(f"\n[bold green]✓ Deformed anatomical state saved to:[/bold green] [cyan]{out_file}[/cyan]\n")
 
 
 if __name__ == "__main__":

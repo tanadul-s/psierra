@@ -115,9 +115,7 @@ class Tet10Base(Element):
         return N
 
     @staticmethod
-    def evaluate_shape_gradients_ref(
-        xi: float, eta: float, zeta: float
-    ) -> np.ndarray:
+    def evaluate_shape_gradients_ref(xi: float, eta: float, zeta: float) -> np.ndarray:
         """
         Evaluates derivatives of the 10 shape functions with respect to natural
         reference coordinates (xi, eta, zeta).
@@ -206,9 +204,7 @@ class Tet10Base(Element):
             Spatial shape function gradients dN_a / dX_j evaluated at `xi`.
         """
         if node_coords.shape != (10, 3):
-            raise ValueError(
-                f"Expected node_coords of shape (10, 3), got {node_coords.shape}."
-            )
+            raise ValueError(f"Expected node_coords of shape (10, 3), got {node_coords.shape}.")
 
         # Integrate volume accurately with 4-point quadrature
         qp, qw = get_tetrahedral_quadrature(4)
@@ -235,8 +231,7 @@ class Tet10Base(Element):
         detJ = np.linalg.det(J)
         if detJ <= 0.0:
             raise ValueError(
-                f"Negative or zero element Jacobian determinant detected at xi={xi_eval} "
-                f"(det(J) = {detJ:.4e})."
+                f"Negative or zero element Jacobian determinant detected at xi={xi_eval} (det(J) = {detJ:.4e})."
             )
         H = dN_dxi @ np.linalg.inv(J)
 
@@ -316,11 +311,7 @@ class Tet10Base(Element):
         Computes the 30x30 linear element stiffness matrix k_e via numerical quadrature:
             k_e = sum_{q=1}^{N_qp} w_q * (B_L^T @ C @ B_L) * det(J_q)
         """
-        order = (
-            self._default_quadrature_order
-            if quadrature_order is None
-            else quadrature_order
-        )
+        order = self._default_quadrature_order if quadrature_order is None else quadrature_order
         qp, qw = get_tetrahedral_quadrature(order)
         C = self._material.compute_constitutive_matrix()
 
@@ -331,9 +322,7 @@ class Tet10Base(Element):
             J = node_coords.T @ dN_dxi
             detJ = np.linalg.det(J)
             if detJ <= 0.0:
-                raise ValueError(
-                    f"Negative or zero Jacobian determinant: det(J) = {detJ:.4e}."
-                )
+                raise ValueError(f"Negative or zero Jacobian determinant: det(J) = {detJ:.4e}.")
 
             H = dN_dxi @ np.linalg.inv(J)
             BL = self.compute_linear_B_matrix(H)
@@ -365,9 +354,7 @@ class Tet10Base(Element):
         for i in range(10):
             for j in range(10):
                 weight = _TET10_REFERENCE_MASS_MATRIX[i, j]
-                m_e[i * 3 : (i + 1) * 3, j * 3 : (j + 1) * 3] = (
-                    weight * factor * I3
-                )
+                m_e[i * 3 : (i + 1) * 3, j * 3 : (j + 1) * 3] = weight * factor * I3
 
         return m_e
 

@@ -165,9 +165,7 @@ class HeadOrientationManager:
 
 def main() -> None:
     args = parse_arguments()
-    is_headless = args.headless or (
-        not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-    )
+    is_headless = args.headless or (not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"))
 
     console.print(
         Panel.fit(
@@ -183,9 +181,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [1/6] Loading Anatomical Meshes
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][1/6] Loading Anatomical Datasets (Brain, Skull, Lesion)[/bold yellow]"
-    )
+    console.print("\n[bold yellow][1/6] Loading Anatomical Datasets (Brain, Skull, Lesion)[/bold yellow]")
     brain_mesh_path = Path("data/mrbraintumor1/mesh/brain.vtk")
     lesion_mesh_path = Path("data/mrbraintumor1/mesh/lesion.vtk")
     skull_mesh_path = Path("data/mrbraintumor1/mesh/skull.vtk")
@@ -234,9 +230,7 @@ def main() -> None:
     # --------------------------------------------------------------------------
     # [2/6] Configuring Soft Tissue Constitutive Model
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][2/6] Configuring Soft Tissue Constitutive Model[/bold yellow]"
-    )
+    console.print("\n[bold yellow][2/6] Configuring Soft Tissue Constitutive Model[/bold yellow]")
     E_pa = float(args.youngs_modulus)  # Pa (g/(mm·s²))
     rho_g_mm3 = float(args.mass_density)  # g/mm³
     nu = args.poissons_ratio
@@ -251,56 +245,42 @@ def main() -> None:
     element = Tet4Linear(material)
 
     console.print(
-        f"  • Tissue Modulus    : [green]{E_pa:.1f} Pa ({E_pa/1000.0:.2f} kPa)[/green] | "
+        f"  • Tissue Modulus    : [green]{E_pa:.1f} Pa ({E_pa / 1000.0:.2f} kPa)[/green] | "
         f"Poisson's ν: [green]{nu:.2f}[/green] | Density: [green]{rho_g_mm3:.2e} g/mm³[/green]"
     )
-    console.print(
-        f"  • Formulation       : [cyan]{element.__class__.__name__}[/cyan] (Linear Continuum)"
-    )
+    console.print(f"  • Formulation       : [cyan]{element.__class__.__name__}[/cyan] (Linear Continuum)")
 
     # --------------------------------------------------------------------------
     # [3/6] Setting Up Physical Domain & Cranial Base Clamping
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][3/6] Setting Up Physical Domain & Cranial Base Anchors[/bold yellow]"
-    )
+    console.print("\n[bold yellow][3/6] Setting Up Physical Domain & Cranial Base Anchors[/bold yellow]")
     domain = SolidDomain(mesh=mesh, material=material, element=element)
     damping = RayleighDamping(alpha=0.5, beta=0.001)
 
     # Anatomical posterior cranial cradle & skull base support: Y < clamp_y in RAS
     clamped_node_mask = mesh.nodes[:, 1] < args.clamp_y
     clamped_nodes = np.where(clamped_node_mask)[0]
-    cortical_free_nodes = np.array(
-        [idx for idx in surf_nodes if idx not in clamped_nodes]
-    )
+    cortical_free_nodes = np.array([idx for idx in surf_nodes if idx not in clamped_nodes])
 
     dirichlet = DirichletManager(domain.n_dofs)
-    dirichlet.add_constraint(
-        DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0)
-    )
+    dirichlet.add_constraint(DirichletConstraint(clamped_nodes, components=(0, 1, 2), value=0.0))
     free_dofs = dirichlet.free_dofs
 
     console.print(
-        f"  • Skull Base Clamp  : [green]{len(clamped_nodes):,}[/green] nodes ({len(clamped_nodes)/mesh.n_nodes*100:.1f}%) "
+        f"  • Skull Base Clamp  : [green]{len(clamped_nodes):,}[/green] nodes ({len(clamped_nodes) / mesh.n_nodes * 100:.1f}%) "
         f"fixed at Y < {args.clamp_y:.1f} mm"
     )
-    console.print(
-        f"  • Free Cortical Nodes: [green]{len(cortical_free_nodes):,}[/green] tracked"
-    )
+    console.print(f"  • Free Cortical Nodes: [green]{len(cortical_free_nodes):,}[/green] tracked")
     console.print(f"  • Free DOFs         : [green]{len(free_dofs):,}[/green] DOFs")
 
     M_global = domain.assemble_mass_matrix()
     initial_gravity_vec = orientation.local_gravity
-    f_ext_initial = GravityLoad(
-        acceleration=tuple(initial_gravity_vec)
-    ).compute_force_vector(M_global)
+    f_ext_initial = GravityLoad(acceleration=tuple(initial_gravity_vec)).compute_force_vector(M_global)
 
     # --------------------------------------------------------------------------
     # [4/6] Managing Offline Multi-Axial Brain-Shift Snapshots (.npz Caching)
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][4/6] Managing Offline Brain-Shift Snapshots (.npz Caching)[/bold yellow]"
-    )
+    console.print("\n[bold yellow][4/6] Managing Offline Brain-Shift Snapshots (.npz Caching)[/bold yellow]")
     if args.cache_dir != "data/mrbraintumor1/mor/0902_brain_reduced":
         cache_dir = Path(args.cache_dir)
     else:
@@ -311,9 +291,7 @@ def main() -> None:
 
     def compute_fom_multiaxial_snapshots(mgr: SnapshotManager) -> None:
         """Runs high-fidelity full-order dynamic simulation across multi-axial gravity vectors using InteractiveDynamicSimulation."""
-        console.print(
-            "    [dim]Harvesting dynamic snapshots using InteractiveDynamicSimulation pipeline...[/dim]"
-        )
+        console.print("    [dim]Harvesting dynamic snapshots using InteractiveDynamicSimulation pipeline...[/dim]")
         t_start = time.perf_counter()
 
         # Collect training trajectories along the three principal directions:
@@ -327,12 +305,8 @@ def main() -> None:
         ]
 
         for g_vec, dir_name in training_directions:
-            console.print(
-                f"    [dim]Harvesting 25 dynamic snapshots for {dir_name}...[/dim]"
-            )
-            f_ext_dir = GravityLoad(acceleration=tuple(g_vec)).compute_force_vector(
-                M_global
-            )
+            console.print(f"    [dim]Harvesting 25 dynamic snapshots for {dir_name}...[/dim]")
+            f_ext_dir = GravityLoad(acceleration=tuple(g_vec)).compute_force_vector(M_global)
 
             sim = InteractiveDynamicSimulation(
                 domain=domain,
@@ -364,26 +338,22 @@ def main() -> None:
     )
     t_snap_load = time.perf_counter() - t0_snap
     console.print(
-        f"  • Snapshots Loaded  : [green]{snapshot_mgr.n_snapshots:,}[/green] vectors in {t_snap_load*1000:.1f} ms"
+        f"  • Snapshots Loaded  : [green]{snapshot_mgr.n_snapshots:,}[/green] vectors in {t_snap_load * 1000:.1f} ms"
     )
 
     # --------------------------------------------------------------------------
     # [5/6] Building POD-Galerkin ROM & Cortical Surface Sub-Basis
     # --------------------------------------------------------------------------
-    console.print(
-        "\n[bold yellow][5/6] Building POD-Galerkin ROM & Cortical Surface Sub-Basis[/bold yellow]"
-    )
+    console.print("\n[bold yellow][5/6] Building POD-Galerkin ROM & Cortical Surface Sub-Basis[/bold yellow]")
     t_svd_start = time.perf_counter()
     basis = snapshot_mgr.compute_basis(energy_threshold=args.energy_threshold)
     t_svd = time.perf_counter() - t_svd_start
 
     console.print(
-        f"  • Thin SVD Modal Basis : [green]{t_svd*1000:.2f} ms[/green] | "
-        f"Retained modes: [cyan]r = {basis.n_modes}[/cyan] ({basis.cumulative_energy*100:.3f}% energy)"
+        f"  • Thin SVD Modal Basis : [green]{t_svd * 1000:.2f} ms[/green] | "
+        f"Retained modes: [cyan]r = {basis.n_modes}[/cyan] ({basis.cumulative_energy * 100:.3f}% energy)"
     )
-    console.print(
-        f"  • Orthonormality Error : ||ΦᵀΦ - I_r||_F = [green]{basis.orthonormality_error():.2e}[/green]"
-    )
+    console.print(f"  • Orthonormality Error : ||ΦᵀΦ - I_r||_F = [green]{basis.orthonormality_error():.2e}[/green]")
 
     # Construct Reduced Model with Surface Sub-Basis
     t_proj_start = time.perf_counter()
@@ -397,14 +367,12 @@ def main() -> None:
     )
     t_proj = time.perf_counter() - t_proj_start
     console.print(
-        f"  • Reduced Operators    : [green]{t_proj*1000:.2f} ms[/green] "
+        f"  • Reduced Operators    : [green]{t_proj * 1000:.2f} ms[/green] "
         f"(K_r, M_r, C_r in R^{basis.n_modes}x{basis.n_modes})"
     )
 
     # Instantiate Reduced Dynamic Solver
-    rom_solver = ReducedLinearDynamicSolver(
-        model=rom_model, dt=dt, spectral_radius=args.spectral_radius
-    )
+    rom_solver = ReducedLinearDynamicSolver(model=rom_model, dt=dt, spectral_radius=args.spectral_radius)
 
     # Helper function to evaluate neurosurgical shift metrics
     def evaluate_shift_metrics() -> tuple[np.ndarray, float, float, int, np.ndarray]:
@@ -412,9 +380,7 @@ def main() -> None:
         disp = u_full.reshape(-1, 3)
 
         # 1. Lesion centroid drift
-        current_lesion_center = (
-            mesh.nodes[lesion_node_indices] + disp[lesion_node_indices]
-        ).mean(axis=0)
+        current_lesion_center = (mesh.nodes[lesion_node_indices] + disp[lesion_node_indices]).mean(axis=0)
         lesion_drift_vec = current_lesion_center - lesion_center_ref
         lesion_drift_mag = float(np.linalg.norm(lesion_drift_vec))
 
@@ -437,9 +403,7 @@ def main() -> None:
     # [6/6] Headless Verification Sequence or Interactive 3D GUI
     # --------------------------------------------------------------------------
     if is_headless:
-        console.print(
-            "\n[bold yellow][6/6] Executing Automated Headless Validation Sequence[/bold yellow]"
-        )
+        console.print("\n[bold yellow][6/6] Executing Automated Headless Validation Sequence[/bold yellow]")
         angles = [
             (0.0, 0.0, 0.0, "Supine (Neutral)"),
             (0.0, 0.0, 30.0, "Lateral Head Turn +30° (Pterional)"),
@@ -454,12 +418,8 @@ def main() -> None:
         )
         results_table.add_column("Surgical Pose", style="cyan")
         results_table.add_column("Local Gravity Vector g (m/s²)", style="dim")
-        results_table.add_column(
-            "Lesion Drift (mm)", style="bold green", justify="right"
-        )
-        results_table.add_column(
-            "Max Cortical Shift", style="bold yellow", justify="right"
-        )
+        results_table.add_column("Lesion Drift (mm)", style="bold green", justify="right")
+        results_table.add_column("Max Cortical Shift", style="bold yellow", justify="right")
         results_table.add_column("Physics Rate", style="green", justify="right")
 
         for pitch, roll, yaw, pose_name in angles:
@@ -467,9 +427,7 @@ def main() -> None:
             orientation.roll = roll
             orientation.yaw = yaw
             g_local = orientation.local_gravity
-            f_ext_local = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(
-                M_global
-            )
+            f_ext_local = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(M_global)
             f_r = rom_model.project_load(f_ext_local)
             rom_model.f_r_base = f_r
 
@@ -483,7 +441,7 @@ def main() -> None:
             l_vec, l_mag, c_mag, c_idx, c_vec = evaluate_shift_metrics()
             rate_hz = 1.0 / max(step_duration, 1e-9)
 
-            g_str = f"[{g_local[0]/1000:+.2f}, {g_local[1]/1000:+.2f}, {g_local[2]/1000:+.2f}]"
+            g_str = f"[{g_local[0] / 1000:+.2f}, {g_local[1] / 1000:+.2f}, {g_local[2] / 1000:+.2f}]"
             results_table.add_row(
                 pose_name,
                 g_str,
@@ -496,12 +454,8 @@ def main() -> None:
 
         # Verification assertion: max brain shift must be physically realistic (3 - 35 mm)
         final_l_vec, final_l_mag, final_c_mag, _, _ = evaluate_shift_metrics()
-        assert (
-            1.0 < final_c_mag < 35.0
-        ), f"Unphysical cortical shift: {final_c_mag:.2f} mm"
-        assert (
-            0.5 < final_l_mag < 25.0
-        ), f"Unphysical lesion drift: {final_l_mag:.2f} mm"
+        assert 1.0 < final_c_mag < 35.0, f"Unphysical cortical shift: {final_c_mag:.2f} mm"
+        assert 0.5 < final_l_mag < 25.0, f"Unphysical lesion drift: {final_l_mag:.2f} mm"
 
         console.print(
             f"\n[bold green]✓ Brain shift verification passed! Max cortical sag: {final_c_mag:.2f} mm | "
@@ -510,9 +464,7 @@ def main() -> None:
         return
 
     # Interactive 3D PyVista Neurosurgical GUI (copied directly from 0603)
-    console.print(
-        "\n[bold yellow][6/6] Launching Interactive 3D Neurosurgical Suite (POD ROM Powered)[/bold yellow]"
-    )
+    console.print("\n[bold yellow][6/6] Launching Interactive 3D Neurosurgical Suite (POD ROM Powered)[/bold yellow]")
     import pyvista as pv
 
     plotter = pv.Plotter(
@@ -524,9 +476,7 @@ def main() -> None:
     # Load Skull Mesh for anatomical context
     skull_mesh = None
     if skull_mesh_path.exists():
-        console.print(
-            "  • Loading cranial skull vault from skull.vtk (surface extraction)..."
-        )
+        console.print("  • Loading cranial skull vault from skull.vtk (surface extraction)...")
         skull_raw = pv.read(skull_mesh_path)
         skull_poly = skull_raw.extract_surface(algorithm="dataset_surface")
         skull_mesh = skull_poly
@@ -538,9 +488,7 @@ def main() -> None:
         skull_mesh = skull_poly
     else:
         console.print("  • Generating cranial surface bounding shell...")
-        skull_mesh = mesh.ugrid.extract_surface(algorithm="dataset_surface").smooth(
-            n_iter=20
-        )
+        skull_mesh = mesh.ugrid.extract_surface(algorithm="dataset_surface").smooth(n_iter=20)
 
     # Create PyVista Grid for Deformed Brain Mesh
     brain_grid = mesh.ugrid.copy()
@@ -705,9 +653,7 @@ def main() -> None:
     def apply_current_orientation() -> None:
         R = orientation.rotation_matrix
         g_local = orientation.local_gravity
-        f_ext_local = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(
-            M_global
-        )
+        f_ext_local = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(M_global)
         f_r = rom_model.project_load(f_ext_local)
         rom_model.f_r_base = f_r
 
@@ -726,9 +672,7 @@ def main() -> None:
             plotter.render_window.SetStereoRender(False)
         desc = orientation.set_preset(pose_key)
         apply_current_orientation()
-        console.print(
-            f"[cyan]Surgical Pose Changed:[/cyan] [bold white]{desc}[/bold white]"
-        )
+        console.print(f"[cyan]Surgical Pose Changed:[/cyan] [bold white]{desc}[/bold white]")
 
     def adjust_orientation(dp: float, dr: float, dy: float) -> None:
         orientation.adjust(dp, dr, dy)
@@ -743,7 +687,7 @@ def main() -> None:
         brain_opacity_idx = (brain_opacity_idx + 1) % len(brain_opacities)
         op = brain_opacities[brain_opacity_idx]
         brain_actor.GetProperty().SetOpacity(op)
-        console.print(f"[dim]Brain opacity set to {int(op*100)}%[/dim]")
+        console.print(f"[dim]Brain opacity set to {int(op * 100)}%[/dim]")
 
     def cycle_skull_opacity() -> None:
         nonlocal skull_opacity_idx
@@ -751,24 +695,20 @@ def main() -> None:
             skull_opacity_idx = (skull_opacity_idx + 1) % len(skull_opacities)
             op = skull_opacities[skull_opacity_idx]
             skull_actor.GetProperty().SetOpacity(op)
-            console.print(f"[dim]Skull opacity set to {int(op*100)}%[/dim]")
+            console.print(f"[dim]Skull opacity set to {int(op * 100)}%[/dim]")
 
     def toggle_ghost() -> None:
         nonlocal show_ghost
         show_ghost = not show_ghost
         ghost_actor.SetVisibility(show_ghost)
         ghost_lesion_actor.SetVisibility(show_ghost)
-        console.print(
-            f"[dim]Ghost reference mesh: {'Visible' if show_ghost else 'Hidden'}[/dim]"
-        )
+        console.print(f"[dim]Ghost reference mesh: {'Visible' if show_ghost else 'Hidden'}[/dim]")
 
     def toggle_vector_arrow() -> None:
         nonlocal show_vector_arrow
         show_vector_arrow = not show_vector_arrow
         arrow_actor.SetVisibility(show_vector_arrow)
-        console.print(
-            f"[dim]Maximum shift vector arrow: {'Visible' if show_vector_arrow else 'Hidden'}[/dim]"
-        )
+        console.print(f"[dim]Maximum shift vector arrow: {'Visible' if show_vector_arrow else 'Hidden'}[/dim]")
 
     def reset_simulation() -> None:
         orientation.pitch, orientation.roll, orientation.yaw = 0.0, 0.0, 0.0
@@ -841,9 +781,7 @@ def main() -> None:
         if plotter.iren.get_interactor_style() is not None:
             plotter.iren.get_interactor_style().RemoveObservers("CharEvent")
 
-    console.print(
-        "[bold green]Neurosurgical GUI launched (POD ROM)! Use controls in 3D window.[/bold green]"
-    )
+    console.print("[bold green]Neurosurgical GUI launched (POD ROM)! Use controls in 3D window.[/bold green]")
     plotter.show(interactive_update=True)
 
     if getattr(plotter, "render_window", None) is not None:
@@ -886,9 +824,7 @@ def main() -> None:
             brain_grid.points = deformed_local_coords @ R.T
 
             # Deform lesion target mesh and update world position
-            deformed_lesion_local = (
-                initial_lesion_points + disp_local[lesion_point_to_brain]
-            )
+            deformed_lesion_local = initial_lesion_points + disp_local[lesion_point_to_brain]
             lesion_grid.points = deformed_lesion_local @ R.T
             if show_ghost:
                 ghost_lesion_grid.points = initial_lesion_points @ R.T
@@ -896,9 +832,7 @@ def main() -> None:
             # Update lesion centroid sphere marker
             cur_lesion_center_local = deformed_lesion_local.mean(axis=0)
             cur_lesion_center_world = cur_lesion_center_local @ R.T
-            centroid_marker_actor.GetMapper().SetInputData(
-                pv.Sphere(radius=3.0, center=cur_lesion_center_world)
-            )
+            centroid_marker_actor.GetMapper().SetInputData(pv.Sphere(radius=3.0, center=cur_lesion_center_world))
 
             # Scalar coloring: displacement magnitude norm
             disp_norms = np.linalg.norm(disp_local, axis=1)
@@ -935,7 +869,7 @@ def main() -> None:
                 f"  Head Pitch       {orientation.pitch:+5.1f}°",
                 f"  Head Roll        {orientation.roll:+5.1f}°",
                 f"  Head Yaw         {orientation.yaw:+5.1f}°",
-                f"  Gravity Vector   [{g_loc[0]/1000:+5.2f}, {g_loc[1]/1000:+5.2f}, {g_loc[2]/1000:+5.2f}] m/s²",
+                f"  Gravity Vector   [{g_loc[0] / 1000:+5.2f}, {g_loc[1] / 1000:+5.2f}, {g_loc[2] / 1000:+5.2f}] m/s²",
                 f"  Physics Rate     {stats.effective_hz:5.0f} Hz ({stats.average_step_ms:.4f} ms/step)",
                 f"  Render Rate      {current_fps:4.1f} FPS",
                 f"  POD Modes        r = {basis.n_modes} (from {domain.n_dofs:,} DOFs)",

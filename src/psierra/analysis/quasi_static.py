@@ -64,9 +64,7 @@ class QuasiStaticAnalysis(Analysis):
         linear_solver: SparseLinearSolver | None = None,
     ) -> None:
         self.domain = domain
-        self.linear_solver = (
-            linear_solver if linear_solver is not None else DirectSolver()
-        )
+        self.linear_solver = linear_solver if linear_solver is not None else DirectSolver()
 
     def solve(
         self,
@@ -193,9 +191,7 @@ class QuasiStaticAnalysis(Analysis):
         elif not callable(f_ext):
             f_ext_base = np.asarray(f_ext, dtype=np.float64).ravel()
             if len(f_ext_base) != self.domain.n_dofs:
-                raise ValueError(
-                    f"External load length ({len(f_ext_base)}) must match DOFs ({self.domain.n_dofs})"
-                )
+                raise ValueError(f"External load length ({len(f_ext_base)}) must match DOFs ({self.domain.n_dofs})")
         else:
             f_ext_base = np.zeros(self.domain.n_dofs, dtype=np.float64)
 
@@ -360,9 +356,7 @@ class QuasiStaticAnalysis(Analysis):
                             )
                     else:
                         if verbose:
-                            print(
-                                f"[bold red]✗ Step failed at t = {current_time:.4f} s: {failure_reason}.[/bold red]"
-                            )
+                            print(f"[bold red]✗ Step failed at t = {current_time:.4f} s: {failure_reason}.[/bold red]")
                         all_converged = False
                         break
 

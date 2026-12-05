@@ -161,10 +161,7 @@ class TestECSWTrainingAndOptimization:
         basis.add_snapshots(Phi)
         pod_basis = basis.compute_basis(energy_threshold=0.999)
 
-        snap_list = [
-            pod_basis.basis_matrix @ (np.array([0.2, -0.1, 0.3]) * scale)
-            for scale in [0.5, 1.0, 1.5]
-        ]
+        snap_list = [pod_basis.basis_matrix @ (np.array([0.2, -0.1, 0.3]) * scale) for scale in [0.5, 1.0, 1.5]]
 
         A, b = ECSWTrainingMatrix.build(domain=domain, basis=pod_basis, snapshots=snap_list)
 
@@ -189,9 +186,7 @@ class TestECSWTrainingAndOptimization:
         pod_basis = basis.compute_basis(energy_threshold=0.999)
 
         snap = pod_basis.basis_matrix @ np.array([0.3, -0.2, 0.4])
-        A, b = ECSWTrainingMatrix.build(
-            domain=domain, basis=pod_basis, snapshots=snap, include_stiffness=True
-        )
+        A, b = ECSWTrainingMatrix.build(domain=domain, basis=pod_basis, snapshots=snap, include_stiffness=True)
 
         expected_rows = 1 * r + (r * (r + 1)) // 2  # 3 + 6 = 9 rows
         assert A.shape == (expected_rows, mesh.n_elements)
@@ -226,9 +221,7 @@ class TestHyperReducedECSWModelAndSolvers:
         optimizer = ECSWOptimizer(tolerance=0.02, verbose=False)
         rid = optimizer.optimize(A, b)
 
-        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-            domain.assemble_mass_matrix()
-        )
+        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(domain.assemble_mass_matrix())
 
         model = HyperReducedECSWModel(
             domain=domain,
@@ -271,9 +264,7 @@ class TestHyperReducedECSWModelAndSolvers:
         A, b = ECSWTrainingMatrix.build(domain=domain, basis=basis, snapshots=snap)
         rid = ECSWOptimizer(tolerance=0.02, verbose=False).optimize(A, b)
 
-        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-            domain.assemble_mass_matrix()
-        )
+        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(domain.assemble_mass_matrix())
 
         model = HyperReducedECSWModel(
             domain=domain,
@@ -309,9 +300,7 @@ class TestHyperReducedECSWModelAndSolvers:
         A, b = ECSWTrainingMatrix.build(domain=domain, basis=basis, snapshots=snap)
         rid = ECSWOptimizer(tolerance=0.03, verbose=False).optimize(A, b)
 
-        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(
-            domain.assemble_mass_matrix()
-        )
+        f_grav = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(domain.assemble_mass_matrix())
 
         model = HyperReducedECSWModel(
             domain=domain,
@@ -323,9 +312,7 @@ class TestHyperReducedECSWModelAndSolvers:
             surface_nodes=mesh.surface.node_indices,
         )
 
-        return HyperReducedDynamicSolver(
-            model=model, dt=0.005, spectral_radius=0.8, nr_max_iter=5
-        )
+        return HyperReducedDynamicSolver(model=model, dt=0.005, spectral_radius=0.8, nr_max_iter=5)
 
     def test_hyperreduced_dynamic_solver(self, beam_domain) -> None:
         solver = self._build_dynamic_solver(beam_domain)

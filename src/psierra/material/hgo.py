@@ -49,14 +49,10 @@ class HGO(Material):
         elif isinstance(parameters, HGOParameters):
             self._parameters = parameters
         else:
-            raise TypeError(
-                f"Expected HGOParameters or IsotropicElasticParameters, got {type(parameters).__name__}"
-            )
+            raise TypeError(f"Expected HGOParameters or IsotropicElasticParameters, got {type(parameters).__name__}")
 
         if volumetric_model not in ("log", "quadratic"):
-            raise ValueError(
-                f"volumetric_model must be 'log' or 'quadratic', got '{volumetric_model}'"
-            )
+            raise ValueError(f"volumetric_model must be 'log' or 'quadratic', got '{volumetric_model}'")
         self._volumetric_model: Literal["log", "quadratic"] = volumetric_model
         self._tension_only: bool = bool(tension_only)
 
@@ -155,19 +151,10 @@ class HGO(Material):
 
         # 4th-order geometric tensors
         C_inv_outer = np.einsum("ij,kl->ijkl", C_inv, C_inv)
-        I_Cinv = 0.5 * (
-            np.einsum("ik,jl->ijkl", C_inv, C_inv)
-            + np.einsum("il,jk->ijkl", C_inv, C_inv)
-        )
-        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum(
-            "ij,kl->ijkl", I3, C_inv
-        )
+        I_Cinv = 0.5 * (np.einsum("ik,jl->ijkl", C_inv, C_inv) + np.einsum("il,jk->ijkl", C_inv, C_inv))
+        C_inv_I = np.einsum("ij,kl->ijkl", C_inv, I3) + np.einsum("ij,kl->ijkl", I3, C_inv)
 
-        C4_iso = c * J_pow23 * (
-            (2.0 / 3.0) * I1 * I_Cinv
-            + (2.0 / 9.0) * I1 * C_inv_outer
-            - (2.0 / 3.0) * C_inv_I
-        )
+        C4_iso = c * J_pow23 * ((2.0 / 3.0) * I1 * I_Cinv + (2.0 / 9.0) * I1 * C_inv_outer - (2.0 / 3.0) * C_inv_I)
 
         # 2. Volumetric Compressibility Contribution
         if self._volumetric_model == "log":
@@ -175,10 +162,7 @@ class HGO(Material):
             C4_vol = K_bulk * C_inv_outer - 2.0 * K_bulk * np.log(J) * I_Cinv
         else:  # quadratic
             S_vol = K_bulk * (J - 1.0) * J * C_inv
-            C4_vol = (
-                K_bulk * J * (2.0 * J - 1.0) * C_inv_outer
-                - 2.0 * K_bulk * (J - 1.0) * J * I_Cinv
-            )
+            C4_vol = K_bulk * J * (2.0 * J - 1.0) * C_inv_outer - 2.0 * K_bulk * (J - 1.0) * J * I_Cinv
 
         S = S_iso + S_vol
         C4 = C4_iso + C4_vol
@@ -208,17 +192,10 @@ class HGO(Material):
 
             # Fiber 4th-order tangent elasticity contribution
             H_star_outer = np.einsum("ij,kl->ijkl", H_bar_star, H_bar_star)
-            C_inv_H = np.einsum("ij,kl->ijkl", C_inv, H) + np.einsum(
-                "ij,kl->ijkl", H, C_inv
-            )
+            C_inv_H = np.einsum("ij,kl->ijkl", C_inv, H) + np.einsum("ij,kl->ijkl", H, C_inv)
 
-            C4_fiber = (
-                4.0 * psi_double_prime * J_pow43 * H_star_outer
-                + 4.0 * psi_prime * J_pow23 * (
-                    (1.0 / 3.0) * Gamma * I_Cinv
-                    + (1.0 / 9.0) * Gamma * C_inv_outer
-                    - (1.0 / 3.0) * C_inv_H
-                )
+            C4_fiber = 4.0 * psi_double_prime * J_pow43 * H_star_outer + 4.0 * psi_prime * J_pow23 * (
+                (1.0 / 3.0) * Gamma * I_Cinv + (1.0 / 9.0) * Gamma * C_inv_outer - (1.0 / 3.0) * C_inv_H
             )
             C4 += C4_fiber
 

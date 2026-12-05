@@ -53,7 +53,9 @@ from psierra.mesh import VolumetricMesh
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Example 0803: self-contact closing the slit of a slotted cuboid")
     parser.add_argument("--mesh", default="data/cuboid1/mesh/cuboid1.vtk", help="Slotted cuboid mesh")
-    parser.add_argument("--press", type=float, default=8.0, help="Downward top displacement [mm] (default: 8; slit is 5 mm)")
+    parser.add_argument(
+        "--press", type=float, default=8.0, help="Downward top displacement [mm] (default: 8; slit is 5 mm)"
+    )
     parser.add_argument("--steps", type=int, default=16, help="Load steps (default: 16)")
     parser.add_argument("--youngs-modulus", type=float, default=21000.0, help="E [Pa] (default: 21000, silicone)")
     parser.add_argument("--poisson", type=float, default=0.35, help="ν (default: 0.35)")
@@ -89,7 +91,9 @@ def main() -> None:
     # 2. Material & element
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     params = IsotropicElasticParameters()
-    params.set_from_youngs_poisson(youngs_modulus=args.youngs_modulus, poissons_ratio=args.poisson, mass_density=1100e-6)
+    params.set_from_youngs_poisson(
+        youngs_modulus=args.youngs_modulus, poissons_ratio=args.poisson, mass_density=1100e-6
+    )
     material = NeoHookean(params)
     element = Tet4TotalLagrangian(material)
     console.print(f"  • NeoHookean E = {args.youngs_modulus:g} Pa, ν = {args.poisson}; Tet4TotalLagrangian")
@@ -130,10 +134,14 @@ def main() -> None:
     t0 = time.perf_counter()
     for k in range(1, args.steps + 1):
         uz = -args.press * k / args.steps
-        res = analysis.solve(boundary(uz), contact=[contact], n_steps=1, nr_iterations=60, verbose=False, save_history=False)
+        res = analysis.solve(
+            boundary(uz), contact=[contact], n_steps=1, nr_iterations=60, verbose=False, save_history=False
+        )
         if not res.converged:
             converged = False
-            console.print(f"  [bold red]✗ Step {k} (u_z = {uz:.3g} mm) did not converge: {res.failure_reason}[/bold red]")
+            console.print(
+                f"  [bold red]✗ Step {k} (u_z = {uz:.3g} mm) did not converge: {res.failure_reason}[/bold red]"
+            )
             break
         x = domain.current_nodes
         contact.update_candidates(x)
@@ -142,8 +150,13 @@ def main() -> None:
         gap = float(x[upper, 2].mean() - x[lower, 2].mean())
         reaction = -float(res.reactions[top_z_dofs].sum())  # force needed to hold the top down
         table.add_row(
-            str(k), f"{uz:.2f}", f"{reaction:.4g}", f"{gap:.3f}", f"{diag.min_distance:.3g}",
-            str(diag.n_active), str(sum(res.iteration_history)),
+            str(k),
+            f"{uz:.2f}",
+            f"{reaction:.4g}",
+            f"{gap:.3f}",
+            f"{diag.min_distance:.3g}",
+            str(diag.n_active),
+            str(sum(res.iteration_history)),
         )
         writer.add_timestep(time=float(k), step_index=k, displacement=domain.u)
     writer.close()

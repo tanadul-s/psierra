@@ -54,9 +54,7 @@ class IsotropicElasticParameters:
         if E <= 0.0:
             raise ValueError(f"Young's modulus must be positive. Got {E}")
         if not (-1.0 < nu < 0.5):
-            raise ValueError(
-                f"Poisson's ratio must satisfy -1.0 < poissons_ratio < 0.5. Got {nu}"
-            )
+            raise ValueError(f"Poisson's ratio must satisfy -1.0 < poissons_ratio < 0.5. Got {nu}")
         self._validate_density(rho)
 
         # Directly assign input values
@@ -116,9 +114,7 @@ class IsotropicElasticParameters:
         rho = float(mass_density)
 
         if mu <= 0.0:
-            raise ValueError(
-                f"Lamé parameter 2 (shear modulus) must be positive. Got {mu}"
-            )
+            raise ValueError(f"Lamé parameter 2 (shear modulus) must be positive. Got {mu}")
         if (lam + mu) <= 0.0:
             raise ValueError(
                 f"Constraint (lame_parameter_1 + lame_parameter_2 > 0) violated. Got lambda={lam}, mu={mu}"
@@ -206,8 +202,7 @@ class IsotropicElasticParameters:
     def _check_initialized(self) -> None:
         if self._youngs_modulus is None:
             raise RuntimeError(
-                "IsotropicElasticParameters is not initialized. "
-                "Call a set_from_* method before accessing properties."
+                "IsotropicElasticParameters is not initialized. Call a set_from_* method before accessing properties."
             )
 
     @property
@@ -477,7 +472,13 @@ class YeohParameters:
         self._bulk_modulus: float | None = None
         self._mass_density: float | None = None
 
-        if c10 is not None or c20 is not None or c30 is not None or bulk_modulus is not None or mass_density is not None:
+        if (
+            c10 is not None
+            or c20 is not None
+            or c30 is not None
+            or bulk_modulus is not None
+            or mass_density is not None
+        ):
             if c10 is None or c20 is None or c30 is None or bulk_modulus is None or mass_density is None:
                 raise ValueError("All parameters (c10, c20, c30, bulk_modulus, mass_density) must be provided.")
             self.set_from_constants(
@@ -1288,5 +1289,3 @@ class HGOParameters:
             f"\n  bulk_modulus     = {self.bulk_modulus:.4e}"
             f"\n  mass_density     = {self.mass_density:.4e}"
         )
-
-

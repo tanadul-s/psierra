@@ -412,4 +412,3 @@ class Shell3Base(Element):
             M_local[i * 6 + 3 : i * 6 + 6, i * 6 + 3 : i * 6 + 6] = rot_inertia * I3
 
         return M_local
-

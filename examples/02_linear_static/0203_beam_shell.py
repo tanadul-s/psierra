@@ -54,16 +54,14 @@ def main() -> None:
         f"  • Boundary Shell (Skin)  : [green]{n_surf_nodes}[/green] surface nodes | "
         f"[green]{n_surf_elems}[/green] triangular shell elements"
     )
-    console.print(
-        f"  • Beam Span / Dimensions : X: [-60, 60] mm, Y: [-60, 60] mm, Z: [-30, 200] mm (Length = 230 mm)"
-    )
+    console.print(f"  • Beam Span / Dimensions : X: [-60, 60] mm, Y: [-60, 60] mm, Z: [-30, 200] mm (Length = 230 mm)")
 
     # 2. Material & Element Formulations
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
     # Soft parenchymal continuum core in (mm, g, s) units: E = 50 kPa = 50000 Pa, rho = 1000e-6 g/mm³
-    E_solid = 50000.0     # Pa (50 kPa soft tissue)
-    nu_solid = 0.40       # Poisson's ratio
-    rho_solid = 1000e-6   # g/mm³ (1000 kg/m³)
+    E_solid = 50000.0  # Pa (50 kPa soft tissue)
+    nu_solid = 0.40  # Poisson's ratio
+    rho_solid = 1000e-6  # g/mm³ (1000 kg/m³)
 
     params_solid = IsotropicElasticParameters()
     params_solid.set_from_youngs_poisson(E_solid, nu_solid, rho_solid)
@@ -71,18 +69,22 @@ def main() -> None:
     elem_solid = Tet4Linear(mat_solid)
 
     # Stiff membrane/shell reinforcement (representative of dura mater / fibrous fascia)
-    E_shell = 10.0e6      # Pa (10 MPa, 200x stiffer than core)
+    E_shell = 10.0e6  # Pa (10 MPa, 200x stiffer than core)
     nu_shell = 0.30
-    rho_shell = 1100e-6   # g/mm³ (1100 kg/m³)
-    t_shell = 0.50        # mm (0.5 mm membrane wall thickness)
+    rho_shell = 1100e-6  # g/mm³ (1100 kg/m³)
+    t_shell = 0.50  # mm (0.5 mm membrane wall thickness)
 
     params_shell = IsotropicElasticParameters()
     params_shell.set_from_youngs_poisson(E_shell, nu_shell, rho_shell)
     mat_shell = Hookean(params_shell)
     elem_shell = Shell3Linear(mat_shell, thickness=t_shell)
 
-    console.print(f"  • Soft Solid Core  : E = [green]{E_solid * 1e-3:.1f} kPa[/green] | ν = {nu_solid:.2f} | ρ = {rho_solid * 1e6:.0f} kg/m³")
-    console.print(f"  • Exterior Shell   : E = [green]{E_shell * 1e-6:.1f} MPa[/green] (200x stiffer) | t = [green]{t_shell:.2f} mm[/green] | ν = {nu_shell:.2f}")
+    console.print(
+        f"  • Soft Solid Core  : E = [green]{E_solid * 1e-3:.1f} kPa[/green] | ν = {nu_solid:.2f} | ρ = {rho_solid * 1e6:.0f} kg/m³"
+    )
+    console.print(
+        f"  • Exterior Shell   : E = [green]{E_shell * 1e-6:.1f} MPa[/green] (200x stiffer) | t = [green]{t_shell:.2f} mm[/green] | ν = {nu_shell:.2f}"
+    )
 
     # 3. Setting Up Physical Domains
     console.print("\n[bold yellow][3/6] Setting Up Physical Continuum Domains[/bold yellow]")
@@ -92,7 +94,9 @@ def main() -> None:
     coupled_domain = CoupledSolidShellDomain(solid_domain=domain_core, shell_domain=shell_domain)
 
     console.print(f"  • Regular Domain   : [green]{domain_regular.n_dofs}[/green] DOFs (SolidDomain)")
-    console.print(f"  • Coupled Domain   : [green]{coupled_domain.n_dofs}[/green] total DOFs ({domain_core.n_dofs} solid + {shell_domain.mesh.n_nodes * 3} shell rotations)")
+    console.print(
+        f"  • Coupled Domain   : [green]{coupled_domain.n_dofs}[/green] total DOFs ({domain_core.n_dofs} solid + {shell_domain.mesh.n_nodes * 3} shell rotations)"
+    )
 
     # 4. Assemble Gravity Body Force Vector & Boundary Conditions
     console.print("\n[bold yellow][4/6] Applying Boundary Conditions & External Loads[/bold yellow]")
@@ -108,7 +112,9 @@ def main() -> None:
 
     total_weight_N = abs(np.sum(f_grav_solid[1::3]))
     console.print(f"  • Gravity Field     : g = -9.81 m/s² along Y-axis (transverse downward)")
-    console.print(f"  • Total Self-Weight : [green]{total_weight_N:.3f} N[/green] (Mass = {total_weight_N / 9.81 * 1e3:.1f} g)")
+    console.print(
+        f"  • Total Self-Weight : [green]{total_weight_N:.3f} N[/green] (Mass = {total_weight_N / 9.81 * 1e3:.1f} g)"
+    )
 
     # Boundary conditions: Clamped at root face (Z = -30 mm)
     root_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
@@ -121,14 +127,10 @@ def main() -> None:
     dm_regular.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0))
 
     dm_coupled = DirichletManager(coupled_domain.n_dofs)
-    dm_coupled.add_constraint(
-        DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0, dofs_per_node=3)
-    )
+    dm_coupled.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0, dofs_per_node=3))
     surf_root_mask = np.isin(surf.node_indices, root_nodes)
     surf_root_indices = np.where(surf_root_mask)[0]
-    rot_dofs = [
-        3 * n_nodes + 3 * s + c for s in surf_root_indices for c in (0, 1, 2)
-    ]
+    rot_dofs = [3 * n_nodes + 3 * s + c for s in surf_root_indices for c in (0, 1, 2)]
     dm_coupled.prescribe_dofs(rot_dofs, value=0.0)
 
     f_grav_coupled = np.zeros(coupled_domain.n_dofs, dtype=np.float64)
@@ -176,10 +178,14 @@ def main() -> None:
     table.add_column("Impact / Reduction", style="yellow")
 
     table.add_row("Domain Class", "SolidDomain", "CoupledSolidShellDomain", "Monolithic coupling")
-    table.add_row("Core Modulus (E_solid)", f"{E_solid * 1e-3:.0f} kPa", f"{E_solid * 1e-3:.0f} kPa", "Identical soft core")
+    table.add_row(
+        "Core Modulus (E_solid)", f"{E_solid * 1e-3:.0f} kPa", f"{E_solid * 1e-3:.0f} kPa", "Identical soft core"
+    )
     table.add_row("Shell Modulus (E_shell)", "None (0.0 MPa)", f"{E_shell * 1e-6:.1f} MPa", "200x stiffer membrane")
     table.add_row("Shell Wall Thickness", "0.0 mm", f"{t_shell:.2f} mm", "Thin exoskeleton")
-    table.add_row("Total System DOFs", f"{domain_regular.n_dofs}", f"{coupled_domain.n_dofs}", f"+{3 * n_surf_nodes} shell DOFs")
+    table.add_row(
+        "Total System DOFs", f"{domain_regular.n_dofs}", f"{coupled_domain.n_dofs}", f"+{3 * n_surf_nodes} shell DOFs"
+    )
     table.add_row(
         "Tip Sag (Deflection Uy)",
         f"{tip_def_regular:.2f} mm",

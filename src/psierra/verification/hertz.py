@@ -119,9 +119,7 @@ class HertzSphereContact:
         a = self.contact_radius(F_N)
         return float(np.pi * a**2)
 
-    def pressure_profile(
-        self, r: float | np.ndarray, F_N: float
-    ) -> float | np.ndarray:
+    def pressure_profile(self, r: float | np.ndarray, F_N: float) -> float | np.ndarray:
         """Hemispherical radial pressure profile p(r) = p0 * sqrt(1 - (r/a)^2)."""
         if F_N <= 0.0:
             return np.zeros_like(r) if isinstance(r, np.ndarray) else 0.0
@@ -132,9 +130,7 @@ class HertzSphereContact:
         p = p0 * np.sqrt(radicand)
         return p if isinstance(r, np.ndarray) else float(p)
 
-    def subsurface_stresses(
-        self, z: float | np.ndarray, F_N: float
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def subsurface_stresses(self, z: float | np.ndarray, F_N: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Principal stresses along the contact centerline r = 0 as a function of depth z.
 
         Returns:
@@ -157,10 +153,7 @@ class HertzSphereContact:
         factor = 1.0 / (1.0 + zeta**2)
 
         sigma_z = -p0 * factor
-        sigma_r = -p0 * (
-            (1.0 + self.nu_1) * (1.0 - (z_safe / a) * np.arctan(a / z_safe))
-            - 0.5 * factor
-        )
+        sigma_r = -p0 * ((1.0 + self.nu_1) * (1.0 - (z_safe / a) * np.arctan(a / z_safe)) - 0.5 * factor)
         tau_max = 0.5 * np.abs(sigma_z - sigma_r)
         return sigma_z, sigma_r, tau_max
 
@@ -272,9 +265,7 @@ class HertzCylinderContact:
             return 0.0
         return float((np.pi * self.length * self.E_star * (b**2)) / (4.0 * self.R_star))
 
-    def pressure_profile(
-        self, x: float | np.ndarray, F_N: float
-    ) -> float | np.ndarray:
+    def pressure_profile(self, x: float | np.ndarray, F_N: float) -> float | np.ndarray:
         """Semi-elliptical transverse pressure profile p(x) = p0 * sqrt(1 - (x/b)^2)."""
         if F_N <= 0.0:
             return np.zeros_like(x) if isinstance(x, np.ndarray) else 0.0

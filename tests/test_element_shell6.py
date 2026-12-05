@@ -13,7 +13,7 @@ def linear_elastic_material() -> Hookean:
     params.set_from_youngs_poisson(
         youngs_modulus=1.0e7,  # 10 MPa
         poissons_ratio=0.3,
-        mass_density=1050.0,   # 1050 kg/m^3
+        mass_density=1050.0,  # 1050 kg/m^3
     )
     return Hookean(params)
 
@@ -92,12 +92,12 @@ def test_shell6_initialization(linear_elastic_material: Hookean) -> None:
 def test_shell6_shape_functions() -> None:
     # Reference coordinates of the 6 nodes
     node_pts = [
-        (0.0, 0.0),      # Node 0
-        (1.0, 0.0),      # Node 1
-        (0.0, 1.0),      # Node 2
-        (0.5, 0.0),      # Node 3
-        (0.5, 0.5),      # Node 4
-        (0.0, 0.5),      # Node 5
+        (0.0, 0.0),  # Node 0
+        (1.0, 0.0),  # Node 1
+        (0.0, 1.0),  # Node 2
+        (0.5, 0.0),  # Node 3
+        (0.5, 0.5),  # Node 4
+        (0.0, 0.5),  # Node 5
     ]
 
     # Kronecker delta property: N_i(node_j) == delta_ij
@@ -296,12 +296,20 @@ def test_shell6_cantilever_plate_bending() -> None:
             ix1 = 2 * ex + 1
             ix2 = 2 * ex + 2
             conn1 = [
-                node_map[(ix0, 0)], node_map[(ix2, 0)], node_map[(ix2, 2)],
-                node_map[(ix1, 0)], node_map[(ix2, 1)], node_map[(ix1, 1)]
+                node_map[(ix0, 0)],
+                node_map[(ix2, 0)],
+                node_map[(ix2, 2)],
+                node_map[(ix1, 0)],
+                node_map[(ix2, 1)],
+                node_map[(ix1, 1)],
             ]
             conn2 = [
-                node_map[(ix0, 0)], node_map[(ix2, 2)], node_map[(ix0, 2)],
-                node_map[(ix1, 1)], node_map[(ix1, 2)], node_map[(ix0, 1)]
+                node_map[(ix0, 0)],
+                node_map[(ix2, 2)],
+                node_map[(ix0, 2)],
+                node_map[(ix1, 1)],
+                node_map[(ix1, 2)],
+                node_map[(ix0, 1)],
             ]
 
             K1 = elem.compute_linear_stiffness_matrix(node_coords_arr[conn1])

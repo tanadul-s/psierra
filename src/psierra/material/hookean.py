@@ -72,9 +72,7 @@ class Hookean(Material):
         mu = self._parameters.shear_modulus
         return float(0.5 * lam * np.trace(E) ** 2 + mu * np.sum(E * E))
 
-    def compute_stress_and_tangent(
-        self, deformation_gradient: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def compute_stress_and_tangent(self, deformation_gradient: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Saint Venant-Kirchhoff linear response for Hookean material: S = C : E."""
         F = deformation_gradient
         # Green-Lagrange strain tensor E = 0.5 * (F^T F - I)

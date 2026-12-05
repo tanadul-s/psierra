@@ -75,17 +75,11 @@ class AdaptiveTimeStepController:
         if self.dt_max is not None:
             Analysis._validate_scalar("dt_max", self.dt_max)
             if self.dt_max < self.dt_min:
-                raise ValueError(
-                    f"dt_max ({self.dt_max}) must be >= dt_min ({self.dt_min})"
-                )
+                raise ValueError(f"dt_max ({self.dt_max}) must be >= dt_min ({self.dt_min})")
         if not (0.0 < self.gamma_cut < 1.0):
-            raise ValueError(
-                f"gamma_cut must be in (0.0, 1.0), got {self.gamma_cut}"
-            )
+            raise ValueError(f"gamma_cut must be in (0.0, 1.0), got {self.gamma_cut}")
         if self.gamma_grow <= 1.0:
-            raise ValueError(
-                f"gamma_grow must be strictly > 1.0, got {self.gamma_grow}"
-            )
+            raise ValueError(f"gamma_grow must be strictly > 1.0, got {self.gamma_grow}")
         Analysis._validate_count("max_cutbacks", self.max_cutbacks, minimum=1)
         Analysis._validate_count(
             "consecutive_success_for_grow",

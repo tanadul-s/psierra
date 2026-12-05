@@ -132,14 +132,15 @@ E_f(x) = μ Σ_k λ_k f₀(‖T_kᵀ (x − x^n)‖)
 @dataclass(frozen=True)
 class ContactSurface:
     """Triangulated boundary of one body, mapped into global degrees of freedom."""
+
     body_index: int
-    vertex_ids: np.ndarray      # (n_v,) node indices within the body's mesh
-    faces: np.ndarray           # (n_f, 3) indices into vertex_ids, outward winding
-    edges: np.ndarray           # (n_e, 2) indices into vertex_ids, unique
-    vertex_dofs: np.ndarray     # (n_v, 3) global translational DOF indices
-    vertex_areas: np.ndarray    # (n_v,) A_v, reference configuration [L^2]
-    edge_areas: np.ndarray      # (n_e,) A_e, reference configuration [L^2]
-    mean_edge_length: float     # h̄ [L]
+    vertex_ids: np.ndarray  # (n_v,) node indices within the body's mesh
+    faces: np.ndarray  # (n_f, 3) indices into vertex_ids, outward winding
+    edges: np.ndarray  # (n_e, 2) indices into vertex_ids, unique
+    vertex_dofs: np.ndarray  # (n_v, 3) global translational DOF indices
+    vertex_areas: np.ndarray  # (n_v,) A_v, reference configuration [L^2]
+    edge_areas: np.ndarray  # (n_e,) A_e, reference configuration [L^2]
+    mean_edge_length: float  # h̄ [L]
 
     @classmethod
     def from_domain(cls, domain: Domain, body_index: int = 0, dof_offset: int = 0) -> ContactSurface: ...
@@ -154,14 +155,15 @@ Every contact object implements exactly this; analyses use nothing else.
 class ContactPotential(Protocol):
     def update_candidates(self, x: np.ndarray, dx: np.ndarray | None = None) -> None:
         """Rebuild candidate pairs for state x (and the swept path x→x+dx when given). Mutates cache."""
+
     def compute_energy(self, x: np.ndarray) -> float: ...
-    def compute_gradient(self, x: np.ndarray) -> np.ndarray:        # (n_dofs,), f_c = -gradient
+    def compute_gradient(self, x: np.ndarray) -> np.ndarray:  # (n_dofs,), f_c = -gradient
         ...
-    def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:    # (n_dofs, n_dofs), PSD-projected
+    def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:  # (n_dofs, n_dofs), PSD-projected
         ...
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float: ...
     def compute_min_distance(self, x: np.ndarray) -> float: ...
-    def update_lagged_state(self, x: np.ndarray) -> None:           # friction λ, T, x^n
+    def update_lagged_state(self, x: np.ndarray) -> None:  # friction λ, T, x^n
         ...
     def compute_diagnostics(self, x: np.ndarray) -> ContactDiagnostics: ...
 ```
@@ -172,18 +174,33 @@ Rules:
 
 ### 2.3 Concrete classes
 ```python
-class SurfaceContact:        # deformable–deformable and self-contact, barrier potential
-    def __init__(self, surfaces: Sequence[ContactSurface], *, self_contact: bool,
-                 dhat_ratio: float = 0.1, stiffness_ratio: float = 1.0,
-                 friction: float = 0.0, friction_smoothing_ratio: float = 1e-3,
-                 youngs_modulus: float) -> None: ...
+class SurfaceContact:  # deformable–deformable and self-contact, barrier potential
+    def __init__(
+        self,
+        surfaces: Sequence[ContactSurface],
+        *,
+        self_contact: bool,
+        dhat_ratio: float = 0.1,
+        stiffness_ratio: float = 1.0,
+        friction: float = 0.0,
+        friction_smoothing_ratio: float = 1e-3,
+        youngs_modulus: float,
+    ) -> None: ...
 
-class ObstacleContact:       # deformable vs rigid obstacles
-    def __init__(self, surface: ContactSurface, obstacles: Sequence[Obstacle], *,
-                 potential: Literal["barrier", "penalty"] = "barrier",
-                 dhat_ratio: float = 0.1, stiffness_ratio: float = 1.0,
-                 friction: float = 0.0, friction_smoothing_ratio: float = 1e-3,
-                 youngs_modulus: float) -> None: ...
+
+class ObstacleContact:  # deformable vs rigid obstacles
+    def __init__(
+        self,
+        surface: ContactSurface,
+        obstacles: Sequence[Obstacle],
+        *,
+        potential: Literal["barrier", "penalty"] = "barrier",
+        dhat_ratio: float = 0.1,
+        stiffness_ratio: float = 1.0,
+        friction: float = 0.0,
+        friction_smoothing_ratio: float = 1e-3,
+        youngs_modulus: float,
+    ) -> None: ...
 ```
 - Self-contact pair exclusion is purely topological: a PT pair is excluded when the point is a vertex of the triangle, an EE pair when the edges share a vertex. No normal thresholds, exclusion rings, reference-configuration filters, or thickness buffers.
 - `youngs_modulus` is explicit (E_ref). A helper may read it from a domain's material, but it is never guessed.
@@ -202,12 +219,12 @@ class BroadPhase(Protocol):
 @dataclass(frozen=True)
 class ContactDiagnostics:
     n_candidates: int
-    n_active: int               # pairs with d < d̂ (barrier) or φ < 0 (penalty)
-    min_distance: float         # [L]
-    max_penetration: float      # [L], penalty obstacles only (barrier: always 0)
-    energy: float               # [F·L]
-    total_normal_force: float   # [F]
-    total_friction_force: float # [F]
+    n_active: int  # pairs with d < d̂ (barrier) or φ < 0 (penalty)
+    min_distance: float  # [L]
+    max_penetration: float  # [L], penalty obstacles only (barrier: always 0)
+    energy: float  # [F·L]
+    total_normal_force: float  # [F]
+    total_friction_force: float  # [F]
 ```
 
 ---

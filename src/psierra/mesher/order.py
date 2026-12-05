@@ -44,9 +44,7 @@ def compute_tet10_connectivity_and_points(
     c4 = np.asarray(elements_tet4, dtype=np.int64)
 
     if c4.ndim != 2 or c4.shape[1] != 4:
-        raise ValueError(
-            f"Expected elements_tet4 of shape (N, 4), got {c4.shape}."
-        )
+        raise ValueError(f"Expected elements_tet4 of shape (N, 4), got {c4.shape}.")
 
     # 6 canonical VTK edges for each tetrahedron
     e0 = c4[:, [0, 1]]
@@ -64,9 +62,7 @@ def compute_tet10_connectivity_and_points(
     flat_edges = sorted_edges.reshape(-1, 2)
 
     # Deduplicate unique edges across all elements
-    unique_edges, inverse_mapping = np.unique(
-        flat_edges, axis=0, return_inverse=True
-    )
+    unique_edges, inverse_mapping = np.unique(flat_edges, axis=0, return_inverse=True)
 
     # Compute midpoints for unique edges
     midpoint_coords = 0.5 * (pts[unique_edges[:, 0]] + pts[unique_edges[:, 1]])
@@ -113,29 +109,21 @@ def upgrade_tet4_to_tet10(
         nodes, elements = source
         return compute_tet10_connectivity_and_points(nodes, elements)
     else:
-        raise TypeError(
-            f"Unsupported source type for upgrade_tet4_to_tet10: {type(source)}."
-        )
+        raise TypeError(f"Unsupported source type for upgrade_tet4_to_tet10: {type(source)}.")
 
     # If already quadratic, return copy
     if pv.CellType.QUADRATIC_TETRA in ugrid_in.cells_dict and pv.CellType.TETRA not in ugrid_in.cells_dict:
         return VolumetricMesh(ugrid_in.copy(deep=True)) if is_volumetric_mesh else ugrid_in.copy(deep=True)
 
     if pv.CellType.TETRA not in ugrid_in.cells_dict:
-        raise ValueError(
-            "Input mesh does not contain linear tetrahedral cells (CellType.TETRA)."
-        )
+        raise ValueError("Input mesh does not contain linear tetrahedral cells (CellType.TETRA).")
 
     orig_nodes = np.array(ugrid_in.points, dtype=np.float64)
     orig_elements = np.array(ugrid_in.cells_dict[pv.CellType.TETRA], dtype=np.int64)
 
-    nodes_10, elements_tet10 = compute_tet10_connectivity_and_points(
-        orig_nodes, orig_elements
-    )
+    nodes_10, elements_tet10 = compute_tet10_connectivity_and_points(orig_nodes, orig_elements)
 
-    grid10 = pv.UnstructuredGrid(
-        {pv.CellType.QUADRATIC_TETRA: elements_tet10}, nodes_10
-    )
+    grid10 = pv.UnstructuredGrid({pv.CellType.QUADRATIC_TETRA: elements_tet10}, nodes_10)
 
     # Interpolate point_data to mid-edge nodes
     n_orig = len(orig_nodes)
@@ -201,9 +189,7 @@ def downgrade_tet10_to_tet4(
         c10 = np.asarray(elements, dtype=np.int64)
         return np.asarray(nodes, dtype=np.float64), c10[:, :4]
     else:
-        raise TypeError(
-            f"Unsupported source type for downgrade_tet10_to_tet4: {type(source)}."
-        )
+        raise TypeError(f"Unsupported source type for downgrade_tet10_to_tet4: {type(source)}.")
 
     if pv.CellType.QUADRATIC_TETRA not in ugrid_in.cells_dict:
         # Already linear, return copy
@@ -230,4 +216,3 @@ def downgrade_tet10_to_tet4(
     if is_volumetric_mesh:
         return VolumetricMesh(grid4)
     return grid4
-

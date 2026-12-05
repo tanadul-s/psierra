@@ -70,21 +70,36 @@ TEST_POSITIONS = [(5.0, 85.0), (-7.0, 145.0), (3.0, 175.0)]  # (x, z) of untrain
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Example 0905: hyper-reduced probe contact on a cantilever")
-    parser.add_argument("--cells", type=int, nargs=3, default=(6, 6, 30), help="Hex cells (x y z) before tetrahedralization")
+    parser.add_argument(
+        "--cells", type=int, nargs=3, default=(6, 6, 30), help="Hex cells (x y z) before tetrahedralization"
+    )
     parser.add_argument("--probe-radius", type=float, default=15.0, help="Probe sphere radius [mm] (default: 15)")
-    parser.add_argument("--indentation", type=float, default=6.0, help="Probe travel into the top face [mm] (default: 6)")
+    parser.add_argument(
+        "--indentation", type=float, default=6.0, help="Probe travel into the top face [mm] (default: 6)"
+    )
     parser.add_argument("--increments", type=int, default=3, help="Probe increments per position (default: 3)")
-    parser.add_argument("--train-z", type=float, nargs="+", default=[float(z) for z in range(30, 191, 10)],
-                        help="Training probe z positions [mm] (default: every 10 mm, below the ~13 mm contact patch radius)")
-    parser.add_argument("--train-x", type=float, nargs="+", default=[-10.0, 0.0, 10.0], help="Training probe x positions [mm]")
+    parser.add_argument(
+        "--train-z",
+        type=float,
+        nargs="+",
+        default=[float(z) for z in range(30, 191, 10)],
+        help="Training probe z positions [mm] (default: every 10 mm, below the ~13 mm contact patch radius)",
+    )
+    parser.add_argument(
+        "--train-x", type=float, nargs="+", default=[-10.0, 0.0, 10.0], help="Training probe x positions [mm]"
+    )
     parser.add_argument("--max-bulk-modes", type=int, default=20, help="Max POD modes from snapshots (default: 20)")
     parser.add_argument(
-        "--max-contact-modes", type=int, default=6,
+        "--max-contact-modes",
+        type=int,
+        default=6,
         help="Max contact compliance modes K₀⁻¹f_c (default: 6; with 10 the last ones are single-node spikes, "
-             "see the mode check)",
+        "see the mode check)",
     )
     parser.add_argument("--ecsw-tol", type=float, default=0.01, help="ECSW relative tolerance (default: 0.01)")
-    parser.add_argument("--output-dir", default="results/09_mor/0905_beam_hyperreduced_contact", help="Output directory")
+    parser.add_argument(
+        "--output-dir", default="results/09_mor/0905_beam_hyperreduced_contact", help="Output directory"
+    )
     return parser.parse_args()
 
 
@@ -119,7 +134,9 @@ def main() -> None:
     # 1. Mesh
     console.print("\n[bold yellow][1/6] Loading Mesh Geometry[/bold yellow]")
     mesh = beam_mesh(tuple(args.cells))
-    console.print(f"  • Beam {W:g} × {W:g} × {L:g} mm: {mesh.n_nodes} nodes, {mesh.n_elements} Tet4, {3 * mesh.n_nodes} DOFs")
+    console.print(
+        f"  • Beam {W:g} × {W:g} × {L:g} mm: {mesh.n_nodes} nodes, {mesh.n_elements} Tet4, {3 * mesh.n_nodes} DOFs"
+    )
 
     # 2. Material & element
     console.print("\n[bold yellow][2/6] Configuring Material & Element Formulation[/bold yellow]")
@@ -136,7 +153,9 @@ def main() -> None:
     contact = ObstacleContact(
         ContactSurface.from_domain(domain), [probe], youngs_modulus=21000.0, n_dofs=domain.n_dofs, potential="penalty"
     )
-    console.print(f"  • Penalty probe contact: k_n = {contact.stiffness:.4g} (κ̂ E / h̄, h̄ = {contact.mean_edge_length:.3g} mm)")
+    console.print(
+        f"  • Penalty probe contact: k_n = {contact.stiffness:.4g} (κ̂ E / h̄, h̄ = {contact.mean_edge_length:.3g} mm)"
+    )
 
     # 4. Boundary conditions
     console.print("\n[bold yellow][4/6] Applying Boundary Conditions & External Loads[/bold yellow]")
@@ -153,7 +172,9 @@ def main() -> None:
         us, fs = [], []
         for d in depths:
             probe.set_pose(probe_center(x, z, d, args.probe_radius))
-            res = analysis.solve(dirichlet, contact=[contact], n_steps=1, nr_iterations=40, verbose=False, save_history=False)
+            res = analysis.solve(
+                dirichlet, contact=[contact], n_steps=1, nr_iterations=40, verbose=False, save_history=False
+            )
             if not res.converged:
                 return us, fs, False
             xc = domain.current_nodes
@@ -165,7 +186,9 @@ def main() -> None:
     # 5. Offline training, reduced model, online solves
     console.print("\n[bold yellow][5/6] Offline Training → Reduced Model → Online Solves[/bold yellow]")
     # Training snapshots are cached (keyed by everything that changes them); delete the file to retrain.
-    key = np.array([*args.cells, args.probe_radius, args.indentation, args.increments, *args.train_z, -1.0, *args.train_x])
+    key = np.array(
+        [*args.cells, args.probe_radius, args.indentation, args.increments, *args.train_z, -1.0, *args.train_x]
+    )
     cache = out_dir / "training_snapshots.npz"
     if cache.exists() and np.array_equal(np.load(cache)["key"], key):
         data = np.load(cache)
@@ -183,21 +206,31 @@ def main() -> None:
                 F += fs
         S, F = np.column_stack(S), np.column_stack(F)
         np.savez(cache, key=key, S=S, F=F)
-        console.print(f"  • Training: {S.shape[1]} physical contact snapshots from full-order solves in "
-                      f"{time.perf_counter() - t0:.1f} s (cached to {cache})")
+        console.print(
+            f"  • Training: {S.shape[1]} physical contact snapshots from full-order solves in "
+            f"{time.perf_counter() - t0:.1f} s (cached to {cache})"
+        )
 
     domain.reset_state()
     K0 = domain.assemble_tangent_stiffness_matrix()
     free = dirichlet.free_dofs
     basis = EnrichedPODBasis.from_snapshots_and_contact(
-        bulk_snapshots=S, contact_forces=F, K_0=_with_clamp(K0, free),
-        energy_threshold_bulk=0.99999, max_bulk_modes=args.max_bulk_modes,
-        energy_threshold_contact=0.999, max_contact_modes=args.max_contact_modes,
+        bulk_snapshots=S,
+        contact_forces=F,
+        K_0=_with_clamp(K0, free),
+        energy_threshold_bulk=0.99999,
+        max_bulk_modes=args.max_bulk_modes,
+        energy_threshold_contact=0.999,
+        max_contact_modes=args.max_contact_modes,
     )
-    console.print(f"  • Basis: {basis.n_modes} modes ({basis.n_bulk_modes} POD + {basis.n_contact_modes} contact compliance), "
-                  f"orthonormality error {basis.orthonormality_error():.1e}")
+    console.print(
+        f"  • Basis: {basis.n_modes} modes ({basis.n_bulk_modes} POD + {basis.n_contact_modes} contact compliance), "
+        f"orthonormality error {basis.orthonormality_error():.1e}"
+    )
 
-    probe_zone = np.flatnonzero((mesh.nodes[:, 1] >= W / 2 - 1e-9) & (mesh.nodes[:, 2] >= min(args.train_z) - args.probe_radius))
+    probe_zone = np.flatnonzero(
+        (mesh.nodes[:, 1] >= W / 2 - 1e-9) & (mesh.nodes[:, 2] >= min(args.train_z) - args.probe_radius)
+    )
     A, b, info = ContactAwareECSWTrainingMatrix.build_joint(
         domain=domain, basis=basis, snapshots=S, contact_forces=F, contact_nodes=probe_zone, include_stiffness=True
     )
@@ -210,8 +243,10 @@ def main() -> None:
     )
     reduced_contact = ReducedObstacleContact(model, contact)
     model.contact = reduced_contact
-    console.print(f"  • ECSW: {len(rid.element_indices)} of {mesh.n_elements} elements "
-                  f"({len(rid.element_indices) / mesh.n_elements:.1%})")
+    console.print(
+        f"  • ECSW: {len(rid.element_indices)} of {mesh.n_elements} elements "
+        f"({len(rid.element_indices) / mesh.n_elements:.1%})"
+    )
 
     solver = HyperReducedStaticSolver(model, max_iter=40, tol=1e-6, contact=reduced_contact)
 
@@ -235,7 +270,9 @@ def main() -> None:
         F_red = float(f_s[:, 1].sum())
         peak_full = float(np.linalg.norm(u_full.reshape(-1, 3), axis=1).max()) if ok else np.nan
         peak_red = float(np.linalg.norm(u_red.reshape(-1, 3), axis=1).max())
-        rows.append(dict(x=x, z=z, ok=ok, peak_full=peak_full, peak_red=peak_red, F_full=F_full, F_red=F_red, t_red=t_red))
+        rows.append(
+            dict(x=x, z=z, ok=ok, peak_full=peak_full, peak_red=peak_red, F_full=F_full, F_red=F_red, t_red=t_red)
+        )
 
     # 6. Verification
     console.print("\n[bold yellow][6/6] Verifying Results & State Export[/bold yellow]")
@@ -262,32 +299,56 @@ def main() -> None:
         if ratio > 5.0 and spike > 2.0:
             spikes.append(i)
     del local_of
-    console.print(f"  • Mode check: largest peak / p99 = {worst[0]:.2f} (mode {worst[2]}, peak / max neighbour "
-                  f"{worst[1]:.2f}); single-node spikes: {spikes or 'none'} → "
-                  + ("[green]pass[/green]" if not spikes else "[red]FAIL[/red]"))
+    console.print(
+        f"  • Mode check: largest peak / p99 = {worst[0]:.2f} (mode {worst[2]}, peak / max neighbour "
+        f"{worst[1]:.2f}); single-node spikes: {spikes or 'none'} → "
+        + ("[green]pass[/green]" if not spikes else "[red]FAIL[/red]")
+    )
 
     table = Table(title="Untrained probe positions: reduced vs full order", border_style="cyan")
-    for col in ("Probe (x, z) [mm]", "Peak |u| full [mm]", "Peak |u| reduced", "Error", "Contact F_y full [µN]",
-                "F_y reduced", "Error", "Reduced solve [ms]"):
+    for col in (
+        "Probe (x, z) [mm]",
+        "Peak |u| full [mm]",
+        "Peak |u| reduced",
+        "Error",
+        "Contact F_y full [µN]",
+        "F_y reduced",
+        "Error",
+        "Reduced solve [ms]",
+    ):
         table.add_column(col.replace("[", "\\["), justify="right")
     gate = True
     for r in rows:
         e_u = r["peak_red"] / r["peak_full"] - 1.0
         e_f = r["F_red"] / r["F_full"] - 1.0
         gate &= bool(r["ok"]) and abs(e_u) <= 0.10 and abs(e_f) <= 0.10
-        table.add_row(f"({r['x']:g}, {r['z']:g})", f"{r['peak_full']:.4g}", f"{r['peak_red']:.4g}", f"{100 * e_u:+.2f} %",
-                      f"{r['F_full']:.4g}", f"{r['F_red']:.4g}", f"{100 * e_f:+.2f} %", f"{1e3 * r['t_red']:.1f}")
+        table.add_row(
+            f"({r['x']:g}, {r['z']:g})",
+            f"{r['peak_full']:.4g}",
+            f"{r['peak_red']:.4g}",
+            f"{100 * e_u:+.2f} %",
+            f"{r['F_full']:.4g}",
+            f"{r['F_red']:.4g}",
+            f"{100 * e_f:+.2f} %",
+            f"{1e3 * r['t_red']:.1f}",
+        )
     console.print(table)
-    console.print("  • Gate (|error| ≤ 10 % in peak displacement and force at all 3 positions): "
-                  + ("[bold green]pass[/bold green]" if gate else "[bold red]FAIL[/bold red]"))
+    console.print(
+        "  • Gate (|error| ≤ 10 % in peak displacement and force at all 3 positions): "
+        + ("[bold green]pass[/bold green]" if gate else "[bold red]FAIL[/bold red]")
+    )
 
     grid = mesh.ugrid.copy()
     u_last = model.reconstruct_displacement(solver.u_r).reshape(-1, 3)
     grid.point_data["Displacement"] = u_last
     grid.save(str(out_dir / "reduced_last_probe.vtu"))
     x_last, z_last = TEST_POSITIONS[-1]
-    pv.Sphere(radius=args.probe_radius, center=probe_center(x_last, z_last, args.indentation, args.probe_radius),
-              theta_resolution=48, phi_resolution=48).save(str(out_dir / "probe.vtp"))
+    pv.Sphere(
+        radius=args.probe_radius,
+        center=probe_center(x_last, z_last, args.indentation, args.probe_radius),
+        theta_resolution=48,
+        phi_resolution=48,
+    ).save(str(out_dir / "probe.vtp"))
     console.print(f"  • Exported: [cyan]{out_dir / 'reduced_last_probe.vtu'}[/cyan] and probe.vtp")
 
 

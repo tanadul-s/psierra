@@ -24,9 +24,7 @@ from psierra.analysis.dynamic_relaxation import (
 class TestDynamicRelaxationAnalysis:
     """Verifies Dynamic Relaxation static equilibrium analysis for linear and nonlinear domains."""
 
-    def test_linear_beam_kinetic_damping_agreement_with_linear_static(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_linear_beam_kinetic_damping_agreement_with_linear_static(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """
         Verifies that Dynamic Relaxation with kinetic damping achieves the exact static equilibrium
         of a linear elastic domain, matching LinearStaticAnalysis.
@@ -41,9 +39,7 @@ class TestDynamicRelaxationAnalysis:
         # Fix bottom plane
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         # Apply downward vertical force on top plane
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
@@ -56,9 +52,7 @@ class TestDynamicRelaxationAnalysis:
 
         # 2. Dynamic Relaxation Solve (Kinetic Damping)
         dr_domain = SolidDomain(mesh.copy(), material, element)
-        dr_solver = DynamicRelaxationAnalysis(
-            dr_domain, damping_type="kinetic", safety_factor=1.1, dt=1.0
-        )
+        dr_solver = DynamicRelaxationAnalysis(dr_domain, damping_type="kinetic", safety_factor=1.1, dt=1.0)
         dr_res = dr_solver.solve(
             dirichlet=dirichlet,
             f_ext=f_ext,
@@ -74,8 +68,7 @@ class TestDynamicRelaxationAnalysis:
 
         # Check displacement agreement with direct solver
         rel_diff = float(
-            np.linalg.norm(dr_res.displacement - lin_res.displacement)
-            / np.linalg.norm(lin_res.displacement)
+            np.linalg.norm(dr_res.displacement - lin_res.displacement) / np.linalg.norm(lin_res.displacement)
         )
         assert rel_diff < 1e-3, f"DR and LinearStatic differ by {rel_diff:.2e}"
 
@@ -86,9 +79,7 @@ class TestDynamicRelaxationAnalysis:
         total_reaction_z = dr_res.reactions[p_dofs][2::3].sum()
         np.testing.assert_allclose(total_reaction_z, 10.0, rtol=1e-3)
 
-    def test_linear_beam_viscous_damping_convergence(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_linear_beam_viscous_damping_convergence(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies that Dynamic Relaxation with viscous damping converges to static equilibrium."""
         mesh = five_tet_cube_mesh
         params = IsotropicElasticParameters()
@@ -99,23 +90,17 @@ class TestDynamicRelaxationAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(top_nodes, [0.0, 0.0, -10.0 / len(top_nodes)])
         f_ext = load.compute_force_vector(mesh.n_dofs)
 
         # Direct linear static benchmark
-        lin_res = LinearStaticAnalysis(domain).solve(
-            dirichlet=dirichlet, f_ext=f_ext, verbose=False
-        )
+        lin_res = LinearStaticAnalysis(domain).solve(dirichlet=dirichlet, f_ext=f_ext, verbose=False)
 
         dr_domain = SolidDomain(mesh.copy(), material, element)
-        dr_solver = DynamicRelaxationAnalysis(
-            dr_domain, damping_type="viscous", viscous_damping=0.4, dt=1.0
-        )
+        dr_solver = DynamicRelaxationAnalysis(dr_domain, damping_type="viscous", viscous_damping=0.4, dt=1.0)
         dr_res = dr_solver.solve(
             dirichlet=dirichlet,
             f_ext=f_ext,
@@ -126,8 +111,7 @@ class TestDynamicRelaxationAnalysis:
 
         assert dr_res.converged is True
         rel_diff = float(
-            np.linalg.norm(dr_res.displacement - lin_res.displacement)
-            / np.linalg.norm(lin_res.displacement)
+            np.linalg.norm(dr_res.displacement - lin_res.displacement) / np.linalg.norm(lin_res.displacement)
         )
         assert rel_diff < 1e-2
 
@@ -144,9 +128,7 @@ class TestDynamicRelaxationAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         load = NodalForce(top_nodes, [0.0, 0.0, 15.0 / len(top_nodes)])
@@ -166,9 +148,7 @@ class TestDynamicRelaxationAnalysis:
 
         # 2. Dynamic Relaxation Solve on hyperelastic domain
         dr_domain = SolidDomain(mesh.copy(), neohookean_material, element)
-        dr_solver = DynamicRelaxationAnalysis(
-            dr_domain, damping_type="kinetic", safety_factor=1.2, dt=1.0
-        )
+        dr_solver = DynamicRelaxationAnalysis(dr_domain, damping_type="kinetic", safety_factor=1.2, dt=1.0)
         dr_res = dr_solver.solve(
             dirichlet=dirichlet,
             f_ext=f_ext,
@@ -179,14 +159,11 @@ class TestDynamicRelaxationAnalysis:
 
         assert dr_res.converged is True
         rel_diff = float(
-            np.linalg.norm(dr_res.displacement - nr_res.displacement)
-            / np.linalg.norm(nr_res.displacement)
+            np.linalg.norm(dr_res.displacement - nr_res.displacement) / np.linalg.norm(nr_res.displacement)
         )
         assert rel_diff < 5e-3, f"DR and NR differ by {rel_diff:.2e}"
 
-    def test_dynamic_relaxation_time_series_export(
-        self, five_tet_cube_mesh: VolumetricMesh, tmp_path: Path
-    ) -> None:
+    def test_dynamic_relaxation_time_series_export(self, five_tet_cube_mesh: VolumetricMesh, tmp_path: Path) -> None:
         """Verifies that Dynamic Relaxation can stream relaxation steps to XDMF archive."""
         mesh = five_tet_cube_mesh
         params = IsotropicElasticParameters()
@@ -197,9 +174,7 @@ class TestDynamicRelaxationAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         f_ext = NodalForce(top_nodes, [0.0, 0.0, -10.0 / len(top_nodes)]).compute_force_vector(mesh.n_dofs)
@@ -221,9 +196,7 @@ class TestDynamicRelaxationAnalysis:
         assert (out_dir / "result.h5").exists()
         assert len(res.time_series_files) == 2
 
-    def test_export_default_static_equilibrium(
-        self, five_tet_cube_mesh: VolumetricMesh, tmp_path: Path
-    ) -> None:
+    def test_export_default_static_equilibrium(self, five_tet_cube_mesh: VolumetricMesh, tmp_path: Path) -> None:
         """Verifies default static solve exports converged state directly to result.xdmf (1 step)."""
         import h5py
 
@@ -236,9 +209,7 @@ class TestDynamicRelaxationAnalysis:
 
         fixed_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
         dirichlet = DirichletManager(mesh.n_dofs)
-        dirichlet.add_constraint(
-            DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0)
-        )
+        dirichlet.add_constraint(DirichletConstraint(fixed_nodes, components=(0, 1, 2), value=0.0))
 
         top_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
         f_ext = NodalForce(top_nodes, [0.0, 0.0, -10.0 / len(top_nodes)]).compute_force_vector(mesh.n_dofs)
@@ -268,9 +239,7 @@ class TestDynamicRelaxationAnalysis:
             assert max_d > 0.0
             np.testing.assert_allclose(d.ravel(), res.displacement, rtol=1e-6)
 
-    def test_invalid_parameters_raise_errors(
-        self, five_tet_cube_mesh: VolumetricMesh
-    ) -> None:
+    def test_invalid_parameters_raise_errors(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         """Verifies parameter validation checks."""
         mesh = five_tet_cube_mesh
         params = IsotropicElasticParameters()
@@ -291,5 +260,3 @@ class TestDynamicRelaxationAnalysis:
 
         with pytest.raises(ValueError, match="max_steps"):
             solver.solve(dirichlet=DirichletManager(mesh.n_dofs), max_steps=0)
-
-

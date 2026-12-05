@@ -35,9 +35,7 @@ from psierra.analysis import LinearStaticAnalysis
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Example 0201: Linear Static Beam Bending"
-    )
+    parser = argparse.ArgumentParser(description="Example 0201: Linear Static Beam Bending")
     parser.add_argument(
         "--load",
         type=str,
@@ -81,7 +79,7 @@ def main() -> None:
     mesh_path = Path(mesh_file)
     if not mesh_path.exists():
         raise FileNotFoundError(f"Mesh not found at: {mesh_path}")
-    
+
     mesh = VolumetricMesh(mesh_path)
     b = mesh.bounds
     console.print(f"  • Source Mesh File  : [cyan]{mesh_path}[/cyan]")
@@ -100,7 +98,9 @@ def main() -> None:
     )
     material = Hookean(params)
     element = Tet4Linear(material)
-    console.print("  • Material : [cyan]Hookean Linear Elasticity[/cyan] (E = 21.0 kPa, nu = 0.35, rho = 1100e-6 g/mm³)")
+    console.print(
+        "  • Material : [cyan]Hookean Linear Elasticity[/cyan] (E = 21.0 kPa, nu = 0.35, rho = 1100e-6 g/mm³)"
+    )
     console.print("  • Element  : [cyan]Tet4Linear[/cyan]")
 
     # 3. Domain
@@ -111,11 +111,13 @@ def main() -> None:
     console.print("\n[bold yellow][4/6] Applying Boundary Conditions & External Loads[/bold yellow]")
     root_nodes = select_nodes_by_plane(mesh, plane="xy", bound="min")
     tip_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max")
-    
+
     clamp = DirichletConstraint(root_nodes, components=(0, 1, 2), value=0.0)
     dirichlet = DirichletManager(domain.n_dofs)
     dirichlet.add_constraint(clamp)
-    console.print(f"  • Clamped Root Nodes (Z_min): [green]{len(root_nodes)}[/green] nodes fully fixed (u_x = u_y = u_z = 0)")
+    console.print(
+        f"  • Clamped Root Nodes (Z_min): [green]{len(root_nodes)}[/green] nodes fully fixed (u_x = u_y = u_z = 0)"
+    )
 
     f_ext = np.zeros(domain.n_dofs, dtype=np.float64)
 
@@ -130,7 +132,9 @@ def main() -> None:
         tip_force_per_node = tip_force_total / len(tip_nodes)
         tip_load = NodalForce(tip_nodes, force_vector=[0.0, tip_force_per_node, 0.0])
         f_ext += tip_load.compute_force_vector(domain.n_dofs)
-        console.print(f"  • Tip Load Applied          : Total Fy = -1.0 N across [green]{len(tip_nodes)}[/green] tip nodes")
+        console.print(
+            f"  • Tip Load Applied          : Total Fy = -1.0 N across [green]{len(tip_nodes)}[/green] tip nodes"
+        )
 
     # 5. Solver
     console.print("\n[bold yellow][5/6] Executing Linear Static Solver[/bold yellow]")
@@ -143,7 +147,7 @@ def main() -> None:
     u_reshaped = domain.displacement
     max_tip_sag = np.abs(u_reshaped[tip_nodes, 1]).max()
     max_disp = np.linalg.norm(u_reshaped, axis=1).max()
-    
+
     table = Table(title=f"Simulation 0201 Verification Summary ({case_tag})", border_style="cyan")
     table.add_column("Quantity", style="bold white")
     table.add_column("Value", justify="right", style="cyan")

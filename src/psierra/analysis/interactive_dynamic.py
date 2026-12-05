@@ -82,9 +82,7 @@ class InteractiveDynamicSimulation(Analysis):
         self.dt = float(dt)
 
         if not (0.0 <= spectral_radius <= 1.0):
-            raise ValueError(
-                f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}"
-            )
+            raise ValueError(f"spectral_radius must be in [0.0, 1.0], got {spectral_radius}")
         self.spectral_radius = float(spectral_radius)
 
         # Generalized-alpha algorithmic parameters
@@ -103,9 +101,7 @@ class InteractiveDynamicSimulation(Analysis):
         self._a5 = self.dt * 0.5 * (self.gamma / self.beta - 2.0)
 
         # Physical damping
-        self.damping = (
-            damping if damping is not None else RayleighDamping(alpha=0.0, beta=0.0)
-        )
+        self.damping = damping if damping is not None else RayleighDamping(alpha=0.0, beta=0.0)
 
         # Dirichlet Boundary Management
         if dirichlet is None:
@@ -213,38 +209,28 @@ class InteractiveDynamicSimulation(Analysis):
                 - self.alpha_f * (self.K_ff @ self.u_f)
                 + self.M_ff
                 @ (
-                    (1.0 - self.alpha_m)
-                    * (self._a0 * self.u_f + self._a2 * self.v_f + self._a3 * self.a_f)
+                    (1.0 - self.alpha_m) * (self._a0 * self.u_f + self._a2 * self.v_f + self._a3 * self.a_f)
                     - self.alpha_m * self.a_f
                 )
                 + self.C_ff
                 @ (
-                    (1.0 - self.alpha_f)
-                    * (self._a1 * self.u_f + self._a4 * self.v_f + self._a5 * self.a_f)
+                    (1.0 - self.alpha_f) * (self._a1 * self.u_f + self._a4 * self.v_f + self._a5 * self.a_f)
                     - self.alpha_f * self.v_f
                 )
             )
 
             # Solve for endpoint displacement u_{n+1} via O(N) SuperLU back-substitution
             u_next = self._solve_step(f_eff)
-            a_next = (
-                self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
-            )
-            v_next = (
-                self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
-            )
+            a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
+            v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
         else:
             # Generalized-alpha nonlinear dynamic Newton-Raphson iteration
             u_next = self.u_f.copy()
             f_ref_norm = max(float(np.linalg.norm(f_ext_f)), 1.0)
 
             for _ in range(self.nr_max_iter):
-                a_next = (
-                    self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
-                )
-                v_next = (
-                    self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
-                )
+                a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
+                v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
 
                 u_mid_f = (1.0 - self.alpha_f) * u_next + self.alpha_f * self.u_f
                 v_mid_f = (1.0 - self.alpha_f) * v_next + self.alpha_f * self.v_f
@@ -263,12 +249,7 @@ class InteractiveDynamicSimulation(Analysis):
                     self.v_f *= 0.5
                     break
 
-                r_eff = (
-                    f_ext_f
-                    - (self.M_ff @ a_mid_f)
-                    - (self.C_ff @ v_mid_f)
-                    - f_int[self.free_dofs]
-                )
+                r_eff = f_ext_f - (self.M_ff @ a_mid_f) - (self.C_ff @ v_mid_f) - f_int[self.free_dofs]
 
                 if np.linalg.norm(r_eff) / f_ref_norm < self.nr_tol:
                     break
@@ -305,12 +286,8 @@ class InteractiveDynamicSimulation(Analysis):
                     self.v_f *= 0.5
                     break
 
-            a_next = (
-                self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
-            )
-            v_next = (
-                self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
-            )
+            a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
+            v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
 
         # Update state vectors
         self.u_f = u_next
@@ -354,9 +331,7 @@ class InteractiveDynamicSimulation(Analysis):
             self.step()
         return n_substeps
 
-    def advance_wall_clock(
-        self, elapsed_real_time: float, max_substeps: int = 50
-    ) -> int:
+    def advance_wall_clock(self, elapsed_real_time: float, max_substeps: int = 50) -> int:
         """
         Synchronizes physics simulation time with elapsed real-world wall-clock time.
         Accumulates elapsed real time and executes as many dt sub-steps as required.
@@ -387,9 +362,7 @@ class InteractiveDynamicSimulation(Analysis):
 
         return substeps_taken
 
-    def apply_perturbation_force(
-        self, node_index: int, force_vector: Sequence[float]
-    ) -> None:
+    def apply_perturbation_force(self, node_index: int, force_vector: Sequence[float]) -> None:
         """
         Applies a localized external point force perturbation vector [Fx, Fy, Fz]
         at a specific node.
@@ -404,9 +377,7 @@ class InteractiveDynamicSimulation(Analysis):
         dofs = np.array([node_index * 3, node_index * 3 + 1, node_index * 3 + 2])
         self.f_ext_dynamic[dofs] += np.asarray(force_vector, dtype=np.float64)
 
-    def apply_perturbation_forces(
-        self, node_indices: Sequence[int], forces: np.ndarray
-    ) -> None:
+    def apply_perturbation_forces(self, node_indices: Sequence[int], forces: np.ndarray) -> None:
         """
         Applies multiple external point force perturbations simultaneously.
 
@@ -469,9 +440,7 @@ class InteractiveDynamicSimulation(Analysis):
         """Removes all continuous harmonic excitation sources."""
         self._harmonic_sources.clear()
 
-    def find_closest_node(
-        self, point: Sequence[float], deformed: bool = True
-    ) -> int:
+    def find_closest_node(self, point: Sequence[float], deformed: bool = True) -> int:
         """
         Finds the mesh node index closest to the given 3D coordinates.
 

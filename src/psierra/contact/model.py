@@ -160,7 +160,11 @@ def _set_friction_time_step(contact: object, dt: float | None) -> None:
 
 
 def _check_parameters(
-    youngs_modulus: float, n_dofs: int, dhat_ratio: float, stiffness_ratio: float, friction: float,
+    youngs_modulus: float,
+    n_dofs: int,
+    dhat_ratio: float,
+    stiffness_ratio: float,
+    friction: float,
     friction_smoothing_ratio: float = 1e-3,
 ) -> None:
     if not np.isfinite(friction_smoothing_ratio) or friction_smoothing_ratio <= 0.0:
@@ -405,7 +409,9 @@ class SurfaceContact:
         faces = self.faces[np.unique(self._pt[:, 1])]
         tri = xs[faces]
         twice_area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
-        longest = np.sqrt(np.max(np.stack([np.sum((tri[:, (k + 1) % 3] - tri[:, k]) ** 2, axis=1) for k in range(3)]), axis=0))
+        longest = np.sqrt(
+            np.max(np.stack([np.sum((tri[:, (k + 1) % 3] - tri[:, k]) ** 2, axis=1) for k in range(3)]), axis=0)
+        )
         altitude = twice_area / longest
         short = altitude < self.activation_distance
         if np.any(short):
@@ -498,9 +504,7 @@ class SurfaceContact:
         side1 = np.einsum("na,na->n", normal, p1 - a)
         straddle = (side0 * side1 <= 0.0) & ~((side0 == 0.0) & (side1 == 0.0))
         d = p1 - p0
-        t = np.stack(
-            [np.einsum("na,na->n", d, np.cross(u - p0, v - p0)) for u, v in ((a, b), (b, c), (c, a))], axis=1
-        )
+        t = np.stack([np.einsum("na,na->n", d, np.cross(u - p0, v - p0)) for u, v in ((a, b), (b, c), (c, a))], axis=1)
         inside = np.all(t >= 0.0, axis=1) | np.all(t <= 0.0, axis=1)
         n_cross = int(np.sum(straddle & inside))
         if n_cross:

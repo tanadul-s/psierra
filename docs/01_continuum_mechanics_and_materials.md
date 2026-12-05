@@ -162,10 +162,7 @@ $$\Psi(\boldsymbol{C}) = \Psi_{iso}(\bar{\boldsymbol{C}}) + \Psi_{vol}(J)$$
    In [`neohookean.py`](../src/psierra/material/neohookean.py), the 4th-order tensor operations are computed using NumPy's optimized `einsum`:
    ```python
    C_inv_outer = np.einsum("ij,kl->ijkl", C_inv, C_inv)
-   I_Cinv = 0.5 * (
-       np.einsum("ik,jl->ijkl", C_inv, C_inv)
-       + np.einsum("il,jk->ijkl", C_inv, C_inv)
-   )
+   I_Cinv = 0.5 * (np.einsum("ik,jl->ijkl", C_inv, C_inv) + np.einsum("il,jk->ijkl", C_inv, C_inv))
    ```
 2. **Voigt Matrix Transformation**:
    The full symmetric 4th-order tensor $C_{ijkl}$ is projected into the 6x6 Voigt tangent matrix using the mapping defined in [`VOIGT_MAP_3D`](../src/psierra/utility/tensor.py):

@@ -59,11 +59,22 @@ E_SILICONE = 21000.0  # [Pa = g/(mm·s²)]
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Example 0801: Barrier contact, cantilever beam on a floor")
-    parser.add_argument("--floor", choices=["rigid", "deformable"], default="rigid", help="Floor model (default: rigid)")
-    parser.add_argument("--analysis", choices=["static", "dynamic"], default="static", help="Analysis (default: static)")
-    parser.add_argument("--steps", type=int, default=10, help="Load steps (static) or time steps (dynamic) (default: 10)")
+    parser.add_argument(
+        "--floor", choices=["rigid", "deformable"], default="rigid", help="Floor model (default: rigid)"
+    )
+    parser.add_argument(
+        "--analysis", choices=["static", "dynamic"], default="static", help="Analysis (default: static)"
+    )
+    parser.add_argument(
+        "--steps", type=int, default=10, help="Load steps (static) or time steps (dynamic) (default: 10)"
+    )
     parser.add_argument("--dt", type=float, default=0.01, help="Time step [s] for dynamic analysis (default: 0.01)")
-    parser.add_argument("--gap", type=float, default=5.0, help="Initial gap span bottom to floor top [mm], > 0 (default: 5, larger than d̂ ≈ 2.3 mm so the barrier is inactive at the start)")
+    parser.add_argument(
+        "--gap",
+        type=float,
+        default=5.0,
+        help="Initial gap span bottom to floor top [mm], > 0 (default: 5, larger than d̂ ≈ 2.3 mm so the barrier is inactive at the start)",
+    )
     parser.add_argument(
         "--load", type=float, default=2.0e5, help="Total downward tip load [g·mm/s² = µN], static only (default: 2e5)"
     )
@@ -160,13 +171,26 @@ def run_case(floor_mode: str, analysis_mode: str, args: argparse.Namespace, cons
     t0 = time.perf_counter()
     if analysis_mode == "static":
         res = NonlinearStaticAnalysis(domain).solve(
-            dirichlet, f_ext=f_ext, contact=[contact], n_steps=args.steps, nr_iterations=40,
-            save_directory=out_dir, output_name="result", verbose=False,
+            dirichlet,
+            f_ext=f_ext,
+            contact=[contact],
+            n_steps=args.steps,
+            nr_iterations=40,
+            save_directory=out_dir,
+            output_name="result",
+            verbose=False,
         )
     else:
         res = NonlinearDynamicAnalysis(domain, damping=RayleighDamping(alpha=1.0, beta=0.002)).solve(
-            dirichlet, f_ext=f_ext, dt=args.dt, n_steps=args.steps, contact=[contact], nr_iterations=40,
-            save_directory=out_dir, output_name="result", verbose=False,
+            dirichlet,
+            f_ext=f_ext,
+            dt=args.dt,
+            n_steps=args.steps,
+            contact=[contact],
+            nr_iterations=40,
+            save_directory=out_dir,
+            output_name="result",
+            verbose=False,
         )
     runtime = time.perf_counter() - t0
 

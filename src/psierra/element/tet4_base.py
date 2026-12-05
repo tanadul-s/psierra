@@ -31,9 +31,7 @@ class Tet4Base(Element):
     # Geometry & Shape Function Gradients
     # =========================================================================
 
-    def compute_volume_and_gradients(
-        self, node_coords: np.ndarray
-    ) -> tuple[float, np.ndarray]:
+    def compute_volume_and_gradients(self, node_coords: np.ndarray) -> tuple[float, np.ndarray]:
         """
         Computes reference element volume and shape function gradient matrix H.
 
@@ -56,8 +54,7 @@ class Tet4Base(Element):
         detA = np.linalg.det(A)
         if detA <= 0.0:
             raise ValueError(
-                f"Negative or zero element volume detected (det(A) = {detA}). "
-                "Check element vertex ordering."
+                f"Negative or zero element volume detected (det(A) = {detA}). Check element vertex ordering."
             )
 
         volume = detA / 6.0
@@ -126,9 +123,7 @@ class Tet4Base(Element):
     # Linear Stiffness & Mass Matrices
     # =========================================================================
 
-    def compute_linear_stiffness_matrix(
-        self, node_coords: np.ndarray, elem_index: int | None = None
-    ) -> np.ndarray:
+    def compute_linear_stiffness_matrix(self, node_coords: np.ndarray, elem_index: int | None = None) -> np.ndarray:
         """Computes the 12x12 linear stiffness matrix k_e = (B^T C B) * V_e."""
         V, H = self.compute_volume_and_gradients(node_coords)
         BL = self.compute_linear_B_matrix(H)
@@ -149,4 +144,3 @@ class Tet4Base(Element):
                 m_e[i * 3 : (i + 1) * 3, j * 3 : (j + 1) * 3] = weight * factor * I3
 
         return m_e
-

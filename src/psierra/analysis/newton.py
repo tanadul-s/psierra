@@ -304,7 +304,9 @@ class IncrementalPotentialSolver:
             # count (a far-moved, stiff prescribed body must not raise the floor).
             row_bound = np.abs(K[free]) @ np.abs(u) if free.size else np.zeros(0)
             floor = 1e3 * np.finfo(float).eps * float(np.linalg.norm(row_bound))
-            residual_ok = r_norm <= max(s.residual_tolerance * scale, floor) if (scale > 0.0 or floor > 0.0) else r_norm == 0.0
+            residual_ok = (
+                r_norm <= max(s.residual_tolerance * scale, floor) if (scale > 0.0 or floor > 0.0) else r_norm == 0.0
+            )
             if not predictor and residual_ok and not np.isfinite(h):
                 # No displacement criterion (no contact length scale): converged
                 # without another linear solve.
@@ -329,7 +331,9 @@ class IncrementalPotentialSolver:
             step_inf = float(np.max(np.abs(d))) if d.size else 0.0
             displacement_ok = (not np.isfinite(h)) or step_inf <= s.displacement_tolerance * h
             if verbose:
-                print(f"    Newton {iteration:2d} | ||g_f|| = {r_norm:.4e} (scale {scale:.3e}) | ||d||_inf = {step_inf:.3e}")
+                print(
+                    f"    Newton {iteration:2d} | ||g_f|| = {r_norm:.4e} (scale {scale:.3e}) | ||d||_inf = {step_inf:.3e}"
+                )
             if not predictor and residual_ok and displacement_ok:
                 result.converged = True
                 break
@@ -407,7 +411,9 @@ class IncrementalPotentialSolver:
         potential.set_state(total.u)
         return total
 
-    def _solve_descent(self, K_ff: spsp.csc_matrix, rhs: np.ndarray, g_f: np.ndarray, predictor: bool) -> np.ndarray | None:
+    def _solve_descent(
+        self, K_ff: spsp.csc_matrix, rhs: np.ndarray, g_f: np.ndarray, predictor: bool
+    ) -> np.ndarray | None:
         """Solve K_ff d = rhs; regularize until d is a descent direction (free-only steps)."""
         d = self.linear_solver.solve(K_ff, rhs)
         if not np.all(np.isfinite(d)):

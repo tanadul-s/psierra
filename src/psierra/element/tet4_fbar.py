@@ -116,9 +116,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
     # Pointwise kernel: psi(F, J_bar) = V Psi((J_bar / J)^(1/3) F)
     # =========================================================================
 
-    def _material_response(
-        self, F_bar: np.ndarray, elem_index: int | None
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def _material_response(self, F_bar: np.ndarray, elem_index: int | None) -> tuple[np.ndarray, np.ndarray]:
         """P_bar (3x3) and A_bar = dP_bar/dF_bar (9x9, rows iJ, cols kL) at F_bar."""
         if elem_index is not None and getattr(self._material, "supports_element_indexing", False):
             C6, S = self._material.compute_stress_and_tangent(F_bar, elem_index=elem_index)
@@ -155,10 +153,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         p = np.concatenate([P_bar.ravel(), [0.0]])
         grad = V * (Dphi.T @ P_bar.ravel())
         hess = V * (
-            Dphi.T @ A_bar @ Dphi
-            + float(np.sum(P_bar * F)) * hess_r
-            + np.outer(p, grad_r)
-            + np.outer(grad_r, p)
+            Dphi.T @ A_bar @ Dphi + float(np.sum(P_bar * F)) * hess_r + np.outer(p, grad_r) + np.outer(grad_r, p)
         )
         return grad, 0.5 * (hess + hess.T), F_bar
 
@@ -176,9 +171,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
     # Single-Element Interface (J_bar frozen)
     # =========================================================================
 
-    def compute_linear_stiffness_matrix(
-        self, node_coords: np.ndarray, elem_index: int | None = None
-    ) -> np.ndarray:
+    def compute_linear_stiffness_matrix(self, node_coords: np.ndarray, elem_index: int | None = None) -> np.ndarray:
         """Element small-strain stiffness k_e = B^T C B V (12x12) (J_bar frozen at J = 1)."""
         V, H = self.compute_volume_and_gradients(node_coords)
         BL = self.compute_linear_B_matrix(H)
@@ -277,10 +270,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         assert self._V_list is not None
         r = (J_bar / J) ** (1.0 / 3.0)
         return float(
-            sum(
-                self._material.compute_strain_energy(r[e] * F[e]) * self._V_list[e]
-                for e in range(mesh.n_elements)
-            )
+            sum(self._material.compute_strain_energy(r[e] * F[e]) * self._V_list[e] for e in range(mesh.n_elements))
         )
 
     def _compute_all_point_derivatives(
@@ -312,9 +302,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         f_local += mu[:, None] * self._compute_dJ_du(F, J)
         return assemble_vector(f_local, self._el_dofs, mesh.n_dofs)
 
-    def assemble_tangent_stiffness_matrix(
-        self, mesh: VolumetricMesh, displacement: np.ndarray
-    ) -> spsp.csr_matrix:
+    def assemble_tangent_stiffness_matrix(self, mesh: VolumetricMesh, displacement: np.ndarray) -> spsp.csr_matrix:
         """
         K = d2 Pi_int / du2 (n_dofs, n_dofs), symmetric; see the class docstring.
         """

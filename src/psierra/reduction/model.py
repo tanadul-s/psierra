@@ -52,9 +52,7 @@ class ReducedLinearModel:
         r = self.basis.n_modes
         for name, mat in [("M_r", self.M_r), ("K_r", self.K_r), ("C_r", self.C_r)]:
             if mat.shape != (r, r):
-                raise ValueError(
-                    f"Reduced matrix {name} must have shape ({r}, {r}), got {mat.shape}."
-                )
+                raise ValueError(f"Reduced matrix {name} must have shape ({r}, {r}), got {mat.shape}.")
 
     @property
     def n_modes(self) -> int:
@@ -117,8 +115,7 @@ class ReducedLinearModel:
         """
         if self.surface_basis is None:
             raise RuntimeError(
-                "No SurfacePODBasis attached to ReducedLinearModel. "
-                "Pass surface_nodes during model creation."
+                "No SurfacePODBasis attached to ReducedLinearModel. Pass surface_nodes during model creation."
             )
         return self.surface_basis.reconstruct_surface_displacements(u_r)
 
@@ -138,8 +135,7 @@ class ReducedLinearModel:
         f_ext_arr = np.asarray(f_ext, dtype=np.float64).ravel()
         if f_ext_arr.size != self.total_dofs:
             raise ValueError(
-                f"External force vector size {f_ext_arr.size} does not match "
-                f"total DOFs {self.total_dofs}."
+                f"External force vector size {f_ext_arr.size} does not match total DOFs {self.total_dofs}."
             )
         return self.Phi_f.T @ f_ext_arr[self.free_dofs]
 
@@ -190,21 +186,9 @@ class ReducedLinearModel:
         else:
             dir_mgr = DirichletManager(total_dofs)
 
-        free_dofs = (
-            dir_mgr.free_dofs()
-            if callable(dir_mgr.free_dofs)
-            else dir_mgr.free_dofs
-        )
-        p_dofs = (
-            dir_mgr.prescribed_dofs()
-            if callable(dir_mgr.prescribed_dofs)
-            else dir_mgr.prescribed_dofs
-        )
-        u_p = (
-            dir_mgr.prescribed_values()
-            if callable(dir_mgr.prescribed_values)
-            else dir_mgr.prescribed_values
-        )
+        free_dofs = dir_mgr.free_dofs() if callable(dir_mgr.free_dofs) else dir_mgr.free_dofs
+        p_dofs = dir_mgr.prescribed_dofs() if callable(dir_mgr.prescribed_dofs) else dir_mgr.prescribed_dofs
+        u_p = dir_mgr.prescribed_values() if callable(dir_mgr.prescribed_values) else dir_mgr.prescribed_values
 
         # 2. Assemble Global System Matrices
         K = domain.assemble_stiffness_matrix()
@@ -262,9 +246,7 @@ class ReducedLinearModel:
             try:
                 surf_node_idx = domain.mesh.surface.node_indices
                 if surf_node_idx is not None:
-                    surface_basis = basis.extract_surface_basis(
-                        surf_node_idx, is_node_indices=True
-                    )
+                    surface_basis = basis.extract_surface_basis(surf_node_idx, is_node_indices=True)
             except Exception:
                 surface_basis = None
 
