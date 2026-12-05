@@ -35,9 +35,6 @@ maintainers = [
 description = "A Python package for FEM structural analysis"
 readme = "README.md"
 
-[project.optional-dependencies]
-dev = ["pytest", "pytest-xdist"]
-
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::DeprecationWarning:vtkmodules.*"]
 
@@ -61,5 +58,7 @@ ignore = [
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.6",
 ]
