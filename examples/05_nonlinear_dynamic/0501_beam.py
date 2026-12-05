@@ -124,7 +124,8 @@ def build_material(mat_type: str, params: IsotropicElasticParameters):
     elif mat_type == "svk":
         return Hookean(params)
     elif mat_type == "ogden":
-        ogden_params = OgdenParameters.from_isotropic(params, order=1, alpha=[2.0])
+        ogden_params = OgdenParameters()
+        ogden_params.set_from_isotropic(params, order=1, alpha=[2.0])
         return Ogden(ogden_params, volumetric_model="log")
     elif mat_type == "viscoelastic":
         base = NeoHookean(params)

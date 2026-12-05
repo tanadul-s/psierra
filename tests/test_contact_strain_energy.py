@@ -92,7 +92,7 @@ MATERIALS: dict[str, Callable[[], object]] = {
         OgdenParameters(mu=[300.0, -20.0, 5.0], alpha=[1.5, -2.0, 5.0], bulk_modulus=3.0e3, mass_density=1.0)
     ),
     "hgo_tension_only": lambda: HGO(
-        HGOParameters.from_constants(
+        HGOParameters(
             c=300.0,
             k1=900.0,
             k2=5.0,
@@ -103,7 +103,7 @@ MATERIALS: dict[str, Callable[[], object]] = {
         )
     ),
     "hgo_full_quadratic": lambda: HGO(
-        HGOParameters.from_constants(
+        HGOParameters(
             c=300.0,
             k1=900.0,
             k2=5.0,

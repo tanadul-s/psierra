@@ -13,11 +13,9 @@ from psierra.hyperreduction.ecsw import (
     ECSWOptimizer,
     ECSWTrainingMatrix,
 )
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import (
-    HyperReducedQuasiStaticSolver,
-    HyperReducedStaticSolver,
-)
+from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.quasi_static import HyperReducedQuasiStaticSolver
+from psierra.hyperreduction.static import HyperReducedStaticSolver
 from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import IsotropicElasticParameters
 from psierra.material.viscoelastic import PronyTerm, Viscoelastic

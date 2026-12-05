@@ -24,25 +24,27 @@ from psierra.hyperreduction.contact_ecsw import (
 )
 from psierra.hyperreduction.deim import (
     DEIMForceBasis,
-    ForceSnapshotManager,
-    HyperReducedDEIMModel,
     greedy_deim,
     q_deim,
+)
+from psierra.hyperreduction.deim_model import HyperReducedDEIMModel
+from psierra.hyperreduction.dynamic import (
+    HyperReducedDynamicSolver,
+    HyperReducedSolverStats,
+)
+from psierra.hyperreduction.dynamic_relaxation import (
+    HyperReducedDynamicRelaxationSolver,
+    HyperReducedDynamicRelaxationStats,
 )
 from psierra.hyperreduction.ecsw import (
     ECSWOptimizer,
     ECSWTrainingMatrix,
     ReducedIntegrationDomain,
 )
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import (
-    HyperReducedDynamicRelaxationSolver,
-    HyperReducedDynamicRelaxationStats,
-    HyperReducedDynamicSolver,
-    HyperReducedQuasiStaticSolver,
-    HyperReducedSolverStats,
-    HyperReducedStaticSolver,
-)
+from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.quasi_static import HyperReducedQuasiStaticSolver
+from psierra.hyperreduction.snapshots import ForceSnapshotManager
+from psierra.hyperreduction.static import HyperReducedStaticSolver
 
 __all__ = [
     "ReducedIntegrationDomain",

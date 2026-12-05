@@ -85,7 +85,11 @@ class SnapshotManager:
             self.n_dofs = u_arr.size
         elif u_arr.size != self.n_dofs:
             raise ValueError(f"Snapshot dimension {u_arr.size} does not match expected n_dofs {self.n_dofs}.")
-        self._snapshots.append(u_arr.copy())
+        self._append(u_arr)
+
+    def _append(self, u: np.ndarray) -> None:
+        """Stores one validated snapshot column (subclasses may redirect storage, e.g. to HDF5)."""
+        self._snapshots.append(u.copy())
 
     def add_snapshots(self, U: np.ndarray) -> None:
         """
@@ -107,7 +111,7 @@ class SnapshotManager:
             raise ValueError(f"Snapshot matrix rows ({n}) do not match expected n_dofs ({self.n_dofs}).")
 
         for col in range(m):
-            self._snapshots.append(U_arr[:, col].copy())
+            self._append(U_arr[:, col])
 
     def get_snapshot_matrix(self) -> np.ndarray:
         """
@@ -266,6 +270,34 @@ class SnapshotManager:
         --------
         basis : PODBasis
         """
+        Phi, s_r, cum_energy, total_energy = self._compute_truncated_svd(energy_threshold, max_modes)
+        return PODBasis(
+            basis=Phi,
+            singular_values=s_r,
+            cumulative_energy=cum_energy,
+            total_energy=total_energy,
+        )
+
+    def _compute_truncated_svd(
+        self,
+        energy_threshold: float,
+        max_modes: int | None,
+    ) -> tuple[np.ndarray, np.ndarray, float, float]:
+        """
+        Thin SVD of the snapshot matrix truncated by the cumulative energy criterion
+        E(r) >= energy_threshold (and r <= max_modes).
+
+        Returns:
+        --------
+        U_r : np.ndarray of shape (n_dofs, r)
+            Leading left singular vectors.
+        s_r : np.ndarray of shape (r,)
+            Leading singular values.
+        cumulative_energy : float
+            E(r), the retained energy fraction.
+        total_energy : float
+            sum_i sigma_i^2.
+        """
         if not (0.0 < energy_threshold <= 1.0):
             raise ValueError(f"energy_threshold must be in (0.0, 1.0], got {energy_threshold}")
         if max_modes is not None and max_modes < 1:
@@ -294,10 +326,4 @@ class SnapshotManager:
             r = max(1, r)
             cum_energy = float(cum_energies[r - 1])
 
-        Phi = U[:, :r].copy()
-        return PODBasis(
-            basis=Phi,
-            singular_values=s[:r].copy(),
-            cumulative_energy=cum_energy,
-            total_energy=total_energy,
-        )
+        return U[:, :r].copy(), s[:r].copy(), cum_energy, total_energy

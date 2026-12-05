@@ -27,7 +27,7 @@ from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.solid import SolidDomain
 from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
-from psierra.hyperreduction.model import HyperReducedECSWModel
+from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
 from psierra.reduction.basis import EnrichedPODBasis, PODBasis
 
 

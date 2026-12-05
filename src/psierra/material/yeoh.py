@@ -27,7 +27,8 @@ class Yeoh(Material):
         parameters: YeohParameters | IsotropicElasticParameters,
     ) -> None:
         if isinstance(parameters, IsotropicElasticParameters):
-            self._parameters = YeohParameters.from_isotropic(parameters)
+            self._parameters = YeohParameters()
+            self._parameters.set_from_isotropic(parameters)
         elif isinstance(parameters, YeohParameters):
             self._parameters = parameters
         else:

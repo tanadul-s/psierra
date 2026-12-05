@@ -46,7 +46,8 @@ class Ogden(Material):
         volumetric_model: Literal["log", "quadratic"] = "log",
     ) -> None:
         if isinstance(parameters, IsotropicElasticParameters):
-            self._parameters = OgdenParameters.from_isotropic(parameters, order=order)
+            self._parameters = OgdenParameters()
+            self._parameters.set_from_isotropic(parameters, order=order)
         elif isinstance(parameters, OgdenParameters):
             self._parameters = parameters
         else:

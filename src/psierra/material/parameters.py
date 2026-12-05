@@ -356,30 +356,6 @@ class MooneyRivlinParameters:
             mass_density=params.mass_density,
         )
 
-    @classmethod
-    def from_constants(
-        cls,
-        c10: float,
-        c01: float,
-        bulk_modulus: float,
-        mass_density: float,
-    ) -> MooneyRivlinParameters:
-        """Convenience factory method creating initialized MooneyRivlinParameters."""
-        inst = cls()
-        inst.set_from_constants(c10=c10, c01=c01, bulk_modulus=bulk_modulus, mass_density=mass_density)
-        return inst
-
-    @classmethod
-    def from_isotropic(
-        cls,
-        params: IsotropicElasticParameters,
-        ratio_c10: float = 0.5,
-    ) -> MooneyRivlinParameters:
-        """Convenience factory method deriving MooneyRivlinParameters from isotropic elasticity."""
-        inst = cls()
-        inst.set_from_isotropic(params=params, ratio_c10=ratio_c10)
-        return inst
-
     def _check_initialized(self) -> None:
         if self._c10 is None:
             raise ValueError("MooneyRivlinParameters instance is uninitialized.")
@@ -537,32 +513,6 @@ class YeohParameters:
             bulk_modulus=params.bulk_modulus,
             mass_density=params.mass_density,
         )
-
-    @classmethod
-    def from_constants(
-        cls,
-        c10: float,
-        c20: float,
-        c30: float,
-        bulk_modulus: float,
-        mass_density: float,
-    ) -> YeohParameters:
-        """Convenience factory method creating initialized YeohParameters."""
-        inst = cls()
-        inst.set_from_constants(c10=c10, c20=c20, c30=c30, bulk_modulus=bulk_modulus, mass_density=mass_density)
-        return inst
-
-    @classmethod
-    def from_isotropic(
-        cls,
-        params: IsotropicElasticParameters,
-        c20: float = 0.0,
-        c30: float = 0.0,
-    ) -> YeohParameters:
-        """Convenience factory method deriving YeohParameters from isotropic elasticity."""
-        inst = cls()
-        inst.set_from_isotropic(params=params, c20=c20, c30=c30)
-        return inst
 
     def _check_initialized(self) -> None:
         if self._c10 is None:
@@ -767,73 +717,45 @@ class OgdenParameters:
             mass_density=params.mass_density,
         )
 
-    @classmethod
-    def from_constants(
-        cls,
-        mu: Sequence[float],
-        alpha: Sequence[float],
-        bulk_modulus: float,
-        mass_density: float,
-    ) -> OgdenParameters:
-        """Convenience factory method creating initialized OgdenParameters."""
-        inst = cls()
-        inst.set_from_constants(mu=mu, alpha=alpha, bulk_modulus=bulk_modulus, mass_density=mass_density)
-        return inst
-
-    @classmethod
-    def from_isotropic(
-        cls,
-        params: IsotropicElasticParameters,
-        order: int = 1,
-        alpha: Sequence[float] | None = None,
-        weights: Sequence[float] | None = None,
-    ) -> OgdenParameters:
-        """Convenience factory method deriving OgdenParameters from isotropic elasticity."""
-        inst = cls()
-        inst.set_from_isotropic(params=params, order=order, alpha=alpha, weights=weights)
-        return inst
-
-    @classmethod
-    def from_brain_parenchyma(
-        cls,
+    def set_from_brain_parenchyma(
+        self,
         bulk_modulus: float,
         mass_density: float,
         order: int = 1,
-    ) -> OgdenParameters:
+    ) -> None:
         """
         Brain parenchyma soft tissue model (Miller & Chinzei 2002).
         Captures tension-compression asymmetry: mu1 = -842.0 Pa, alpha1 = -4.7 (mu1 * alpha1 > 0).
         """
         if order == 1:
-            return cls.from_constants(
+            self.set_from_constants(
                 mu=[-842.0],
                 alpha=[-4.7],
                 bulk_modulus=bulk_modulus,
                 mass_density=mass_density,
             )
         elif order == 2:
-            return cls.from_constants(
+            self.set_from_constants(
                 mu=[-842.0, 420.0],
                 alpha=[-4.7, 2.0],
                 bulk_modulus=bulk_modulus,
                 mass_density=mass_density,
             )
         else:
-            return cls.from_constants(
+            self.set_from_constants(
                 mu=[-842.0, 420.0, 100.0],
                 alpha=[-4.7, 2.0, 5.0],
                 bulk_modulus=bulk_modulus,
                 mass_density=mass_density,
             )
 
-    @classmethod
-    def from_rubber(
-        cls,
+    def set_from_rubber(
+        self,
         bulk_modulus: float,
         mass_density: float,
-    ) -> OgdenParameters:
+    ) -> None:
         """Classical 3-term Ogden (1972) rubber parameters."""
-        return cls.from_constants(
+        self.set_from_constants(
             mu=[6.3e5, 1.2e3, -1.0e4],
             alpha=[1.3, 5.0, -2.0],
             bulk_modulus=bulk_modulus,
@@ -1073,58 +995,13 @@ class HGOParameters:
             mass_density=params.mass_density,
         )
 
-    @classmethod
-    def from_constants(
-        cls,
-        c: float,
-        k1: float,
-        k2: float,
-        kappa: float,
-        fiber_directions: Sequence[Sequence[float]] | Sequence[float],
-        bulk_modulus: float,
-        mass_density: float,
-    ) -> HGOParameters:
-        """Convenience factory method creating initialized HGOParameters."""
-        inst = cls()
-        inst.set_from_constants(
-            c=c,
-            k1=k1,
-            k2=k2,
-            kappa=kappa,
-            fiber_directions=fiber_directions,
-            bulk_modulus=bulk_modulus,
-            mass_density=mass_density,
-        )
-        return inst
-
-    @classmethod
-    def from_isotropic(
-        cls,
-        params: IsotropicElasticParameters,
-        k1_ratio: float = 2.0,
-        k2: float = 10.0,
-        kappa: float = 0.0,
-        fiber_directions: Sequence[Sequence[float]] | Sequence[float] | None = None,
-    ) -> HGOParameters:
-        """Convenience factory method deriving HGOParameters from isotropic baseline."""
-        inst = cls()
-        inst.set_from_isotropic(
-            params=params,
-            k1_ratio=k1_ratio,
-            k2=k2,
-            kappa=kappa,
-            fiber_directions=fiber_directions,
-        )
-        return inst
-
-    @classmethod
-    def from_aorta(
-        cls,
+    def set_from_aorta(
+        self,
         bulk_modulus: float,
         mass_density: float,
         layer: str = "media",
         pitch_angle_deg: float | None = None,
-    ) -> HGOParameters:
+    ) -> None:
         """
         Human aorta arterial layer parameters (Holzapfel, Gasser, Ogden 2000, 2006).
         Two symmetric helical fiber families oriented at +/- pitch_angle relative to circumferential axis.
@@ -1155,7 +1032,7 @@ class HGOParameters:
             [float(np.cos(rad)), float(np.sin(rad)), 0.0],
             [float(np.cos(rad)), float(-np.sin(rad)), 0.0],
         ]
-        return cls.from_constants(
+        self.set_from_constants(
             c=c,
             k1=k1,
             k2=k2,
@@ -1165,13 +1042,12 @@ class HGOParameters:
             mass_density=mass_density,
         )
 
-    @classmethod
-    def from_falx_cerebri(
-        cls,
+    def set_from_falx_cerebri(
+        self,
         bulk_modulus: float,
         mass_density: float,
         primary_axis: str = "anterior_posterior",
-    ) -> HGOParameters:
+    ) -> None:
         """
         Neurosurgical dural falx / tentorium cerebelli membrane model.
         Prominent anterior-posterior longitudinal fibrous arch.
@@ -1187,7 +1063,7 @@ class HGOParameters:
         else:
             fiber_dirs = [[1.0, 0.0, 0.0]]
 
-        return cls.from_constants(
+        self.set_from_constants(
             c=c,
             k1=k1,
             k2=k2,

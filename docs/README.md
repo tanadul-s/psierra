@@ -174,7 +174,7 @@ flowchart TD
   - Strict positive-definiteness preserving numerical stability and energy conservation.
 - **Sparse Non-Negative Least Squares (NNLS)**: Greedy column selection with active-set Lawson-Hanson solver.
 - **Hyper-Reduced Obstacle Contact**: reduced penalty contact on the reconstructed surface, $\boldsymbol{f}_r = -\boldsymbol{\Phi}_s^T\nabla E$, $\boldsymbol{K}_r = \boldsymbol{\Phi}_s^T\nabla^2E\,\boldsymbol{\Phi}_s$; no multipliers (see [Chapter 12](12_contact_mechanics_contracts_and_baselines.md), Section 8).
-- Implementation map: [`ECSWTrainer`](../src/psierra/hyperreduction/ecsw.py), [`HyperReducedECSWModel`](../src/psierra/hyperreduction/model.py), [`HyperReducedDEIMModel`](../src/psierra/hyperreduction/deim.py), [`HyperReducedStaticSolver`](../src/psierra/hyperreduction/solver.py), [`HyperReducedDynamicSolver`](../src/psierra/hyperreduction/solver.py), [`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py).
+- Implementation map: [`ECSWOptimizer`](../src/psierra/hyperreduction/ecsw.py), [`HyperReducedECSWModel`](../src/psierra/hyperreduction/ecsw_model.py), [`HyperReducedDEIMModel`](../src/psierra/hyperreduction/deim_model.py), [`HyperReducedStaticSolver`](../src/psierra/hyperreduction/static.py), [`HyperReducedDynamicSolver`](../src/psierra/hyperreduction/dynamic.py), [`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py).
 
 ### 10. [Inverse FEM (iFEM), Constitutive Calibration & Stress-Free Inversion](10_inverse_fem_and_parameter_identification.md)
 - **Variational Shape Sensing iFEM**:

@@ -58,7 +58,7 @@ from psierra.hyperreduction.contact_ecsw import (
     ContactAwareECSWTrainingMatrix,
     ContactAwareHyperReducedModel,
 )
-from psierra.hyperreduction.solver import HyperReducedStaticSolver
+from psierra.hyperreduction.static import HyperReducedStaticSolver
 from psierra.material import IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
 from psierra.reduction.basis import EnrichedPODBasis

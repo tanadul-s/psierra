@@ -101,7 +101,8 @@ def neohookean_material() -> NeoHookean:
 @pytest.fixture
 def mooney_rivlin_material() -> MooneyRivlin:
     """Soft elastomer Mooney-Rivlin material."""
-    params = MooneyRivlinParameters.from_constants(
+    params = MooneyRivlinParameters()
+    params.set_from_constants(
         c10=2.0e3,
         c01=0.5e3,
         bulk_modulus=100.0e3,
@@ -113,7 +114,8 @@ def mooney_rivlin_material() -> MooneyRivlin:
 @pytest.fixture
 def yeoh_material() -> Yeoh:
     """Soft biological tissue Yeoh material with strain-stiffening."""
-    params = YeohParameters.from_constants(
+    params = YeohParameters()
+    params.set_from_constants(
         c10=2.5e3,
         c20=-0.2e3,
         c30=0.5e3,

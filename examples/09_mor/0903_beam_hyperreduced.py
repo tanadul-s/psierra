@@ -40,13 +40,11 @@ from psierra.domain import SolidDomain
 from psierra.domain.base import Domain
 from psierra.element import Tet4TotalLagrangian
 from psierra.exchange import SimulationWriter
-from psierra.hyperreduction.deim import (
-    ForceSnapshotManager,
-    HyperReducedDEIMModel,
-)
+from psierra.hyperreduction.deim_model import HyperReducedDEIMModel
+from psierra.hyperreduction.dynamic import HyperReducedDynamicSolver
 from psierra.hyperreduction.ecsw import ECSWOptimizer, ECSWTrainingMatrix
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import HyperReducedDynamicSolver
+from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.snapshots import ForceSnapshotManager
 from psierra.material import IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
 from psierra.reduction import SnapshotManager

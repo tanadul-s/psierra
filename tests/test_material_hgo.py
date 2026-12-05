@@ -22,7 +22,8 @@ class TestHGOParameters:
     """Validates HGO parameter representations, derivations, presets, and safety bounds."""
 
     def test_constants_initialization(self) -> None:
-        params = HGOParameters.from_constants(
+        params = HGOParameters()
+        params.set_from_constants(
             c=15.0e3,
             k1=300.0e3,
             k2=25.0,
@@ -47,7 +48,8 @@ class TestHGOParameters:
         iso = IsotropicElasticParameters()
         iso.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1100e-6)
 
-        hgo_params = HGOParameters.from_isotropic(
+        hgo_params = HGOParameters()
+        hgo_params.set_from_isotropic(
             iso,
             k1_ratio=3.0,
             k2=15.0,
@@ -62,7 +64,8 @@ class TestHGOParameters:
     def test_aorta_presets(self) -> None:
         # Test all 3 anatomical layers: media, adventitia, intima
         for layer in ["media", "adventitia", "intima"]:
-            params = HGOParameters.from_aorta(
+            params = HGOParameters()
+            params.set_from_aorta(
                 bulk_modulus=500.0e3,
                 mass_density=1060.0,
                 layer=layer,
@@ -78,7 +81,8 @@ class TestHGOParameters:
             assert np.isclose(v1[1], -v2[1])
 
     def test_falx_cerebri_preset(self) -> None:
-        params = HGOParameters.from_falx_cerebri(bulk_modulus=10.0e6, mass_density=1040.0)
+        params = HGOParameters()
+        params.set_from_falx_cerebri(bulk_modulus=10.0e6, mass_density=1040.0)
         assert params.n_fiber_families == 1
         assert np.allclose(params.fiber_directions[0], [0.0, 1.0, 0.0])
         assert params.c > 0.0
@@ -86,19 +90,19 @@ class TestHGOParameters:
 
     def test_invalid_parameters_raise(self) -> None:
         with pytest.raises(ValueError, match="matrix modulus c must be positive"):
-            HGOParameters.from_constants(-10.0, 100.0, 10.0, 0.1, [[1, 0, 0]], 5000.0, 1000.0)
+            HGOParameters().set_from_constants(-10.0, 100.0, 10.0, 0.1, [[1, 0, 0]], 5000.0, 1000.0)
 
         with pytest.raises(ValueError, match="k1 must be non-negative"):
-            HGOParameters.from_constants(10.0, -100.0, 10.0, 0.1, [[1, 0, 0]], 5000.0, 1000.0)
+            HGOParameters().set_from_constants(10.0, -100.0, 10.0, 0.1, [[1, 0, 0]], 5000.0, 1000.0)
 
         with pytest.raises(ValueError, match="k2 must be positive"):
-            HGOParameters.from_constants(10.0, 100.0, -5.0, 0.1, [[1, 0, 0]], 5000.0, 1000.0)
+            HGOParameters().set_from_constants(10.0, 100.0, -5.0, 0.1, [[1, 0, 0]], 5000.0, 1000.0)
 
         with pytest.raises(ValueError, match="dispersion kappa must satisfy"):
-            HGOParameters.from_constants(10.0, 100.0, 10.0, 0.45, [[1, 0, 0]], 5000.0, 1000.0)
+            HGOParameters().set_from_constants(10.0, 100.0, 10.0, 0.45, [[1, 0, 0]], 5000.0, 1000.0)
 
         with pytest.raises(ValueError, match="cannot be zero vector"):
-            HGOParameters.from_constants(10.0, 100.0, 10.0, 0.1, [[0, 0, 0]], 5000.0, 1000.0)
+            HGOParameters().set_from_constants(10.0, 100.0, 10.0, 0.1, [[0, 0, 0]], 5000.0, 1000.0)
 
 
 class TestHGOMaterial:
@@ -106,7 +110,8 @@ class TestHGOMaterial:
 
     @pytest.mark.parametrize("vol_model", ["log", "quadratic"])
     def test_zero_stress_at_reference_state(self, vol_model: str) -> None:
-        params = HGOParameters.from_aorta(bulk_modulus=500.0e3, mass_density=1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(bulk_modulus=500.0e3, mass_density=1060.0)
         mat = HGO(params, volumetric_model=vol_model)  # type: ignore[arg-type]
 
         F_identity = np.eye(3, dtype=np.float64)
@@ -117,7 +122,8 @@ class TestHGOMaterial:
 
     def test_tangent_at_reference_matches_ground_matrix(self) -> None:
         """At reference state (fibers unloaded E_bar=0), tangent must match isotropic matrix."""
-        params = HGOParameters.from_aorta(bulk_modulus=500.0e3, mass_density=1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(bulk_modulus=500.0e3, mass_density=1060.0)
         mat = HGO(params)
 
         F_identity = np.eye(3, dtype=np.float64)
@@ -138,7 +144,8 @@ class TestHGOMaterial:
         Verifies that analytical 4th-order tangent elasticity matrix C matches numerical
         differentiation of 2nd PK stress S with respect to Green-Lagrange strain E.
         """
-        params = HGOParameters.from_aorta(
+        params = HGOParameters()
+        params.set_from_aorta(
             bulk_modulus=500.0e3,
             mass_density=1060.0,
             pitch_angle_deg=35.0,
@@ -199,7 +206,8 @@ class TestHGOMaterial:
         Verifies tension-only activation: under compression along the fiber axis,
         collagen fibers buckle with zero load-bearing and stress matches pure matrix.
         """
-        params = HGOParameters.from_constants(
+        params = HGOParameters()
+        params.set_from_constants(
             c=10.0e3,
             k1=500.0e3,
             k2=30.0,
@@ -230,7 +238,8 @@ class TestHGOMaterial:
         Verifies strong anisotropic stiffening: stretch along fiber direction (X)
         produces much higher stress than stretch perpendicular to fiber direction (Y).
         """
-        params = HGOParameters.from_constants(
+        params = HGOParameters()
+        params.set_from_constants(
             c=10.0e3,
             k1=200.0e3,
             k2=10.0,
@@ -253,7 +262,8 @@ class TestHGOMaterial:
         assert S_fiber[0, 0] > 5.0 * S_trans[1, 1]
 
     def test_element_inversion_raises(self) -> None:
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         mat = HGO(params)
 
         F_inverted = np.diag([1.0, 1.0, -0.5])
@@ -298,7 +308,8 @@ class TestHGOElementIntegration:
         )
 
     def test_tet4_total_lagrangian_integration(self, tet4_nodes: np.ndarray) -> None:
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         mat = HGO(params)
         elem = Tet4TotalLagrangian(mat)
 
@@ -315,7 +326,8 @@ class TestHGOElementIntegration:
         assert not np.isnan(f_int).any()
 
     def test_tet4_updated_lagrangian_integration(self, tet4_nodes: np.ndarray) -> None:
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         mat = HGO(params)
         elem = Tet4UpdatedLagrangian(mat)
 
@@ -329,7 +341,8 @@ class TestHGOElementIntegration:
         assert np.allclose(K, K.T, atol=1e-8)
 
     def test_tet4_fbar_locking_free_integration(self, tet4_nodes: np.ndarray) -> None:
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         mat = HGO(params)
         elem = Tet4Fbar(mat)
 
@@ -343,7 +356,8 @@ class TestHGOElementIntegration:
         assert np.allclose(K, K.T, atol=1e-8)
 
     def test_tet10_total_lagrangian_integration(self, tet10_nodes: np.ndarray) -> None:
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         mat = HGO(params)
         elem = Tet10TotalLagrangian(mat)
 
@@ -357,7 +371,8 @@ class TestHGOElementIntegration:
         assert np.allclose(K, K.T, atol=1e-8)
 
     def test_tet4_corotational_integration(self, tet4_nodes: np.ndarray) -> None:
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         mat = HGO(params)
         elem = Tet4Corotational(mat)
 
@@ -372,7 +387,8 @@ class TestHGOElementIntegration:
 
     def test_viscoelastic_hgo_wrapper(self) -> None:
         """Verifies HGO anisotropic hyperelastic base material wrapped by viscoelastic Prony series."""
-        params = HGOParameters.from_aorta(500.0e3, 1060.0)
+        params = HGOParameters()
+        params.set_from_aorta(500.0e3, 1060.0)
         hgo = HGO(params)
 
         prony_terms = [PronyTerm(relative_modulus=0.4, relaxation_time=0.1)]

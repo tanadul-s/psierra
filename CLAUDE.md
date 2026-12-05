@@ -180,7 +180,7 @@ Complex coupled multiphysics must keep this stepped workflow.
 `contact/` (`surface`, `distance`, `barrier`, `broadphase`, `ccd`, `friction`, `obstacle`, `model` with `SurfaceContact` / `ObstacleContact`) ·
 `verification/` (Hertz analytical solutions) ·
 `domain/` · `element/` · `material/` · `mesh/` · `mesher/` · `multibody/` ·
-`reduction/` (POD) · `hyperreduction/` (DEIM, ECSW, reduced contact in `contact.py` and `contact_ecsw.py`) · `inverse/` (iFEM) ·
+`reduction/` (POD) · `hyperreduction/` (DEIM in `deim.py`, `deim_model.py`, `snapshots.py`; ECSW in `ecsw.py`, `ecsw_model.py`; solvers in `static.py`, `dynamic.py`, `dynamic_relaxation.py`, `quasi_static.py`; reduced contact in `contact.py` and `contact_ecsw.py`) · `inverse/` (iFEM) ·
 `solver/` · `damping/` · `exchange/` (HDF5/XDMF/VTK output) · `utility/`.
 
 ### Commands

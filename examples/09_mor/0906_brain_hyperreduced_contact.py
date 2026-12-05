@@ -71,13 +71,14 @@ from psierra.domain import CoupledSolidShellDomain, ShellDomain, SolidDomain
 from psierra.element import Shell3Corotational, Tet4TotalLagrangian
 from psierra.exchange import SimulationWriter
 from psierra.hyperreduction.contact import ReducedObstacleContact
+from psierra.hyperreduction.dynamic import HyperReducedDynamicSolver
 from psierra.hyperreduction.ecsw import (
     ECSWOptimizer,
     ECSWTrainingMatrix,
     ReducedIntegrationDomain,
 )
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import HyperReducedDynamicSolver, HyperReducedStaticSolver
+from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.static import HyperReducedStaticSolver
 from psierra.material import IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
 from psierra.reduction import PODBasis

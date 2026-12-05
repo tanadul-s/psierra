@@ -96,7 +96,7 @@ For static deflection analysis, parameter sweeps, and haptic force feedback quer
 $$\boldsymbol{K}_r \boldsymbol{u}_r = \boldsymbol{f}_r$$
 are pre-factorized via dense Cholesky decomposition $\boldsymbol{L}_{K, r} \boldsymbol{L}_{K, r}^T = \boldsymbol{K}_r$ once. The reduced static displacement is evaluated via a single back-substitution:
 $$\boldsymbol{u}_r = \boldsymbol{L}_{K, r}^{-T} \boldsymbol{L}_{K, r}^{-1} \boldsymbol{f}_r$$
-executing in $< 1\ \mu\text{s}$ ($> 1{,}000{,}000\text{ Hz}$), implemented in [`ReducedLinearStaticSolver`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/solver.py).
+executing in $< 1\ \mu\text{s}$ ($> 1{,}000{,}000\text{ Hz}$), implemented in [`ReducedLinearStaticSolver`](../src/psierra/reduction/solver.py).
 
 ---
 
@@ -149,15 +149,15 @@ The architecture enforces strict decoupling between high-cost offline preparatio
 
 | Mathematical Concept | Mathematical Formulation | Source File | Class / Method |
 | :--- | :--- | :--- | :--- |
-| **Snapshot Collection** | $\boldsymbol{S} = [\boldsymbol{u}_1, \dots, \boldsymbol{u}_m]$ | [`psierra/reduction/snapshots.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/snapshots.py) | `SnapshotManager.add_snapshot()` |
-| **`.npz` Auto-Caching** | $\texttt{np.savez\_compressed} \longleftrightarrow \texttt{np.load}$ | [`psierra/reduction/snapshots.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/snapshots.py) | `SnapshotManager.get_or_compute()` |
-| **Thin SVD & Truncation** | $\boldsymbol{S} = \boldsymbol{U}\boldsymbol{\Sigma}\boldsymbol{V}^T, \quad E(r) \ge \eta$ | [`psierra/reduction/snapshots.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/snapshots.py) | `SnapshotManager.compute_basis()` |
-| **POD Basis Container** | $\boldsymbol{\Phi} \in \mathbb{R}^{n \times r}, \quad \boldsymbol{\Phi}^T \boldsymbol{\Phi} = \boldsymbol{I}_r$ | [`psierra/reduction/basis.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/basis.py) | `PODBasis` |
-| **Surface Sub-Basis** | $\boldsymbol{\Phi}_{\text{surf}} = \boldsymbol{\Phi}[\text{surf\_dofs}, :]$ | [`psierra/reduction/basis.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/basis.py) | `SurfacePODBasis.reconstruct_surface_displacement()` |
-| **Galerkin Operator Projection** | $\boldsymbol{K}_r = \boldsymbol{\Phi}_f^T \boldsymbol{K}_{ff} \boldsymbol{\Phi}_f, \quad \boldsymbol{M}_r = \boldsymbol{\Phi}_f^T \boldsymbol{M}_{ff} \boldsymbol{\Phi}_f$ | [`psierra/reduction/model.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/model.py) | `ReducedLinearModel.from_domain()` |
-| **Dense Cholesky Dynamic Step** | $\boldsymbol{u}_{r, n+1} = \boldsymbol{K}_{\text{eff}, r}^{-1} \boldsymbol{f}_{\text{eff}}$ | [`psierra/reduction/solver.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/solver.py) | `ReducedLinearDynamicSolver.step()` |
-| **Dense Cholesky Static Solve** | $\boldsymbol{u}_r = \boldsymbol{K}_r^{-1} \boldsymbol{f}_r$ | [`psierra/reduction/solver.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/solver.py) | `ReducedLinearStaticSolver.solve()` |
-| **Initial Dynamic Equilibrium** | $\boldsymbol{M}_r \boldsymbol{a}_{r, 0} = \boldsymbol{f}_r - \boldsymbol{K}_r \boldsymbol{u}_0 - \boldsymbol{C}_r \boldsymbol{v}_0$ | [`psierra/reduction/solver.py`](file:///home/tanadul/Workspace/project-sierra/psierra/src/psierra/reduction/solver.py) | `ReducedLinearDynamicSolver._init_equilibrium_acceleration()` |
+| **Snapshot Collection** | $\boldsymbol{S} = [\boldsymbol{u}_1, \dots, \boldsymbol{u}_m]$ | [`psierra/reduction/snapshots.py`](../src/psierra/reduction/snapshots.py) | `SnapshotManager.add_snapshot()` |
+| **`.npz` Auto-Caching** | $\texttt{np.savez\_compressed} \longleftrightarrow \texttt{np.load}$ | [`psierra/reduction/snapshots.py`](../src/psierra/reduction/snapshots.py) | `SnapshotManager.get_or_compute()` |
+| **Thin SVD & Truncation** | $\boldsymbol{S} = \boldsymbol{U}\boldsymbol{\Sigma}\boldsymbol{V}^T, \quad E(r) \ge \eta$ | [`psierra/reduction/snapshots.py`](../src/psierra/reduction/snapshots.py) | `SnapshotManager.compute_basis()` |
+| **POD Basis Container** | $\boldsymbol{\Phi} \in \mathbb{R}^{n \times r}, \quad \boldsymbol{\Phi}^T \boldsymbol{\Phi} = \boldsymbol{I}_r$ | [`psierra/reduction/basis.py`](../src/psierra/reduction/basis.py) | `PODBasis` |
+| **Surface Sub-Basis** | $\boldsymbol{\Phi}_{\text{surf}} = \boldsymbol{\Phi}[\text{surf\_dofs}, :]$ | [`psierra/reduction/basis.py`](../src/psierra/reduction/basis.py) | `SurfacePODBasis.reconstruct_surface_displacement()` |
+| **Galerkin Operator Projection** | $\boldsymbol{K}_r = \boldsymbol{\Phi}_f^T \boldsymbol{K}_{ff} \boldsymbol{\Phi}_f, \quad \boldsymbol{M}_r = \boldsymbol{\Phi}_f^T \boldsymbol{M}_{ff} \boldsymbol{\Phi}_f$ | [`psierra/reduction/model.py`](../src/psierra/reduction/model.py) | `ReducedLinearModel.from_domain()` |
+| **Dense Cholesky Dynamic Step** | $\boldsymbol{u}_{r, n+1} = \boldsymbol{K}_{\text{eff}, r}^{-1} \boldsymbol{f}_{\text{eff}}$ | [`psierra/reduction/solver.py`](../src/psierra/reduction/solver.py) | `ReducedLinearDynamicSolver.step()` |
+| **Dense Cholesky Static Solve** | $\boldsymbol{u}_r = \boldsymbol{K}_r^{-1} \boldsymbol{f}_r$ | [`psierra/reduction/solver.py`](../src/psierra/reduction/solver.py) | `ReducedLinearStaticSolver.solve()` |
+| **Initial Dynamic Equilibrium** | $\boldsymbol{M}_r \boldsymbol{a}_{r, 0} = \boldsymbol{f}_r - \boldsymbol{K}_r \boldsymbol{u}_0 - \boldsymbol{C}_r \boldsymbol{v}_0$ | [`psierra/reduction/solver.py`](../src/psierra/reduction/solver.py) | `ReducedLinearDynamicSolver._init_equilibrium_acceleration()` |
 
 ---
 

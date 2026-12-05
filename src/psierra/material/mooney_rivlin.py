@@ -27,7 +27,8 @@ class MooneyRivlin(Material):
         parameters: MooneyRivlinParameters | IsotropicElasticParameters,
     ) -> None:
         if isinstance(parameters, IsotropicElasticParameters):
-            self._parameters = MooneyRivlinParameters.from_isotropic(parameters)
+            self._parameters = MooneyRivlinParameters()
+            self._parameters.set_from_isotropic(parameters)
         elif isinstance(parameters, MooneyRivlinParameters):
             self._parameters = parameters
         else:

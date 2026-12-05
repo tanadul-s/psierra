@@ -344,37 +344,20 @@ class XdmfWriter:
         """
         Writes a full binary restart checkpoint into the HDF5 archive.
         """
-        if domain is not None:
-            checkpoint = SimulationCheckpoint.from_domain(
-                domain=domain,
-                step=step,
-                time=time,
-                dt=dt,
-                f_ext=f_ext,
-                metadata=metadata,
-            )
-        else:
-            if u is None or v is None or a is None:
-                raise ValueError("Must provide either 'domain' or 'u', 'v', 'a' explicitly.")
-            checkpoint = SimulationCheckpoint(
-                step=step,
-                time=time,
-                dt=dt,
-                u=np.asarray(u, dtype=np.float64),
-                v=np.asarray(v, dtype=np.float64),
-                a=np.asarray(a, dtype=np.float64),
-                history_variables=history_variables if history_variables is not None else {},
-                f_ext=f_ext,
-                metadata=metadata if metadata is not None else {},
-            )
+        checkpoint = SimulationCheckpoint.from_state(
+            step=step,
+            time=time,
+            dt=dt,
+            domain=domain,
+            u=u,
+            v=v,
+            a=a,
+            history_variables=history_variables,
+            f_ext=f_ext,
+            metadata=metadata,
+        )
 
-        # Write to latest and historical step checkpoint
-        ckpt_grp = self.h5_file.require_group("checkpoints")
-        latest_grp = ckpt_grp.require_group("latest")
-        step_grp = ckpt_grp.require_group(f"checkpoint_{step:06d}")
-
-        checkpoint.to_hdf5(latest_grp)
-        checkpoint.to_hdf5(step_grp)
+        checkpoint.to_archive(self.h5_file)
         self.h5_file.flush()
         return checkpoint
 
@@ -387,18 +370,7 @@ class XdmfWriter:
         step : int, optional
             Step index to read. If None, reads the latest checkpoint.
         """
-        ckpt_grp = self.h5_file.require_group("checkpoints")
-        if step is None:
-            if "latest" not in ckpt_grp:
-                raise KeyError(f"No checkpoint found in archive '{self.h5_path}'.")
-            target_grp = ckpt_grp["latest"]
-        else:
-            key = f"checkpoint_{step:06d}"
-            if key not in ckpt_grp:
-                raise KeyError(f"Checkpoint for step {step} not found in archive '{self.h5_path}'.")
-            target_grp = ckpt_grp[key]
-
-        return SimulationCheckpoint.from_hdf5(target_grp)
+        return SimulationCheckpoint.from_archive(self.h5_file, step=step)
 
     def _write_xdmf_xml(self) -> None:
         """Generates standard XDMF 3.0 XML pointing to the single HDF5 archive."""

@@ -166,7 +166,8 @@ class TestMooneyRivlinParameters:
     """Validates Mooney-Rivlin material parameter container and conversions."""
 
     def test_constants_and_properties(self) -> None:
-        params = MooneyRivlinParameters.from_constants(
+        params = MooneyRivlinParameters()
+        params.set_from_constants(
             c10=3000.0,
             c01=1000.0,
             bulk_modulus=50000.0,
@@ -184,7 +185,8 @@ class TestMooneyRivlinParameters:
         iso = IsotropicElasticParameters()
         iso.set_from_youngs_poisson(100e3, 0.4, 1000.0)
 
-        mr_params = MooneyRivlinParameters.from_isotropic(iso, ratio_c10=0.7)
+        mr_params = MooneyRivlinParameters()
+        mr_params.set_from_isotropic(iso, ratio_c10=0.7)
         assert np.isclose(mr_params.shear_modulus, iso.shear_modulus)
         assert np.isclose(mr_params.bulk_modulus, iso.bulk_modulus)
         assert np.isclose(mr_params.c10, 0.7 * 0.5 * iso.shear_modulus)
@@ -192,18 +194,21 @@ class TestMooneyRivlinParameters:
 
     def test_invalid_parameters_raise(self) -> None:
         with pytest.raises(ValueError, match="Sum.*must be positive"):
-            MooneyRivlinParameters.from_constants(c10=-2000.0, c01=1000.0, bulk_modulus=10000.0, mass_density=1000.0)
+            MooneyRivlinParameters().set_from_constants(
+                c10=-2000.0, c01=1000.0, bulk_modulus=10000.0, mass_density=1000.0
+            )
         with pytest.raises(ValueError, match="Bulk modulus must be positive"):
-            MooneyRivlinParameters.from_constants(c10=1000.0, c01=500.0, bulk_modulus=-100.0, mass_density=1000.0)
+            MooneyRivlinParameters().set_from_constants(c10=1000.0, c01=500.0, bulk_modulus=-100.0, mass_density=1000.0)
         with pytest.raises(ValueError, match="Mass density must be positive"):
-            MooneyRivlinParameters.from_constants(c10=1000.0, c01=500.0, bulk_modulus=10000.0, mass_density=-10.0)
+            MooneyRivlinParameters().set_from_constants(c10=1000.0, c01=500.0, bulk_modulus=10000.0, mass_density=-10.0)
 
 
 class TestYeohParameters:
     """Validates Yeoh material parameter container and conversions."""
 
     def test_constants_and_properties(self) -> None:
-        params = YeohParameters.from_constants(
+        params = YeohParameters()
+        params.set_from_constants(
             c10=4000.0,
             c20=-300.0,
             c30=150.0,
@@ -221,7 +226,8 @@ class TestYeohParameters:
         iso = IsotropicElasticParameters()
         iso.set_from_youngs_poisson(100e3, 0.45, 1000.0)
 
-        yeoh_params = YeohParameters.from_isotropic(iso, c20=-100.0, c30=50.0)
+        yeoh_params = YeohParameters()
+        yeoh_params.set_from_isotropic(iso, c20=-100.0, c30=50.0)
         assert np.isclose(yeoh_params.shear_modulus, iso.shear_modulus)
         assert np.isclose(yeoh_params.bulk_modulus, iso.bulk_modulus)
         assert np.isclose(yeoh_params.c10, 0.5 * iso.shear_modulus)
@@ -230,9 +236,9 @@ class TestYeohParameters:
 
     def test_invalid_parameters_raise(self) -> None:
         with pytest.raises(ValueError, match="c10 must be positive"):
-            YeohParameters.from_constants(c10=-100.0, c20=0.0, c30=0.0, bulk_modulus=10000.0, mass_density=1000.0)
+            YeohParameters().set_from_constants(c10=-100.0, c20=0.0, c30=0.0, bulk_modulus=10000.0, mass_density=1000.0)
         with pytest.raises(ValueError, match="Bulk modulus must be positive"):
-            YeohParameters.from_constants(c10=1000.0, c20=0.0, c30=0.0, bulk_modulus=-10.0, mass_density=1000.0)
+            YeohParameters().set_from_constants(c10=1000.0, c20=0.0, c30=0.0, bulk_modulus=-10.0, mass_density=1000.0)
 
 
 class TestMooneyRivlinMaterial:
@@ -257,7 +263,8 @@ class TestMooneyRivlinMaterial:
         iso.set_from_youngs_poisson(50e3, 0.45, 1000.0)
         neo = NeoHookean(iso)
 
-        mr_params = MooneyRivlinParameters.from_constants(
+        mr_params = MooneyRivlinParameters()
+        mr_params.set_from_constants(
             c10=0.5 * iso.shear_modulus,
             c01=0.0,
             bulk_modulus=iso.bulk_modulus,
@@ -355,7 +362,8 @@ class TestYeohMaterial:
         iso.set_from_youngs_poisson(50e3, 0.45, 1000.0)
         neo = NeoHookean(iso)
 
-        yeoh_params = YeohParameters.from_constants(
+        yeoh_params = YeohParameters()
+        yeoh_params.set_from_constants(
             c10=0.5 * iso.shear_modulus,
             c20=0.0,
             c30=0.0,
@@ -386,13 +394,13 @@ class TestYeohMaterial:
         c10 = 2000.0
 
         # Baseline NeoHookean (equivalent to Yeoh with c20=c30=0)
-        neo_params = YeohParameters.from_constants(c10=c10, c20=0.0, c30=0.0, bulk_modulus=bulk, mass_density=rho)
+        neo_params = YeohParameters()
+        neo_params.set_from_constants(c10=c10, c20=0.0, c30=0.0, bulk_modulus=bulk, mass_density=rho)
         mat_neo = Yeoh(neo_params)
 
         # Stiffening Yeoh (c30 > 0)
-        stiff_params = YeohParameters.from_constants(
-            c10=c10, c20=-100.0, c30=500.0, bulk_modulus=bulk, mass_density=rho
-        )
+        stiff_params = YeohParameters()
+        stiff_params.set_from_constants(c10=c10, c20=-100.0, c30=500.0, bulk_modulus=bulk, mass_density=rho)
         mat_stiff = Yeoh(stiff_params)
 
         # Large unconstrained uniaxial stretch lambda = 1.6

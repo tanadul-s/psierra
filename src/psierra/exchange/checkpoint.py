@@ -157,19 +157,73 @@ class SimulationCheckpoint:
             raise FileNotFoundError(f"Could not locate an HDF5 checkpoint archive at '{path}'.")
 
         with h5py.File(candidate_h5, "r") as h5f:
-            if "checkpoints" not in h5f:
-                raise KeyError(f"No 'checkpoints' group found in '{candidate_h5}'.")
-            ckpt_grp = h5f["checkpoints"]
-            if step is None:
-                if "latest" not in ckpt_grp:
-                    raise KeyError(f"No 'latest' checkpoint found in '{candidate_h5}'.")
-                target = ckpt_grp["latest"]
-            else:
-                key = f"checkpoint_{step:06d}"
-                if key not in ckpt_grp:
-                    raise KeyError(f"Checkpoint for step {step} not found in '{candidate_h5}'.")
-                target = ckpt_grp[key]
-            return cls.from_hdf5(target)
+            return cls.from_archive(h5f, step=step)
+
+    @classmethod
+    def from_archive(cls, h5: h5py.File | h5py.Group, step: int | None = None) -> SimulationCheckpoint:
+        """
+        Reads a checkpoint from the ``checkpoints`` group of an open HDF5 archive.
+
+        Layout (written by ``to_archive``): ``checkpoints/latest`` and ``checkpoints/checkpoint_{step:06d}``.
+
+        Parameters:
+        -----------
+        h5 : h5py.File or h5py.Group
+            Open archive (or group) holding the ``checkpoints`` group.
+        step : int, optional
+            Step index to read. If None, reads the latest checkpoint.
+        """
+        source = getattr(getattr(h5, "file", None), "filename", "<hdf5>")
+        if "checkpoints" not in h5:
+            raise KeyError(f"No 'checkpoints' group found in '{source}'.")
+        ckpt_grp = h5["checkpoints"]
+        key = "latest" if step is None else f"checkpoint_{step:06d}"
+        if key not in ckpt_grp:
+            which = "latest checkpoint" if step is None else f"checkpoint for step {step}"
+            raise KeyError(f"No {which} found in '{source}'.")
+        return cls.from_hdf5(ckpt_grp[key])
+
+    def to_archive(self, h5: h5py.File | h5py.Group) -> None:
+        """
+        Writes this checkpoint into the ``checkpoints`` group of an open HDF5 archive,
+        both as ``latest`` and as ``checkpoint_{step:06d}`` (read back by ``from_archive``).
+        """
+        ckpt_grp = h5.require_group("checkpoints")
+        self.to_hdf5(ckpt_grp.require_group("latest"))
+        self.to_hdf5(ckpt_grp.require_group(f"checkpoint_{self.step:06d}"))
+
+    @classmethod
+    def from_state(
+        cls,
+        step: int,
+        time: float,
+        dt: float,
+        domain: Domain | None = None,
+        u: np.ndarray | None = None,
+        v: np.ndarray | None = None,
+        a: np.ndarray | None = None,
+        history_variables: dict[str, np.ndarray] | None = None,
+        f_ext: np.ndarray | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> SimulationCheckpoint:
+        """
+        Builds a checkpoint from a domain (``from_domain``) or, without a domain, from explicit u, v, a arrays.
+        """
+        if domain is not None:
+            return cls.from_domain(domain=domain, step=step, time=time, dt=dt, f_ext=f_ext, metadata=metadata)
+        if u is None or v is None or a is None:
+            raise ValueError("Must provide either 'domain' or 'u', 'v', 'a' explicitly.")
+        return cls(
+            step=step,
+            time=time,
+            dt=dt,
+            u=np.asarray(u, dtype=np.float64),
+            v=np.asarray(v, dtype=np.float64),
+            a=np.asarray(a, dtype=np.float64),
+            history_variables=history_variables if history_variables is not None else {},
+            f_ext=f_ext,
+            metadata=metadata if metadata is not None else {},
+        )
 
     @classmethod
     def from_domain(

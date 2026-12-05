@@ -16,16 +16,14 @@ from psierra.boundary.selector import select_nodes_by_plane
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
+from psierra.hyperreduction.dynamic import HyperReducedDynamicSolver
 from psierra.hyperreduction.ecsw import (
     ECSWOptimizer,
     ECSWTrainingMatrix,
     ReducedIntegrationDomain,
 )
-from psierra.hyperreduction.model import HyperReducedECSWModel
-from psierra.hyperreduction.solver import (
-    HyperReducedDynamicSolver,
-    HyperReducedStaticSolver,
-)
+from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.static import HyperReducedStaticSolver
 from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import IsotropicElasticParameters
 from psierra.mesh.volumetric import VolumetricMesh

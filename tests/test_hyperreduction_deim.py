@@ -18,12 +18,12 @@ from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.hyperreduction.deim import (
     DEIMForceBasis,
-    ForceSnapshotManager,
-    HyperReducedDEIMModel,
     greedy_deim,
     q_deim,
 )
-from psierra.hyperreduction.solver import HyperReducedDynamicSolver
+from psierra.hyperreduction.deim_model import HyperReducedDEIMModel
+from psierra.hyperreduction.dynamic import HyperReducedDynamicSolver
+from psierra.hyperreduction.snapshots import ForceSnapshotManager
 from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import IsotropicElasticParameters
 from psierra.mesh.volumetric import VolumetricMesh
@@ -357,10 +357,8 @@ class TestHyperReducedDEIMModel:
         self, cantilever_beam: tuple[SolidDomain, DirichletManager, PODBasis, np.ndarray]
     ) -> None:
         """Verifies HyperReducedStaticSolver and HyperReducedQuasiStaticSolver with DEIM."""
-        from psierra.hyperreduction.solver import (
-            HyperReducedQuasiStaticSolver,
-            HyperReducedStaticSolver,
-        )
+        from psierra.hyperreduction.quasi_static import HyperReducedQuasiStaticSolver
+        from psierra.hyperreduction.static import HyperReducedStaticSolver
 
         domain, dirichlet, pod_basis, u_snapshots = cantilever_beam
 

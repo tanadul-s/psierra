@@ -122,41 +122,36 @@ class PvdWriter:
                     smooth_to_nodes=False,
                     include_cell_data=cell_data,
                 )
-            elif hasattr(domain, "save_state"):
-                # Fallback for mock domains (e.g. SpringDomain in unit tests)
-                domain.save_state(vtu_path)
-                ugrid = None
             else:
                 mesh_src = self.mesh or getattr(domain, "mesh", None)
                 ugrid = mesh_src.ugrid.copy() if (mesh_src and hasattr(mesh_src, "ugrid")) else pv.UnstructuredGrid()
 
-            if ugrid is not None:
-                if displacement is not None:
-                    ugrid.point_data["Displacement"] = np.asarray(displacement, dtype=np.float64).reshape(-1, 3)
+            if displacement is not None:
+                ugrid.point_data["Displacement"] = np.asarray(displacement, dtype=np.float64).reshape(-1, 3)
 
-                # Velocity: attach if passed explicitly or if dynamic fields are present on domain
-                if velocity is not None:
-                    ugrid.point_data["Velocity"] = np.asarray(velocity, dtype=np.float64).reshape(-1, 3)
-                elif hasattr(domain, "v") and (
-                    np.any(domain.v != 0.0) or (hasattr(domain, "a") and np.any(domain.a != 0.0))
-                ):
-                    ugrid.point_data["Velocity"] = np.asarray(domain.v, dtype=np.float64).reshape(-1, 3)
+            # Velocity: attach if passed explicitly or if dynamic fields are present on domain
+            if velocity is not None:
+                ugrid.point_data["Velocity"] = np.asarray(velocity, dtype=np.float64).reshape(-1, 3)
+            elif hasattr(domain, "v") and (
+                np.any(domain.v != 0.0) or (hasattr(domain, "a") and np.any(domain.a != 0.0))
+            ):
+                ugrid.point_data["Velocity"] = np.asarray(domain.v, dtype=np.float64).reshape(-1, 3)
 
-                # Acceleration: attach if passed explicitly or if dynamic fields are present on domain
-                if acceleration is not None:
-                    ugrid.point_data["Acceleration"] = np.asarray(acceleration, dtype=np.float64).reshape(-1, 3)
-                elif hasattr(domain, "a") and (np.any(domain.v != 0.0) or np.any(domain.a != 0.0)):
-                    ugrid.point_data["Acceleration"] = np.asarray(domain.a, dtype=np.float64).reshape(-1, 3)
+            # Acceleration: attach if passed explicitly or if dynamic fields are present on domain
+            if acceleration is not None:
+                ugrid.point_data["Acceleration"] = np.asarray(acceleration, dtype=np.float64).reshape(-1, 3)
+            elif hasattr(domain, "a") and (np.any(domain.v != 0.0) or np.any(domain.a != 0.0)):
+                ugrid.point_data["Acceleration"] = np.asarray(domain.a, dtype=np.float64).reshape(-1, 3)
 
-                if point_data:
-                    for k, v in point_data.items():
-                        ugrid.point_data[k] = np.asarray(v)
+            if point_data:
+                for k, v in point_data.items():
+                    ugrid.point_data[k] = np.asarray(v)
 
-                if cell_data and not hasattr(domain, "to_pyvista"):
-                    for k, v in cell_data.items():
-                        ugrid.cell_data[k] = np.asarray(v)
+            if cell_data and not hasattr(domain, "to_pyvista"):
+                for k, v in cell_data.items():
+                    ugrid.cell_data[k] = np.asarray(v)
 
-                ugrid.save(str(vtu_path))
+            ugrid.save(str(vtu_path))
 
         elif displacement is not None or velocity is not None or acceleration is not None:
             # Construct PyVista mesh from reference mesh geometry and displacement
@@ -228,36 +223,21 @@ class PvdWriter:
         metadata: dict[str, Any] | None = None,
     ) -> SimulationCheckpoint:
         """Writes binary checkpoint file in output directory."""
-        if domain is not None:
-            checkpoint = SimulationCheckpoint.from_domain(
-                domain=domain,
-                step=step,
-                time=time,
-                dt=dt,
-                f_ext=f_ext,
-                metadata=metadata,
-            )
-        else:
-            if u is None or v is None or a is None:
-                raise ValueError("Must provide either 'domain' or 'u', 'v', 'a' explicitly.")
-            checkpoint = SimulationCheckpoint(
-                step=step,
-                time=time,
-                dt=dt,
-                u=np.asarray(u, dtype=np.float64),
-                v=np.asarray(v, dtype=np.float64),
-                a=np.asarray(a, dtype=np.float64),
-                history_variables=history_variables if history_variables is not None else {},
-                f_ext=f_ext,
-                metadata=metadata if metadata is not None else {},
-            )
+        checkpoint = SimulationCheckpoint.from_state(
+            step=step,
+            time=time,
+            dt=dt,
+            domain=domain,
+            u=u,
+            v=v,
+            a=a,
+            history_variables=history_variables,
+            f_ext=f_ext,
+            metadata=metadata,
+        )
 
         with h5py.File(self._ckpt_file, "a") as h5f:
-            ckpt_grp = h5f.require_group("checkpoints")
-            latest_grp = ckpt_grp.require_group("latest")
-            step_grp = ckpt_grp.require_group(f"checkpoint_{step:06d}")
-            checkpoint.to_hdf5(latest_grp)
-            checkpoint.to_hdf5(step_grp)
+            checkpoint.to_archive(h5f)
         return checkpoint
 
     def read_checkpoint(self, step: int | None = None) -> SimulationCheckpoint:
@@ -265,12 +245,7 @@ class PvdWriter:
         if not self._ckpt_file.exists():
             raise FileNotFoundError(f"Checkpoint file not found at '{self._ckpt_file}'.")
         with h5py.File(self._ckpt_file, "r") as h5f:
-            ckpt_grp = h5f["checkpoints"]
-            if step is None:
-                target_grp = ckpt_grp["latest"]
-            else:
-                target_grp = ckpt_grp[f"checkpoint_{step:06d}"]
-            return SimulationCheckpoint.from_hdf5(target_grp)
+            return SimulationCheckpoint.from_archive(h5f, step=step)
 
     def close(self) -> None:
         """Flushes the .pvd manifest."""

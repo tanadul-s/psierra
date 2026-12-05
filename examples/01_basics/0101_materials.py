@@ -73,7 +73,8 @@ def main() -> None:
     mat_neo = NeoHookean(base_iso)
 
     # Model 3: Mooney-Rivlin
-    mr_params = MooneyRivlinParameters.from_constants(
+    mr_params = MooneyRivlinParameters()
+    mr_params.set_from_constants(
         c10=0.4 * (0.5 * mu0),
         c01=0.6 * (0.5 * mu0),
         bulk_modulus=k0,
@@ -82,7 +83,8 @@ def main() -> None:
     mat_mr = MooneyRivlin(mr_params)
 
     # Model 4: Yeoh (Strain-stiffening)
-    yeoh_params = YeohParameters.from_constants(
+    yeoh_params = YeohParameters()
+    yeoh_params.set_from_constants(
         c10=0.5 * mu0,
         c20=-120.0,
         c30=450.0,

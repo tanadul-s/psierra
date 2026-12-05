@@ -22,7 +22,8 @@ class TestOgdenParameters:
     """Validates Ogden parameter representations, derivations, and safety guards."""
 
     def test_order1_parameters_from_constants(self) -> None:
-        params = OgdenParameters.from_constants(
+        params = OgdenParameters()
+        params.set_from_constants(
             mu=[7777.77],
             alpha=[2.0],
             bulk_modulus=50000.0,
@@ -41,7 +42,8 @@ class TestOgdenParameters:
         iso = IsotropicElasticParameters()
         iso.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1100e-6)
 
-        ogden_params = OgdenParameters.from_isotropic(iso, order=2, alpha=[2.0, -2.0])
+        ogden_params = OgdenParameters()
+        ogden_params.set_from_isotropic(iso, order=2, alpha=[2.0, -2.0])
         assert ogden_params.order == 2
         assert np.isclose(ogden_params.shear_modulus, iso.shear_modulus)
         assert np.isclose(ogden_params.bulk_modulus, iso.bulk_modulus)
@@ -52,7 +54,8 @@ class TestOgdenParameters:
         iso = IsotropicElasticParameters()
         iso.set_from_youngs_poisson(youngs_modulus=21000.0, poissons_ratio=0.35, mass_density=1100e-6)
 
-        ogden_params = OgdenParameters.from_isotropic(iso, order=3)
+        ogden_params = OgdenParameters()
+        ogden_params.set_from_isotropic(iso, order=3)
         assert ogden_params.order == 3
         assert np.isclose(ogden_params.shear_modulus, iso.shear_modulus)
         assert np.isclose(ogden_params.bulk_modulus, iso.bulk_modulus)
@@ -60,31 +63,35 @@ class TestOgdenParameters:
         assert np.isclose(ogden_params.poissons_ratio, iso.poissons_ratio)
 
     def test_brain_parenchyma_preset(self) -> None:
-        params = OgdenParameters.from_brain_parenchyma(bulk_modulus=10000.0, mass_density=1040.0)
+        params = OgdenParameters()
+        params.set_from_brain_parenchyma(bulk_modulus=10000.0, mass_density=1040.0)
         assert params.order == 1
         assert params.shear_modulus > 0.0  # -842.0 * -4.7 > 0
         assert np.isclose(params.alpha[0], -4.7)
 
     def test_rubber_preset(self) -> None:
-        params = OgdenParameters.from_rubber(bulk_modulus=1e7, mass_density=1100.0)
+        params = OgdenParameters()
+        params.set_from_rubber(bulk_modulus=1e7, mass_density=1100.0)
         assert params.order == 3
         assert params.shear_modulus > 0.0
 
     def test_invalid_parameters_raise(self) -> None:
         with pytest.raises(ValueError, match="Length of mu.*must match"):
-            OgdenParameters.from_constants(mu=[1000.0, 500.0], alpha=[2.0], bulk_modulus=50000.0, mass_density=1000.0)
+            OgdenParameters().set_from_constants(
+                mu=[1000.0, 500.0], alpha=[2.0], bulk_modulus=50000.0, mass_density=1000.0
+            )
 
         with pytest.raises(ValueError, match="cannot be zero"):
-            OgdenParameters.from_constants(mu=[1000.0], alpha=[0.0], bulk_modulus=50000.0, mass_density=1000.0)
+            OgdenParameters().set_from_constants(mu=[1000.0], alpha=[0.0], bulk_modulus=50000.0, mass_density=1000.0)
 
         with pytest.raises(ValueError, match="positive initial shear stiffness"):
-            OgdenParameters.from_constants(mu=[-1000.0], alpha=[2.0], bulk_modulus=50000.0, mass_density=1000.0)
+            OgdenParameters().set_from_constants(mu=[-1000.0], alpha=[2.0], bulk_modulus=50000.0, mass_density=1000.0)
 
         with pytest.raises(ValueError, match="Bulk modulus must be positive"):
-            OgdenParameters.from_constants(mu=[1000.0], alpha=[2.0], bulk_modulus=-500.0, mass_density=1000.0)
+            OgdenParameters().set_from_constants(mu=[1000.0], alpha=[2.0], bulk_modulus=-500.0, mass_density=1000.0)
 
         with pytest.raises(ValueError, match="Mass density must be positive"):
-            OgdenParameters.from_constants(mu=[1000.0], alpha=[2.0], bulk_modulus=50000.0, mass_density=-10.0)
+            OgdenParameters().set_from_constants(mu=[1000.0], alpha=[2.0], bulk_modulus=50000.0, mass_density=-10.0)
 
 
 class TestOgdenMaterial:

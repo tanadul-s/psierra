@@ -47,7 +47,8 @@ class HGO(Material):
         volumetric_model: Literal["log", "quadratic"] = "log",
     ) -> None:
         if isinstance(parameters, IsotropicElasticParameters):
-            self._parameters = HGOParameters.from_isotropic(parameters)
+            self._parameters = HGOParameters()
+            self._parameters.set_from_isotropic(parameters)
         elif isinstance(parameters, HGOParameters):
             self._parameters = parameters
         else:
