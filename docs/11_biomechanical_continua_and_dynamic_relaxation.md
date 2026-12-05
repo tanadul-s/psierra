@@ -93,7 +93,7 @@ With $\boldsymbol{D}_e$ the map $\boldsymbol{u}_e \mapsto \delta\boldsymbol{F}_e
 
 $$\boldsymbol{f}_{\text{int}} = \sum_e \boldsymbol{D}_e^T\,\psi_{\boldsymbol{F},e} + \boldsymbol{L}^T\boldsymbol{\mu}, \qquad \boldsymbol{\mu} = \boldsymbol{M}^T\boldsymbol{\psi}_{\bar{J}}$$
 
-Both terms are element-local once $\boldsymbol{\mu}$ is known ([`assemble_internal_forces`](../src/psierra/element/tet4_fbar.py)).
+Both terms are element-local once $\boldsymbol{\mu}$ is known ([`assemble_internal_force_vector`](../src/psierra/element/tet4_fbar.py)).
 
 ### 3.3 Consistent tangent
 

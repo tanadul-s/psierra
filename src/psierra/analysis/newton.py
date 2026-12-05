@@ -188,7 +188,7 @@ class IncrementalPotential:
     def compute_gradient(self, u: np.ndarray) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         """g = ∇Π(u) (n_dofs,) and its parts {'internal', 'contact', 'inertia'} [F]."""
         x = self.set_state(u)
-        f_int = self.domain.assemble_internal_forces()
+        f_int = self.domain.assemble_internal_force_vector()
         f_c = np.zeros_like(f_int)
         for c in self.contacts:
             f_c += c.compute_gradient(x)

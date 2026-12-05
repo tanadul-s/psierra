@@ -97,8 +97,7 @@ class PvdWriter:
 
     def add_timestep(
         self,
-        time: float | None = None,
-        filename: str | None = None,
+        time: float = 0.0,
         domain: Domain | None = None,
         displacement: np.ndarray | None = None,
         velocity: np.ndarray | None = None,
@@ -108,20 +107,11 @@ class PvdWriter:
         step_index: int | None = None,
         part: int = 0,
         group: str = "",
-        timestep: float | None = None,
     ) -> None:
-        """
-        Exports a .vtu snapshot and registers it in the .pvd collection.
-        Supports both modern (time, domain=...) and legacy (timestep, filename=...) signatures.
-        """
-        t_val = time if time is not None else (timestep if timestep is not None else 0.0)
+        """Exports a .vtu snapshot and registers it in the .pvd collection."""
         idx = step_index if step_index is not None else self.step_count
-        if filename is not None:
-            vtu_filename = filename
-            vtu_path = self.output_dir / vtu_filename
-        else:
-            vtu_filename = f"step_{idx:05d}.vtu"
-            vtu_path = self.output_dir / vtu_filename
+        vtu_filename = f"step_{idx:05d}.vtu"
+        vtu_path = self.output_dir / vtu_filename
 
         # If a domain or field arrays are provided, export the .vtu snapshot file
         if domain is not None:
@@ -192,7 +182,7 @@ class PvdWriter:
         # Register in .pvd collection
         self.entries.append(
             {
-                "timestep": float(t_val),
+                "timestep": float(time),
                 "filename": vtu_filename,
                 "part": part,
                 "group": group,

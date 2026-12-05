@@ -11,7 +11,7 @@ Independent references used here:
   closed-form obstacle energies (plane/sphere/capsule/cylinder SDFs);
 - central finite differences of energy (gradient) and gradient (Hessian),
   compared with the *unprojected* Hessian (projection disabled by patching
-  ``_Assembly.project_psd`` with the identity, tests only);
+  ``_Assembly.clamp_psd`` with the identity, tests only);
 - conservation: every term is a function of pairwise distances only, so the
   forces must satisfy Σ f = 0 and Σ x × f = 0 exactly (up to roundoff);
 - dimensional analysis: x → λx, E → μE gives E_c → μ λ³ E_c,
@@ -275,7 +275,7 @@ def _fd_hessian(grad, x: np.ndarray, eps: float) -> np.ndarray:
 
 
 def _unprojected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(model_module._Assembly, "project_psd", staticmethod(lambda H: H))
+    monkeypatch.setattr(model_module._Assembly, "clamp_psd", staticmethod(lambda H: H))
 
 
 # ---------------------------------------------------------------------------
@@ -359,7 +359,7 @@ def test_projection_only_removes_negative_directions(name: str, alpha: float, mo
     sc = _surface_contact(surfaces, x, self_contact=self_contact, point_fraction=alpha)
     Hp = sc.compute_hessian(x).toarray()
     with monkeypatch.context() as m:
-        m.setattr(model_module._Assembly, "project_psd", staticmethod(lambda H: H))
+        m.setattr(model_module._Assembly, "clamp_psd", staticmethod(lambda H: H))
         Hr = sc.compute_hessian(x).toarray()
     scale = np.linalg.norm(Hr, 2)
     np.testing.assert_allclose(Hp, Hp.T, atol=1e-13 * scale)
@@ -376,13 +376,13 @@ def test_project_psd_kernel() -> None:
     rng = np.random.default_rng(0)
     A = rng.standard_normal((20, 12, 12))
     H = A + np.swapaxes(A, 1, 2)
-    P = model_module._Assembly.project_psd(H)
+    P = model_module._Assembly.clamp_psd(H)
     w, V = np.linalg.eigh(H)
     expected = np.einsum("nij,nj,nkj->nik", V, np.maximum(w, 0.0), V)
     np.testing.assert_allclose(P, expected, atol=1e-12)
-    np.testing.assert_allclose(model_module._Assembly.project_psd(P), P, atol=1e-11)  # idempotent
+    np.testing.assert_allclose(model_module._Assembly.clamp_psd(P), P, atol=1e-11)  # idempotent
     S = np.einsum("nij,nkj->nik", A, A)  # already PSD: unchanged
-    np.testing.assert_allclose(model_module._Assembly.project_psd(S), S, atol=1e-11)
+    np.testing.assert_allclose(model_module._Assembly.clamp_psd(S), S, atol=1e-11)
 
 
 def _momentum(g: np.ndarray, x: np.ndarray, origin: np.ndarray) -> tuple[float, float]:

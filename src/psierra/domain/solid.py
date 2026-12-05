@@ -215,7 +215,7 @@ class SolidDomain(Domain):
             total_dofs=self.mesh.n_dofs,
         )
 
-    def assemble_internal_forces(self) -> np.ndarray:
+    def assemble_internal_force_vector(self) -> np.ndarray:
         """
         Assembles the nonlinear internal force vector f_int(u) using Total Lagrangian formulation.
 
@@ -223,8 +223,8 @@ class SolidDomain(Domain):
         --------
         f_int : np.ndarray of shape (n_dofs,)
         """
-        if hasattr(self.element, "assemble_internal_forces"):
-            return self.element.assemble_internal_forces(self.mesh, self.displacement)
+        if hasattr(self.element, "assemble_internal_force_vector"):
+            return self.element.assemble_internal_force_vector(self.mesh, self.displacement)
 
         if hasattr(self.element, "prepare_for_assembly"):
             self.element.prepare_for_assembly(self.mesh, self.displacement)
@@ -250,10 +250,6 @@ class SolidDomain(Domain):
             element_dofs=self._element_dofs,
             total_dofs=self.mesh.n_dofs,
         )
-
-    def assemble_internal_force_vector(self) -> np.ndarray:
-        """Alias for assemble_internal_forces."""
-        return self.assemble_internal_forces()
 
     def assemble_tangent_stiffness_matrix(self) -> spsp.csr_matrix:
         """

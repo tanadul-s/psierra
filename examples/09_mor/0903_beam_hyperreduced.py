@@ -205,7 +205,7 @@ def run_simulation(args: argparse.Namespace) -> None:
             u_arr = domain.u.copy()
             u_snapshots.append(u_arr)
             # Evaluate exact full-order internal forces for DEIM training
-            f_int = domain.assemble_internal_forces()
+            f_int = domain.assemble_internal_force_vector()
             f_snapshots.append(f_int)
 
             u_3d = domain.displacement
@@ -302,7 +302,7 @@ def run_simulation(args: argparse.Namespace) -> None:
     h5_force_path = out_dir / "deim_force_snapshots.h5"
 
     with ForceSnapshotManager(n_dofs=domain.n_dofs) as force_mgr:
-        force_mgr.enable_hdf5_streaming(h5_force_path, dataset_name="f_int", chunk_size=8)
+        force_mgr.open_hdf5_stream(h5_force_path, dataset_name="f_int", chunk_size=8)
         force_mgr.add_snapshots(np.column_stack(f_snapshots))
 
         deim_basis = force_mgr.compute_basis(

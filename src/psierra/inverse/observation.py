@@ -91,7 +91,7 @@ class DiscreteSensor:
         if not np.isclose(sum(self.weights), 1.0, atol=1e-7):
             raise ValueError(f"Sensor barycentric weights must sum to 1.0, got {sum(self.weights)}")
 
-    def evaluate(self, u: np.ndarray) -> np.ndarray:
+    def observe(self, u: np.ndarray) -> np.ndarray:
         """
         Evaluates 3D interpolated displacement vector at this sensor location:
             u_sensor = sum_{a} w_a * u_{node_a} in R^3.
@@ -149,11 +149,6 @@ class ReducedSensorObservationOperator:
     def n_modes(self) -> int:
         """Number of retained reduced modal coordinates r."""
         return self.matrix.shape[1]
-
-    @property
-    def observation_matrix(self) -> np.ndarray:
-        """Dense observation projection matrix H_r in R^(3 * N_sensor x r)."""
-        return self.matrix
 
     def observe(self, u_r: np.ndarray) -> np.ndarray:
         """
@@ -572,11 +567,6 @@ class SensorObservationOperator:
         return self._matrix
 
     @property
-    def observation_matrix(self) -> spsp.csr_matrix:
-        """Alias for matrix."""
-        return self._matrix
-
-    @property
     def sensor_coordinates(self) -> np.ndarray:
         """Target sensor coordinates array of shape (N_sensor, 3)."""
         return self._sensor_coordinates
@@ -648,7 +638,7 @@ class SensorObservationOperator:
     # Model Order Reduction Projection
     # =========================================================================
 
-    def reduce(self, basis: PODBasis | np.ndarray) -> ReducedSensorObservationOperator:
+    def project(self, basis: PODBasis | np.ndarray) -> ReducedSensorObservationOperator:
         """
         Projects full-order observation matrix H onto reduced basis Phi:
             H_r = H @ Phi in R^(3 * N_sensor x r)
@@ -683,7 +673,3 @@ class SensorObservationOperator:
             n_dofs=self.n_dofs,
             basis=basis,
         )
-
-    def project(self, basis: PODBasis | np.ndarray) -> ReducedSensorObservationOperator:
-        """Alias for reduce(basis)."""
-        return self.reduce(basis)

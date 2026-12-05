@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import h5py
@@ -115,6 +116,60 @@ class SimulationCheckpoint:
             f_ext=f_ext,
             metadata=metadata,
         )
+
+    @classmethod
+    def from_file(
+        cls,
+        path: Path | str,
+        step: int | None = None,
+    ) -> SimulationCheckpoint:
+        """
+        Reads a simulation checkpoint from an HDF5 archive, XDMF file, or output directory,
+        without opening a writer.
+
+        Parameters:
+        -----------
+        path : Path or str
+            Path to .h5 file, .xdmf file, or output directory.
+        step : int, optional
+            Specific step index to load. If None, loads the latest checkpoint.
+        """
+        p = Path(path)
+        candidate_h5: Path | None = None
+
+        if p.with_suffix(".h5").exists():
+            candidate_h5 = p.with_suffix(".h5")
+        elif p.is_file():
+            if p.suffix.lower() in (".h5", ".hdf5"):
+                candidate_h5 = p
+            elif p.suffix.lower() == ".xdmf":
+                candidate_h5 = p.with_suffix(".h5")
+        elif p.is_dir():
+            # Check for result.h5, checkpoints.h5, or any .h5
+            if (p / "checkpoints.h5").exists():
+                candidate_h5 = p / "checkpoints.h5"
+            else:
+                h5_files = list(p.glob("*.h5"))
+                if h5_files:
+                    candidate_h5 = h5_files[0]
+
+        if candidate_h5 is None or not candidate_h5.exists():
+            raise FileNotFoundError(f"Could not locate an HDF5 checkpoint archive at '{path}'.")
+
+        with h5py.File(candidate_h5, "r") as h5f:
+            if "checkpoints" not in h5f:
+                raise KeyError(f"No 'checkpoints' group found in '{candidate_h5}'.")
+            ckpt_grp = h5f["checkpoints"]
+            if step is None:
+                if "latest" not in ckpt_grp:
+                    raise KeyError(f"No 'latest' checkpoint found in '{candidate_h5}'.")
+                target = ckpt_grp["latest"]
+            else:
+                key = f"checkpoint_{step:06d}"
+                if key not in ckpt_grp:
+                    raise KeyError(f"Checkpoint for step {step} not found in '{candidate_h5}'.")
+                target = ckpt_grp[key]
+            return cls.from_hdf5(target)
 
     @classmethod
     def from_domain(

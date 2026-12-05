@@ -947,7 +947,7 @@ def main() -> None:
     # Shift evaluation helper
     def evaluate_shift_metrics() -> tuple[np.ndarray, float, float, int, np.ndarray]:
         u_surf_vec = hyper_model.reconstruct_surface_displacement(solver.u_r)
-        u_lesion_vec = lesion_basis.reconstruct_surface_displacements(solver.u_r)
+        u_lesion_vec = lesion_basis.reconstruct_surface_displacement(solver.u_r)
 
         cortex_norms = np.linalg.norm(u_surf_vec, axis=1)
         max_cortex_sag = float(np.max(cortex_norms))
@@ -1016,8 +1016,8 @@ def main() -> None:
             max_penetration_history.append(max(d.max_penetration for d in diags))
 
             # Tangent symmetry check: K_r == K_r^T
-            _, K_r_t = hyper_model.evaluate_forces_and_stiffness(u_r_step)
-            K_r = K_r_t + sum(c.evaluate_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
+            _, K_r_t = hyper_model.compute_forces_and_stiffness(u_r_step)
+            K_r = K_r_t + sum(c.compute_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
             symm_err = float(np.linalg.norm(K_r - K_r.T, ord="fro"))
             symmetry_errors.append(symm_err)
 
@@ -1433,7 +1433,7 @@ def main() -> None:
             ghost_grid.points = initial_brain_points[surf_nodes] @ R.T
 
             # Deform and rotate lesion
-            u_lesion = lesion_basis.reconstruct_surface_displacements(solver.u_r)
+            u_lesion = lesion_basis.reconstruct_surface_displacement(solver.u_r)
             lesion_grid.points = (initial_lesion_points + u_lesion) @ R.T
 
             # Telemetry HUD

@@ -247,7 +247,7 @@ class HyperReducedECSWModel:
         """Theoretical speedup based on reduced element evaluation count."""
         return self.rid.speedup_factor
 
-    def evaluate_forces_and_stiffness(self, u_r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def compute_forces_and_stiffness(self, u_r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the hyper-reduced nonlinear internal force vector and symmetric
         tangent stiffness matrix using ONLY the elements in the Reduced Integration Domain:
@@ -309,7 +309,7 @@ class HyperReducedECSWModel:
         K_r_t = 0.5 * (K_r_t + K_r_t.T)
         return f_r_int, K_r_t
 
-    def evaluate_residual(self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    def compute_residual(self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the reduced static equilibrium residual vector and tangent stiffness:
             r_r(u_r) = f_r_int(u_r) - f_ext_r
@@ -325,7 +325,7 @@ class HyperReducedECSWModel:
         K_r_t : np.ndarray of shape (r, r)
         """
         f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.f_r_base
-        f_r_int, K_r_t = self.evaluate_forces_and_stiffness(u_r)
+        f_r_int, K_r_t = self.compute_forces_and_stiffness(u_r)
         residual = f_r_int - f_target
         return residual, K_r_t
 
@@ -365,7 +365,7 @@ class HyperReducedECSWModel:
         """
         if self.surface_basis is None:
             raise RuntimeError("Surface basis is not initialized. Provide surface_nodes at construction.")
-        return self.surface_basis.reconstruct_surface_displacements(u_r)
+        return self.surface_basis.reconstruct_surface_displacement(u_r)
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:
         """Projects a full-order external load vector onto the reduced subspace."""

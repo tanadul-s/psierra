@@ -120,12 +120,12 @@ class HyperReducedStaticSolver:
             f_ref_norm = max(float(np.linalg.norm(f_inc)), 1.0)
 
             for it in range(1, self.max_iter + 1):
-                f_r_int, K_r_t = self.model.evaluate_forces_and_stiffness(self.u_r)
+                f_r_int, K_r_t = self.model.compute_forces_and_stiffness(self.u_r)
 
                 f_r_c = np.zeros(self.r, dtype=np.float64)
                 K_r_c = np.zeros((self.r, self.r), dtype=np.float64)
                 for c in self.contacts:
-                    fc, kc = c.evaluate_reduced_forces_and_stiffness(self.u_r)
+                    fc, kc = c.compute_reduced_forces_and_stiffness(self.u_r)
                     f_r_c += fc
                     K_r_c += kc
 
@@ -260,7 +260,7 @@ class HyperReducedDynamicSolver:
     def _init_equilibrium_acceleration(self) -> None:
         """Solves initial acceleration satisfying dynamic equilibrium at t=0."""
         f_total = self.model.f_r_base + self._f_perturbation_r
-        f_int_0, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+        f_int_0, _ = self.model.compute_forces_and_stiffness(self.u_r)
         res = f_total - self.model.C_r @ self.v_r - f_int_0
         try:
             self.a_r = spla.solve(self.model.M_r, res, assume_a="pos")
@@ -332,13 +332,13 @@ class HyperReducedDynamicSolver:
             a_mid = (1.0 - self.alpha_m) * a_next + self.alpha_m * self.a_r
 
             # Evaluate hyper-reduced nonlinear internal force and tangent stiffness
-            f_int_mid, K_t_mid = self.model.evaluate_forces_and_stiffness(u_mid)
+            f_int_mid, K_t_mid = self.model.compute_forces_and_stiffness(u_mid)
 
             # Evaluate active contact force and tangent stiffness contributions
             f_c_mid = np.zeros(self.r, dtype=np.float64)
             K_c_mid = np.zeros((self.r, self.r), dtype=np.float64)
             for c in self.contacts:
-                fc, kc = c.evaluate_reduced_forces_and_stiffness(u_mid, v_mid, a1=self.a1)
+                fc, kc = c.compute_reduced_forces_and_stiffness(u_mid, v_mid, a1=self.a1)
                 f_c_mid += fc
                 K_c_mid += kc
 
@@ -393,7 +393,7 @@ class HyperReducedDynamicSolver:
 
     def compute_strain_energy(self) -> float:
         """Approximates instantaneous elastic strain energy."""
-        f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+        f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
         return float(0.5 * self.u_r.T @ f_int)
 
     def compute_total_energy(self) -> float:
@@ -534,7 +534,7 @@ class HyperReducedDynamicRelaxationSolver:
 
     def _setup_fictitious_mass(self) -> None:
         """Computes explicit Gerschgorin-scaled fictitious diagonal mass on R^r."""
-        _, K0_r = self.model.evaluate_forces_and_stiffness(np.zeros(self.r))
+        _, K0_r = self.model.compute_forces_and_stiffness(np.zeros(self.r))
         K_tot = np.abs(K0_r)
         for c in self.contacts:
             # Penalty contact is inactive at u_r = 0; bound its stiffness with every vertex in contact.
@@ -590,24 +590,24 @@ class HyperReducedDynamicRelaxationSolver:
 
         # 2. Evaluate internal and contact forces at u_r with inversion safeguard
         try:
-            f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+            f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
         except (ValueError, FloatingPointError):
             for _ in range(6):
                 self.u_r[:] = 0.5 * (self.u_r + u_prev)
                 self.v_half_r.fill(0.0)
                 try:
-                    f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+                    f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
                     break
                 except (ValueError, FloatingPointError):
                     continue
             else:
                 self.u_r[:] = u_prev
                 self.v_half_r.fill(0.0)
-                f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+                f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
 
         f_c = np.zeros(self.r, dtype=np.float64)
         for c in self.contacts:
-            fc, _ = c.evaluate_reduced_forces_and_stiffness(self.u_r, self.v_half_r)
+            fc, _ = c.compute_reduced_forces_and_stiffness(self.u_r, self.v_half_r)
             f_c += fc
 
         residual = f_total + f_c - f_int
@@ -633,13 +633,13 @@ class HyperReducedDynamicRelaxationSolver:
 
                 # Re-evaluate forces at peak displacement with safeguard
                 try:
-                    f_int_pk, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+                    f_int_pk, _ = self.model.compute_forces_and_stiffness(self.u_r)
                 except (ValueError, FloatingPointError):
                     self.u_r[:] = u_prev
-                    f_int_pk, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+                    f_int_pk, _ = self.model.compute_forces_and_stiffness(self.u_r)
                 f_c_pk = np.zeros(self.r, dtype=np.float64)
                 for c in self.contacts:
-                    fc, _ = c.evaluate_reduced_forces_and_stiffness(self.u_r, np.zeros(self.r))
+                    fc, _ = c.compute_reduced_forces_and_stiffness(self.u_r, np.zeros(self.r))
                     f_c_pk += fc
                 residual = f_total + f_c_pk - f_int_pk
                 a_next = self.inv_m * residual
@@ -721,7 +721,7 @@ class HyperReducedDynamicRelaxationSolver:
 
     def compute_strain_energy(self) -> float:
         """Approximates instantaneous elastic strain energy."""
-        f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+        f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
         return float(0.5 * self.u_r.T @ f_int)
 
     def get_stats(self) -> HyperReducedDynamicRelaxationStats:
@@ -846,13 +846,13 @@ class HyperReducedQuasiStaticSolver:
 
         for it in range(1, self.max_iter + 1):
             n_iters = it
-            f_r_int, K_r_t = self.model.evaluate_forces_and_stiffness(self.u_r)
+            f_r_int, K_r_t = self.model.compute_forces_and_stiffness(self.u_r)
 
             f_r_c = np.zeros(self.r, dtype=np.float64)
             K_r_c = np.zeros((self.r, self.r), dtype=np.float64)
             for c in self.contacts:
-                if hasattr(c, "evaluate_reduced_forces_and_stiffness"):
-                    fc, kc = c.evaluate_reduced_forces_and_stiffness(self.u_r)
+                if hasattr(c, "compute_reduced_forces_and_stiffness"):
+                    fc, kc = c.compute_reduced_forces_and_stiffness(self.u_r)
                     f_r_c += fc
                     K_r_c += kc
 
@@ -979,7 +979,7 @@ class HyperReducedQuasiStaticSolver:
         avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
         avg_nr = self.total_nr_iterations / self.steps_completed if self.steps_completed > 0 else 0.0
-        f_int, _ = self.model.evaluate_forces_and_stiffness(self.u_r)
+        f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
         strain_energy = float(0.5 * self.u_r.T @ f_int)
 
         return HyperReducedSolverStats(

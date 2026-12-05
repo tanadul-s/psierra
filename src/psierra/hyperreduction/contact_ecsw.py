@@ -652,7 +652,7 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
         """Whether the model utilizes an EnrichedPODBasis with localized contact modes."""
         return isinstance(self.basis, EnrichedPODBasis)
 
-    def evaluate_contact(self, u_r: np.ndarray, v_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    def compute_contact(self, u_r: np.ndarray, v_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates projected contact forces and symmetric tangent stiffness in R^r.
 
@@ -672,9 +672,9 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
         """
         if self.contact is None:
             return np.zeros(self.r, dtype=np.float64), np.zeros((self.r, self.r), dtype=np.float64)
-        return self.contact.evaluate_reduced_forces_and_stiffness(u_r, v_r)
+        return self.contact.compute_reduced_forces_and_stiffness(u_r, v_r)
 
-    def evaluate_total_residual_and_tangent(
+    def compute_total_residual_and_tangent(
         self,
         u_r: np.ndarray,
         v_r: np.ndarray | None = None,
@@ -690,8 +690,8 @@ class ContactAwareHyperReducedModel(HyperReducedECSWModel):
         R_r : np.ndarray of shape (r,)
         K_r : np.ndarray of shape (r, r) with K_r = K_r^T.
         """
-        f_int_r, K_int_r = self.evaluate_forces_and_stiffness(u_r)
-        f_c_r, K_c_r = self.evaluate_contact(u_r, v_r)
+        f_int_r, K_int_r = self.compute_forces_and_stiffness(u_r)
+        f_c_r, K_c_r = self.compute_contact(u_r, v_r)
 
         if f_ext_r is None:
             f_ext_r = self.f_r_base

@@ -102,12 +102,12 @@ class ReducedObstacleContact:
 
     # ------------------------------------------------------------------ evaluation
 
-    def reconstruct_surface(self, u_r: np.ndarray) -> np.ndarray:
+    def reconstruct_surface_positions(self, u_r: np.ndarray) -> np.ndarray:
         """Current surface vertex positions x_s (n_s, 3) [L]."""
         u = self.Phi_s @ np.asarray(u_r, dtype=np.float64).ravel() + self.u_p_s
         return self.reference_positions + u.reshape(-1, 3)
 
-    def evaluate_reduced_forces_and_stiffness(
+    def compute_reduced_forces_and_stiffness(
         self, u_r: np.ndarray, v_r: np.ndarray | None = None, a1: float = 0.0
     ) -> tuple[np.ndarray, np.ndarray]:
         """Reduced contact force f_r,c = −Φ_sᵀ∇E (r,) and stiffness K_r,c = Φ_sᵀ∇²EΦ_s (r, r).
@@ -115,7 +115,7 @@ class ReducedObstacleContact:
         ``v_r`` and ``a1`` are accepted for the reduced solvers' interface and
         ignored (no contact damping).
         """
-        x = self.reconstruct_surface(u_r)
+        x = self.reconstruct_surface_positions(u_r)
         self._local.update_candidates(x)
         g = self._local.compute_gradient(x)
         H = self._local.compute_hessian(x)
@@ -140,13 +140,13 @@ class ReducedObstacleContact:
 
     def compute_surface_forces(self, u_r: np.ndarray) -> np.ndarray:
         """Contact force on each surface vertex (n_s, 3) [F], for output."""
-        x = self.reconstruct_surface(u_r)
+        x = self.reconstruct_surface_positions(u_r)
         self._local.update_candidates(x)
         return -self._local.compute_gradient(x).reshape(-1, 3)
 
     def compute_diagnostics(self, u_r: np.ndarray) -> ContactDiagnostics:
         """``ContactDiagnostics`` (active vertices, penetration, energy, normal force) at u_r."""
-        x = self.reconstruct_surface(u_r)
+        x = self.reconstruct_surface_positions(u_r)
         self._local.update_candidates(x)
         return self._local.compute_diagnostics(x)
 

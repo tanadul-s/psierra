@@ -484,7 +484,7 @@ def main() -> None:
     # Helper function to evaluate neurosurgical shift metrics from reduced coordinates u_r
     def evaluate_shift_metrics() -> tuple[np.ndarray, float, float, int, np.ndarray]:
         u_surf = hyper_model.reconstruct_surface_displacement(dynamic_solver.u_r)
-        u_lesion = lesion_basis.reconstruct_surface_displacements(dynamic_solver.u_r)
+        u_lesion = lesion_basis.reconstruct_surface_displacement(dynamic_solver.u_r)
 
         # 1. Lesion centroid drift
         current_lesion_center = (lesion_pv.points + u_lesion).mean(axis=0)
@@ -961,7 +961,7 @@ def main() -> None:
 
             # Retrieve instantaneous surface and tumor displacements from reduced coordinates
             u_surf = hyper_model.reconstruct_surface_displacement(dynamic_solver.u_r)
-            u_lesion = lesion_basis.reconstruct_surface_displacements(dynamic_solver.u_r)
+            u_lesion = lesion_basis.reconstruct_surface_displacement(dynamic_solver.u_r)
             R = orientation.rotation_matrix
 
             # Transform deformed coordinates into rotated world frame for rendering

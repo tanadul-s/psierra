@@ -10,6 +10,7 @@ from psierra.domain.solid import SolidDomain
 from psierra.element.tet4_linear import Tet4Linear
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.exchange import (
+    SimulationCheckpoint,
     SimulationWriter,
 )
 from psierra.material.hookean import Hookean
@@ -115,7 +116,7 @@ def test_checkpoint_save_and_restore(
         )
 
     # Read checkpoint back
-    loaded_ckpt = SimulationWriter.load_checkpoint(out_prefix)
+    loaded_ckpt = SimulationCheckpoint.from_file(out_prefix)
     assert loaded_ckpt.step == 10
     assert loaded_ckpt.time == 0.05
     assert loaded_ckpt.dt == 0.005
@@ -155,7 +156,7 @@ def test_viscoelastic_history_checkpoint_and_resume(tmp_path: Path, five_tet_cub
     u_disp = np.zeros_like(five_tet_cube_mesh.nodes)
     u_disp[:, 0] = five_tet_cube_mesh.nodes[:, 0] * 0.1
     domain.update_state(u=u_disp.flatten())
-    domain.assemble_internal_forces()
+    domain.assemble_internal_force_vector()
     domain.commit_state()
 
     # Check that history is non-zero
@@ -177,7 +178,7 @@ def test_viscoelastic_history_checkpoint_and_resume(tmp_path: Path, five_tet_cub
     elem_restored = Tet4TotalLagrangian(mat_restored)
     domain_restored = SolidDomain(five_tet_cube_mesh, mat_restored, elem_restored)
 
-    ckpt = SimulationWriter.load_checkpoint(out_prefix)
+    ckpt = SimulationCheckpoint.from_file(out_prefix)
     ckpt.apply_to_domain(domain_restored)
 
     restored_history = domain_restored.get_history_variables()

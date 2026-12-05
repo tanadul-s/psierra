@@ -61,7 +61,7 @@ def translating_block():  # noqa: ANN201
     )
     rc = ReducedObstacleContact(model, oc)
     m = float(model.M_r[0, 0])
-    k = float(rc.evaluate_reduced_forces_and_stiffness(np.array([-1e-3]))[1][0, 0])
+    k = float(rc.compute_reduced_forces_and_stiffness(np.array([-1e-3]))[1][0, 0])
     return model, rc, m, k
 
 

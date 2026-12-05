@@ -366,7 +366,7 @@ class QuasiStaticAnalysis(Analysis):
 
         # Calculate final reactions
         self.domain.update_state(u=u_current)
-        f_int_final = self.domain.assemble_internal_forces()
+        f_int_final = self.domain.assemble_internal_force_vector()
         x_final = np.asarray(self.domain.current_nodes, dtype=np.float64)
         contact_gradient = np.zeros(self.domain.n_dofs, dtype=np.float64)
         for c in contact_list:

@@ -2,7 +2,7 @@
 
 Independent checks (no use of the author's FD script):
 - central finite differences of ``compute_strain_energy`` against the assembled
-  internal force ``assemble_internal_forces`` (full gradient, every DOF), at
+  internal force ``assemble_internal_force_vector`` (full gradient, every DOF), at
   random finite deformations (affine stretch/shear/rotation + nodal noise,
   det F > 0 checked), on irregular (jittered) meshes; relative error < 1e-6;
 - material level: P = ∂Ψ/∂F by central differences against P = F S from
@@ -211,7 +211,7 @@ def _domain_energy(domain: object) -> Callable[[np.ndarray], float]:
 
 def _gradient_error(domain: object, u: np.ndarray, h: float = 1e-6) -> tuple[float, float]:
     domain.update_state(u=u)
-    f_int = np.asarray(domain.assemble_internal_forces(), dtype=float)
+    f_int = np.asarray(domain.assemble_internal_force_vector(), dtype=float)
     g_fd = _fd_gradient(_domain_energy(domain), u, h)
     domain.update_state(u=u)
     return float(np.linalg.norm(g_fd - f_int) / np.linalg.norm(f_int)), float(np.linalg.norm(f_int))
@@ -533,9 +533,9 @@ def _jacobian_asymmetry(domain: object, u: np.ndarray, h: float = 1e-6) -> float
         up[i] += h
         um[i] -= h
         domain.update_state(u=up)
-        fp = np.asarray(domain.assemble_internal_forces(), dtype=float)
+        fp = np.asarray(domain.assemble_internal_force_vector(), dtype=float)
         domain.update_state(u=um)
-        fm = np.asarray(domain.assemble_internal_forces(), dtype=float)
+        fm = np.asarray(domain.assemble_internal_force_vector(), dtype=float)
         J[:, i] = (fp - fm) / (2.0 * h)
     domain.update_state(u=u)
     return float(np.linalg.norm(J - J.T) / np.linalg.norm(J))
@@ -564,9 +564,9 @@ def test_fbar_energy_gradient_and_hessian(deformation: str) -> None:
         up[i] += h
         um[i] -= h
         fbar.update_state(u=up)
-        fp = fbar.assemble_internal_forces()
+        fp = fbar.assemble_internal_force_vector()
         fbar.update_state(u=um)
-        K_fd[:, i] = (fp - fbar.assemble_internal_forces()) / (2.0 * h)
+        K_fd[:, i] = (fp - fbar.assemble_internal_force_vector()) / (2.0 * h)
     assert np.linalg.norm(K - K_fd) / np.linalg.norm(K_fd) < 1e-5
 
 

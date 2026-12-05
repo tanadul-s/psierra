@@ -153,7 +153,7 @@ def test_coupled_hyperreduced_model_symmetry(coupled_test_domain):
     ]
 
     for u_r in test_states:
-        f_r, K_r = model.evaluate_forces_and_stiffness(u_r)
+        f_r, K_r = model.compute_forces_and_stiffness(u_r)
         assert f_r.shape == (r,)
         assert K_r.shape == (r, r)
         symmetry_error = float(np.linalg.norm(K_r - K_r.T, ord="fro"))
@@ -186,7 +186,7 @@ def test_coupled_dual_obstacle_contact(coupled_test_domain):
     contact = ReducedObstacleContact(model, oc)
 
     u_r = q.T @ (0.3 * rng.standard_normal(n_dofs))
-    f_r_c, K_r_c = contact.evaluate_reduced_forces_and_stiffness(u_r)
+    f_r_c, K_r_c = contact.compute_reduced_forces_and_stiffness(u_r)
 
     u = model.reconstruct_displacement(u_r)
     n_solid = mesh.n_nodes
@@ -233,7 +233,7 @@ def test_coupled_hyperreduced_dynamic_relaxation_solver(coupled_test_domain):
     assert np.all(np.isfinite(u_r_eq))
 
     # Verify residual at equilibrium
-    f_int, _ = model.evaluate_forces_and_stiffness(u_r_eq)
+    f_int, _ = model.compute_forces_and_stiffness(u_r_eq)
     res_err = float(np.linalg.norm(f_ext_r - f_int) / np.linalg.norm(f_ext_r))
     assert res_err <= 1e-4
 
@@ -252,8 +252,8 @@ def test_coupled_hyperreduced_dynamic_relaxation_solver(coupled_test_domain):
     f_load = np.array([0.0, -10.0, 0.0])
     u_r_contact = dr_contact_solver.relax(f_load)
     assert dr_contact_solver.converged
-    f_int, _ = model.evaluate_forces_and_stiffness(u_r_contact)
-    f_c, _ = contact.evaluate_reduced_forces_and_stiffness(u_r_contact)
+    f_int, _ = model.compute_forces_and_stiffness(u_r_contact)
+    f_c, _ = contact.compute_reduced_forces_and_stiffness(u_r_contact)
     assert np.linalg.norm(f_c) > 0.0, "the plane must be in contact at equilibrium"
     res = float(np.linalg.norm(f_load + f_c - f_int) / np.linalg.norm(f_load))
     assert res <= 1e-6

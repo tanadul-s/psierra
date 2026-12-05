@@ -61,7 +61,7 @@ class Tet10UpdatedLagrangian(Tet10Base):
         I3 = np.identity(3, dtype=np.float64)
 
         for q in range(len(qw)):
-            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            dN_dxi = self.compute_shape_gradients_ref(*qp[q])
 
             # Reference Jacobian and gradients
             J_ref = node_coords.T @ dN_dxi
@@ -125,7 +125,7 @@ class Tet10UpdatedLagrangian(Tet10Base):
         qp, _ = get_tetrahedral_quadrature(self._default_quadrature_order)
         x = node_coords + u_nodes
         for q in range(len(qp)):
-            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            dN_dxi = self.compute_shape_gradients_ref(*qp[q])
             detF = float(np.linalg.det(x.T @ (dN_dxi @ np.linalg.inv(node_coords.T @ dN_dxi))))
             if detF <= 0.0:
                 raise ValueError(f"Element inversion detected in Tet10UpdatedLagrangian: det(F) = {detF:.4e} <= 0.")

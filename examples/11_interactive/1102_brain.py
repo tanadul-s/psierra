@@ -834,7 +834,7 @@ def physics_worker_loop(
         # 8. Reconstruct displacements & publish telemetry
         u_r = solver.u_r.copy()
         u_surf = hyper_model.reconstruct_surface_displacement(u_r)
-        u_lesion = lesion_basis.reconstruct_surface_displacements(u_r)
+        u_lesion = lesion_basis.reconstruct_surface_displacement(u_r)
         u_norms = np.linalg.norm(u_surf, axis=1)
         max_sag = float(np.max(u_norms)) if len(u_norms) > 0 else 0.0
         lesion_drift = float(np.linalg.norm(np.mean(u_lesion, axis=0))) if len(u_lesion) > 0 else 0.0
@@ -1288,7 +1288,7 @@ def main() -> None:
 
     def evaluate_shift_metrics() -> tuple[np.ndarray, float, float, int, np.ndarray]:
         u_surf_vec = hyper_model.reconstruct_surface_displacement(solver.u_r)
-        u_lesion_vec = lesion_basis.reconstruct_surface_displacements(solver.u_r)
+        u_lesion_vec = lesion_basis.reconstruct_surface_displacement(solver.u_r)
 
         cortex_norms = np.linalg.norm(u_surf_vec, axis=1)
         max_cortex_sag = float(np.max(cortex_norms))
@@ -1368,8 +1368,8 @@ def main() -> None:
             max_penetration_history.append(max(d.max_penetration for d in diags))
 
             # Tangent symmetry check at the relaxed state
-            _, K_r_t = hyper_model.evaluate_forces_and_stiffness(u_r_step)
-            K_r = K_r_t + sum(c.evaluate_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
+            _, K_r_t = hyper_model.compute_forces_and_stiffness(u_r_step)
+            K_r = K_r_t + sum(c.compute_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
             symm_err = float(np.linalg.norm(K_r - K_r.T, ord="fro"))
             symmetry_errors.append(symm_err)
 

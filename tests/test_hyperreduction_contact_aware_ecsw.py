@@ -7,7 +7,7 @@ Ported from the ``HyperReducedRigidContact`` era. Changes:
   f_c = −∇E_c at converged states, i.e. distributed physical contact tractions,
   not fabricated single-node point forces (contract §3.5).
 * The training-matrix test checks the targets against independently assembled
-  full-order quantities (Φᵀ f_int from ``SolidDomain.assemble_internal_forces``,
+  full-order quantities (Φᵀ f_int from ``SolidDomain.assemble_internal_force_vector``,
   Φᵀ f_c from ``ObstacleContact``), and the equilibrium identity
   b_vol = b_contact / α_c that converged snapshots must satisfy.
 * Deleted: the dynamic smoke test (only asserted finiteness and a wall-clock rate)
@@ -137,7 +137,7 @@ class TestContactAwareECSWTrainingMatrix:
         scale = np.abs(Phi.T @ t.Fc).max()
         for k in range(t.U.shape[1]):
             dom.update_state(u=t.U[:, k])
-            f_int = dom.assemble_internal_forces()
+            f_int = dom.assemble_internal_force_vector()
             # Volumetric targets: Φᵀ f_int(u_k) assembled by the domain.
             np.testing.assert_allclose(b[k * r : (k + 1) * r], Phi.T @ f_int, rtol=0, atol=1e-10 * scale)
             # Contact targets: α_c Φᵀ f_c,k (every node with nonzero force is a top-face node).
@@ -184,7 +184,7 @@ class TestContactAwareECSWOptimizer:
         for k in range(t.U.shape[1]):
             u_r = basis.basis_matrix.T @ t.U[:, k]
             assert np.linalg.norm(basis.basis_matrix @ u_r - t.U[:, k]) <= 1e-10 * np.linalg.norm(t.U[:, k])
-            f_r, _ = model.evaluate_forces_and_stiffness(u_r)
+            f_r, _ = model.compute_forces_and_stiffness(u_r)
             expected = A[k * r : (k + 1) * r][:, rid.element_indices] @ rid.weights
             np.testing.assert_allclose(f_r, expected, rtol=0, atol=1e-10 * np.abs(expected).max())
 
@@ -234,8 +234,8 @@ class TestContactAwareHyperReducedModel:
         for k, p in enumerate(PROBES):
             t.sphere.set_pose([p[0], p[1], -DELTA])
             u_r = basis.basis_matrix.T @ t.U[:, k]
-            R_r, K_r = model.evaluate_total_residual_and_tangent(u_r, f_ext_r=np.zeros(basis.n_modes))
-            f_c, K_c = model.evaluate_contact(u_r)
+            R_r, K_r = model.compute_total_residual_and_tangent(u_r, f_ext_r=np.zeros(basis.n_modes))
+            f_c, K_c = model.compute_contact(u_r)
             np.testing.assert_allclose(f_c, basis.basis_matrix.T @ t.Fc[:, k], rtol=1e-10)
             assert np.linalg.norm(R_r) <= 1e-8 * np.linalg.norm(f_c)
             assert np.array_equal(K_r, K_r.T)

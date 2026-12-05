@@ -309,7 +309,7 @@ class ForceSnapshotManager:
         """Dictionary of stored simulation metadata."""
         return dict(self._metadata)
 
-    def enable_hdf5_streaming(
+    def open_hdf5_stream(
         self,
         file_path: Path | str,
         dataset_name: str = "force_snapshots",
@@ -474,7 +474,7 @@ class ForceSnapshotManager:
                 domain.update_state(u=u_k)
             else:
                 domain.u[:] = u_k
-            f_int = domain.assemble_internal_forces()
+            f_int = domain.assemble_internal_force_vector()
             if free_dofs is not None:
                 f_int = f_int[free_dofs]
             self.add_snapshot(f_int)
@@ -936,7 +936,7 @@ class HyperReducedDEIMModel:
         """Theoretical speedup based on element evaluation count."""
         return float(self.total_elements / max(self.n_sampled_elements, 1))
 
-    def evaluate_forces_and_stiffness(self, u_r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def compute_forces_and_stiffness(self, u_r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the hyper-reduced nonlinear internal force vector and tangent
         stiffness matrix using DEIM:
@@ -999,13 +999,13 @@ class HyperReducedDEIMModel:
 
         return f_r_int, K_r_t
 
-    def evaluate_residual(self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    def compute_residual(self, u_r: np.ndarray, f_ext_r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the reduced static equilibrium residual vector and tangent stiffness:
             r_r(u_r) = f_r_int(u_r) - f_ext_r
         """
         f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.f_r_base
-        f_r_int, K_r_t = self.evaluate_forces_and_stiffness(u_r)
+        f_r_int, K_r_t = self.compute_forces_and_stiffness(u_r)
         residual = f_r_int - f_target
         return residual, K_r_t
 
@@ -1024,7 +1024,7 @@ class HyperReducedDEIMModel:
         """Reconstructs 3D boundary surface displacement vectors in microseconds."""
         if self.surface_basis is None:
             raise RuntimeError("Surface basis is not initialized. Provide surface_nodes at construction.")
-        return self.surface_basis.reconstruct_surface_displacements(u_r)
+        return self.surface_basis.reconstruct_surface_displacement(u_r)
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:
         """Projects a full-order external load vector onto the reduced subspace."""

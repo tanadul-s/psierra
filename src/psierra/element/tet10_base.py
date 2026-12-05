@@ -85,7 +85,7 @@ class Tet10Base(Element):
     # =========================================================================
 
     @staticmethod
-    def evaluate_shape_functions(xi: float, eta: float, zeta: float) -> np.ndarray:
+    def compute_shape_functions(xi: float, eta: float, zeta: float) -> np.ndarray:
         """
         Evaluates the 10 quadratic shape functions at natural coordinates (xi, eta, zeta).
 
@@ -115,7 +115,7 @@ class Tet10Base(Element):
         return N
 
     @staticmethod
-    def evaluate_shape_gradients_ref(xi: float, eta: float, zeta: float) -> np.ndarray:
+    def compute_shape_gradients_ref(xi: float, eta: float, zeta: float) -> np.ndarray:
         """
         Evaluates derivatives of the 10 shape functions with respect to natural
         reference coordinates (xi, eta, zeta).
@@ -210,7 +210,7 @@ class Tet10Base(Element):
         qp, qw = get_tetrahedral_quadrature(4)
         volume = 0.0
         for q in range(4):
-            dN_dxi_q = self.evaluate_shape_gradients_ref(*qp[q])
+            dN_dxi_q = self.compute_shape_gradients_ref(*qp[q])
             J_q = node_coords.T @ dN_dxi_q
             detJ_q = np.linalg.det(J_q)
             if detJ_q <= 0.0:
@@ -226,7 +226,7 @@ class Tet10Base(Element):
         else:
             xi_eval = tuple(xi)
 
-        dN_dxi = self.evaluate_shape_gradients_ref(*xi_eval)
+        dN_dxi = self.compute_shape_gradients_ref(*xi_eval)
         J = node_coords.T @ dN_dxi
         detJ = np.linalg.det(J)
         if detJ <= 0.0:
@@ -318,7 +318,7 @@ class Tet10Base(Element):
         k_e = np.zeros((30, 30), dtype=np.float64)
 
         for q in range(len(qw)):
-            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            dN_dxi = self.compute_shape_gradients_ref(*qp[q])
             J = node_coords.T @ dN_dxi
             detJ = np.linalg.det(J)
             if detJ <= 0.0:
@@ -367,7 +367,7 @@ class Tet10Base(Element):
         x = node_coords + u_nodes
         energy = 0.0
         for q in range(len(qw)):
-            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            dN_dxi = self.compute_shape_gradients_ref(*qp[q])
             J = node_coords.T @ dN_dxi
             H = dN_dxi @ np.linalg.inv(J)
             energy += qw[q] * np.linalg.det(J) * self._material.compute_strain_energy(x.T @ H)

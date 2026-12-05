@@ -61,7 +61,7 @@ class TestNonlinearAnalysis:
         assert result.steps_completed == 4
 
         # Verify internal forces equal external forces on free DOFs
-        f_int = domain.assemble_internal_forces()
+        f_int = domain.assemble_internal_force_vector()
         free_dofs = dirichlet.free_dofs
         residual_norm = np.linalg.norm(f_ext[free_dofs] - f_int[free_dofs])
         rel_residual = residual_norm / np.linalg.norm(f_ext[free_dofs])
@@ -234,7 +234,7 @@ class TestNonlinearAnalysis:
         assert result.steps_completed == 4
 
         # Verify internal force equilibrium
-        f_int = domain.assemble_internal_forces()
+        f_int = domain.assemble_internal_force_vector()
         free_dofs = dirichlet.free_dofs
         residual_norm = np.linalg.norm(f_ext[free_dofs] - f_int[free_dofs])
         rel_residual = residual_norm / np.linalg.norm(f_ext[free_dofs])
@@ -273,7 +273,7 @@ class TestNonlinearAnalysis:
         assert result.steps_completed == 4
 
         # Verify internal force equilibrium
-        f_int = domain.assemble_internal_forces()
+        f_int = domain.assemble_internal_force_vector()
         free_dofs = dirichlet.free_dofs
         residual_norm = np.linalg.norm(f_ext[free_dofs] - f_int[free_dofs])
         rel_residual = residual_norm / np.linalg.norm(f_ext[free_dofs])

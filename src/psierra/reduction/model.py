@@ -118,7 +118,7 @@ class ReducedLinearModel:
             raise RuntimeError(
                 "No SurfacePODBasis attached to ReducedLinearModel. Pass surface_nodes during model creation."
             )
-        return self.surface_basis.reconstruct_surface_displacements(u_r)
+        return self.surface_basis.reconstruct_surface_displacement(u_r)
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:
         """

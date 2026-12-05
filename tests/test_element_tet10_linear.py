@@ -53,7 +53,7 @@ class TestTet10Linear:
         )
 
         for i in range(10):
-            N_vals = Tet10Base.evaluate_shape_functions(*ref_nodes[i])
+            N_vals = Tet10Base.compute_shape_functions(*ref_nodes[i])
             expected = np.zeros(10, dtype=np.float64)
             expected[i] = 1.0
             assert np.allclose(N_vals, expected, atol=1e-15), f"Kronecker delta violated at node {i}: {N_vals}"
@@ -66,7 +66,7 @@ class TestTet10Linear:
             r = np.random.dirichlet([1.0, 1.0, 1.0, 1.0])
             xi, eta, zeta = r[1], r[2], r[3]
 
-            N_vals = Tet10Base.evaluate_shape_functions(xi, eta, zeta)
+            N_vals = Tet10Base.compute_shape_functions(xi, eta, zeta)
             assert np.isclose(np.sum(N_vals), 1.0, atol=1e-14)
 
     def test_shape_gradients_finite_difference(self) -> None:
@@ -78,14 +78,14 @@ class TestTet10Linear:
             r = np.random.dirichlet([1.0, 1.0, 1.0, 1.0])
             xi, eta, zeta = r[1], r[2], r[3]
 
-            grad_ana = Tet10Base.evaluate_shape_gradients_ref(xi, eta, zeta)
+            grad_ana = Tet10Base.compute_shape_gradients_ref(xi, eta, zeta)
             # Sum of gradients must be exactly zero (derivative of 1)
             assert np.allclose(np.sum(grad_ana, axis=0), 0.0, atol=1e-13)
 
             # Central finite differences in xi, eta, zeta
             for dim, delta in enumerate([[eps, 0.0, 0.0], [0.0, eps, 0.0], [0.0, 0.0, eps]]):
-                N_plus = Tet10Base.evaluate_shape_functions(xi + delta[0], eta + delta[1], zeta + delta[2])
-                N_minus = Tet10Base.evaluate_shape_functions(xi - delta[0], eta - delta[1], zeta - delta[2])
+                N_plus = Tet10Base.compute_shape_functions(xi + delta[0], eta + delta[1], zeta + delta[2])
+                N_minus = Tet10Base.compute_shape_functions(xi - delta[0], eta - delta[1], zeta - delta[2])
                 grad_fd = (N_plus - N_minus) / (2.0 * eps)
                 assert np.allclose(grad_ana[:, dim], grad_fd, atol=1e-6)
 
@@ -220,7 +220,7 @@ class TestTet10Linear:
 
         qp, qw = get_tetrahedral_quadrature(4)
         for q in range(4):
-            dxi = Tet10Base.evaluate_shape_gradients_ref(*qp[q])
+            dxi = Tet10Base.compute_shape_gradients_ref(*qp[q])
             J = regular_tet10_coords.T @ dxi
             H = dxi @ np.linalg.inv(J)
             BL = tet.compute_linear_B_matrix(H)

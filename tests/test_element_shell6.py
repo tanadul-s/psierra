@@ -103,7 +103,7 @@ def test_shell6_shape_functions() -> None:
 
     # Kronecker delta property: N_i(node_j) == delta_ij
     for j, (xi, eta) in enumerate(node_pts):
-        N = Shell6Linear.evaluate_shape_functions(xi, eta)
+        N = Shell6Linear.compute_shape_functions(xi, eta)
         expected = np.zeros(6)
         expected[j] = 1.0
         assert np.allclose(N, expected, atol=1e-14)
@@ -111,10 +111,10 @@ def test_shell6_shape_functions() -> None:
     # Partition of unity and gradient sum at sample interior points
     test_pts = [(0.1, 0.2), (0.3, 0.4), (0.2, 0.6), (1.0 / 3.0, 1.0 / 3.0)]
     for xi, eta in test_pts:
-        N = Shell6Linear.evaluate_shape_functions(xi, eta)
+        N = Shell6Linear.compute_shape_functions(xi, eta)
         assert np.isclose(np.sum(N), 1.0, atol=1e-14)
 
-        dxi, deta = Shell6Linear.evaluate_shape_gradients_ref(xi, eta)
+        dxi, deta = Shell6Linear.compute_shape_gradients_ref(xi, eta)
         assert np.isclose(np.sum(dxi), 0.0, atol=1e-14)
         assert np.isclose(np.sum(deta), 0.0, atol=1e-14)
 
@@ -234,13 +234,13 @@ def test_shell6_conforming_coupling_with_tet10(
 
     for xi, eta in sample_coords:
         # 1. Evaluate displacement via Shell6 shape functions:
-        N_shell = Shell6Linear.evaluate_shape_functions(xi, eta)
+        N_shell = Shell6Linear.compute_shape_functions(xi, eta)
         u_shell = N_shell @ nodal_disp_face
 
         # 2. Evaluate displacement via Tet10 shape functions on face (zeta = 0):
         # Master tetrahedron coordinates: (xi, eta, zeta=0)
         zeta = 0.0
-        N_tet = Tet10Linear.evaluate_shape_functions(xi, eta, zeta)
+        N_tet = Tet10Linear.compute_shape_functions(xi, eta, zeta)
 
         # Full 10-node Tet displacement array (zero on non-face nodes)
         nodal_disp_tet = np.zeros((10, 3), dtype=np.float64)

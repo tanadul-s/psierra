@@ -666,7 +666,7 @@ def test_projected_hessian_is_psd_with_negative_weight_terms(where: str, monkeyp
     Hp = sc.compute_hessian(x).toarray()
     assert np.linalg.eigvalsh(Hp).min() >= -1e-10 * np.linalg.norm(Hp, 2)
     with monkeypatch.context() as m:
-        m.setattr(model_module._Assembly, "project_psd", staticmethod(lambda H: H))
+        m.setattr(model_module._Assembly, "clamp_psd", staticmethod(lambda H: H))
         Hr = sc.compute_hessian(x).toarray()
     assert np.linalg.norm(Hp - Hr) > 0.0
     assert np.linalg.eigvalsh(Hp - Hr).min() >= -1e-10 * np.linalg.norm(Hr, 2)

@@ -102,7 +102,7 @@ class _Assembly:
     """PSD projection and global assembly of per-pair terms."""
 
     @staticmethod
-    def project_psd(H: np.ndarray) -> np.ndarray:
+    def clamp_psd(H: np.ndarray) -> np.ndarray:
         """Clamp negative eigenvalues of symmetric (N, k, k) matrices to zero."""
         if len(H) == 0:
             return H
@@ -637,7 +637,7 @@ class SurfaceContact:
             if g.point_term:
                 point_groups.append(g)
             else:
-                H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.project_psd(g.hessian))
+                H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.clamp_psd(g.hessian))
         if point_groups:
             H = H + self._point_projected_hessian(point_groups)
         if self.friction is not None:
@@ -672,7 +672,7 @@ class SurfaceContact:
                     local = np.searchsorted(pv_keys, v[:, :1] * n_v + v) - first[sel][pi][:, None]
                     comp = (3 * local[:, :, None] + np.arange(3)).reshape(len(v), 3 * k)
                     np.add.at(block, (pi[:, None, None], comp[:, :, None], comp[:, None, :]), h)
-            block = _Assembly.project_psd(block)
+            block = _Assembly.clamp_psd(block)
             # Global DOFs of each point's local vertex list.
             local_vertices = pv_keys[first[sel][:, None] + np.arange(m)] % n_v
             dofs = self.vertex_dofs[local_vertices].reshape(P, 3 * m)
@@ -967,7 +967,7 @@ class ObstacleContact:
     def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
         """PSD-projected Hessian (n_dofs, n_dofs) [F/L], friction included."""
         _, _, H, dofs, _, _ = self._vertex_terms(x, with_hessian=True)
-        K = _Assembly.hessian(self.n_dofs, dofs, _Assembly.project_psd(H))
+        K = _Assembly.hessian(self.n_dofs, dofs, _Assembly.clamp_psd(H))
         if self.friction is not None:
             K = K + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs)
         return K

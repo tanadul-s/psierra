@@ -214,10 +214,6 @@ class TetrahedralMesher:
         raise TypeError(f"Unsupported source type for tetrahedral generation: {type(source)}.")
 
 
-# Ergonomic alias
-TetMesher = TetrahedralMesher
-
-
 def generate_tetrahedra(
     source: (Path | str | pv.PolyData | SurfaceMesh | pv.UnstructuredGrid | VolumetricMesh),
     order: Literal[1, 2] = 1,

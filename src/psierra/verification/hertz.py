@@ -157,7 +157,7 @@ class HertzSphereContact:
         tau_max = 0.5 * np.abs(sigma_z - sigma_r)
         return sigma_z, sigma_r, tau_max
 
-    def evaluate_fit(
+    def compute_fit(
         self,
         radial_coords: np.ndarray,
         pressures: np.ndarray,

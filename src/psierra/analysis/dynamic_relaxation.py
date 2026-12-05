@@ -268,7 +268,7 @@ class DynamicRelaxationAnalysis(Analysis):
                 writer.add_timestep(time=0.0, domain=self.domain, step_index=0)
 
         # 6. Initial Force and Acceleration at step 0
-        f_int = self.domain.assemble_internal_forces()
+        f_int = self.domain.assemble_internal_force_vector()
         f_contact = self._evaluate_contact_forces(contact_list, v)
         residual = f_ext_vec + f_contact - f_int
         a = inv_m * residual
@@ -331,7 +331,7 @@ class DynamicRelaxationAnalysis(Analysis):
 
             # Evaluate static residual at new coordinates
             try:
-                f_int = self.domain.assemble_internal_forces()
+                f_int = self.domain.assemble_internal_force_vector()
             except (ValueError, FloatingPointError):
                 # Inadmissible state (element inversion): halve the step towards the
                 # previous admissible state until it can be evaluated (at most 40
@@ -342,14 +342,14 @@ class DynamicRelaxationAnalysis(Analysis):
                     u = 0.5 * (u + u_prev)
                     self.domain.update_state(u=u, v=np.zeros_like(v))
                     try:
-                        f_int = self.domain.assemble_internal_forces()
+                        f_int = self.domain.assemble_internal_force_vector()
                         break
                     except (ValueError, FloatingPointError):
                         continue
                 if f_int is None:
                     u = u_prev.copy()
                     self.domain.update_state(u=u, v=np.zeros_like(v))
-                    f_int = self.domain.assemble_internal_forces()
+                    f_int = self.domain.assemble_internal_force_vector()
                 v_half = np.zeros_like(v_half)
 
             f_contact = self._evaluate_contact_forces(contact_list, v_half)
@@ -382,14 +382,14 @@ class DynamicRelaxationAnalysis(Analysis):
                     # Safeguard peak update
                     try:
                         self.domain.update_state(u=u_peak, v=np.zeros_like(v))
-                        f_int_test = self.domain.assemble_internal_forces()
+                        f_int_test = self.domain.assemble_internal_force_vector()
                         if np.all(np.isfinite(f_int_test)):
                             u = u_peak
                             f_int = f_int_test
                     except (ValueError, FloatingPointError):
                         u = u_prev
                         self.domain.update_state(u=u, v=np.zeros_like(v))
-                        f_int = self.domain.assemble_internal_forces()
+                        f_int = self.domain.assemble_internal_force_vector()
 
                     f_contact = self._evaluate_contact_forces(contact_list, np.zeros_like(v))
                     residual = f_ext_vec + f_contact - f_int

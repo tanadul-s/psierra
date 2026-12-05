@@ -98,7 +98,7 @@ class TestDiscreteSensorDataModel:
                 distance=0.0,
             )
 
-    def test_sensor_evaluate_displacement(self) -> None:
+    def test_sensor_observe_displacement(self) -> None:
         sensor = DiscreteSensor(
             sensor_id=0,
             coordinates=np.array([0.0, 0.0, 0.0]),
@@ -116,7 +116,7 @@ class TestDiscreteSensorDataModel:
         # Node 2 disp: [2, 4, 6]
         u[6:9] = [2.0, 4.0, 6.0]
 
-        u_sensor = sensor.evaluate(u)
+        u_sensor = sensor.observe(u)
         expected = 0.25 * np.array([10.0, 20.0, 30.0]) + 0.75 * np.array([2.0, 4.0, 6.0])
         assert np.allclose(u_sensor, expected)
 
@@ -303,15 +303,11 @@ class TestReducedSensorObservationOperator:
             total_energy=1.0,
         )
 
-        op_r = op.reduce(basis)
+        op_r = op.project(basis)
         assert isinstance(op_r, ReducedSensorObservationOperator)
         assert op_r.n_sensors == op.n_sensors
         assert op_r.n_modes == r
         assert op_r.matrix.shape == (3 * op.n_sensors, r)
-
-        # Project alias
-        op_r_alias = op.project(basis)
-        assert np.array_equal(op_r.matrix, op_r_alias.matrix)
 
         # Verify mathematical projection identity:
         # H @ (Phi @ u_r) == H_r @ u_r  to machine precision
@@ -331,7 +327,7 @@ class TestReducedSensorObservationOperator:
         rng = np.random.default_rng(101)
         Phi, _ = np.linalg.qr(rng.standard_normal((beam_mesh.n_dofs, r)))
 
-        op_r = op.reduce(Phi)
+        op_r = op.project(Phi)
 
         # 1D observe_3d
         u_r = rng.standard_normal(r)
@@ -351,7 +347,7 @@ class TestReducedSensorObservationOperator:
 
         r = 10
         Phi, _ = np.linalg.qr(rng.standard_normal((beam_mesh.n_dofs, r)))
-        op_r = op.reduce(Phi)
+        op_r = op.project(Phi)
         u_r = rng.standard_normal(r)
 
         # Warmup
@@ -393,12 +389,12 @@ class TestErrorHandlingAndValidation:
         op = SensorObservationOperator.from_node_indices(beam_mesh, [0, 1])
         wrong_basis = np.ones((10, 3))
         with pytest.raises(ValueError, match="do not match operator n_dofs"):
-            op.reduce(wrong_basis)
+            op.project(wrong_basis)
 
     def test_reduced_observe_dimension_mismatch(self, beam_mesh: VolumetricMesh) -> None:
         op = SensorObservationOperator.from_node_indices(beam_mesh, [0, 1])
         basis = np.ones((beam_mesh.n_dofs, 5))
-        op_r = op.reduce(basis)
+        op_r = op.project(basis)
 
         with pytest.raises(ValueError, match="must match operator n_modes"):
             op_r.observe(np.ones(3))

@@ -1337,8 +1337,8 @@ def main() -> None:
             max_penetration_history.append(max(d.max_penetration for d in diags))
 
             # Tangent symmetry check at the relaxed state
-            _, K_r_t = hyper_model.evaluate_forces_and_stiffness(u_r_step)
-            K_r = K_r_t + sum(c.evaluate_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
+            _, K_r_t = hyper_model.compute_forces_and_stiffness(u_r_step)
+            K_r = K_r_t + sum(c.compute_reduced_forces_and_stiffness(u_r_step)[1] for c in contacts)
             symm_err = float(np.linalg.norm(K_r - K_r.T, ord="fro"))
             symmetry_errors.append(symm_err)
 

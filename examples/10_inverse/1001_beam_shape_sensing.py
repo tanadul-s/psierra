@@ -184,7 +184,7 @@ def run_static_inversion(
     basis = PODBasis(Phi_r, S[:r], 1.0, 1.0)
     K_r = Phi_r.T @ (K @ Phi_r)
 
-    op_reduced = op_full.reduce(basis)
+    op_reduced = op_full.project(basis)
     solver_rom = ReducedOrderShapeSensingSolver(op_reduced, K_r, basis, alpha=1e-8)
 
     t0_rom = time.perf_counter()
@@ -337,7 +337,7 @@ def run_dynamic_inversion(
     K = domain_truth.assemble_stiffness_matrix()
     K_r = Phi_r.T @ (K @ Phi_r)
 
-    op_rom = op_full.reduce(basis)
+    op_rom = op_full.project(basis)
     solver_rom = ReducedOrderShapeSensingSolver(op_rom, K_r, basis, alpha=1e-8)
     solver_fom = FullOrderShapeSensingSolver(op_full, K, alpha=1e-10)
 

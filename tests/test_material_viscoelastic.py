@@ -271,7 +271,7 @@ class TestContinuumDomainIntegration:
         assert mat.dt == 0.01
 
         # Evaluate internal forces and commit
-        f_int = domain.assemble_internal_forces()
+        f_int = domain.assemble_internal_force_vector()
         assert f_int.shape == (single_element_mesh.n_dofs,)
 
         domain.commit_state()

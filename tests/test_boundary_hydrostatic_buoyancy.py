@@ -122,7 +122,7 @@ class TestHydrostaticAndBuoyancyLoad:
             fluid_level=h_fluid,
         )
 
-        pressures = hydro.evaluate_facet_pressures(mesh)
+        pressures = hydro.compute_facet_pressures(mesh)
         assert len(pressures) == mesh.surface.n_elements
 
         smesh = mesh.surface

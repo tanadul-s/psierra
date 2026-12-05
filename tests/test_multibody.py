@@ -95,12 +95,12 @@ class TestMultiBodySystemBasics:
         u_rand = np.random.randn(system.n_dofs) * 0.01
         system.update_state(u=u_rand)
 
-        f_int = system.assemble_internal_forces()
+        f_int = system.assemble_internal_force_vector()
         sl_a = system.get_body_dof_slice(0)
         sl_b = system.get_body_dof_slice(1)
 
-        assert np.allclose(f_int[sl_a], body_a.assemble_internal_forces())
-        assert np.allclose(f_int[sl_b], body_b.assemble_internal_forces())
+        assert np.allclose(f_int[sl_a], body_a.assemble_internal_force_vector())
+        assert np.allclose(f_int[sl_b], body_b.assemble_internal_force_vector())
 
 
 class TestMultiBodySolverIntegration:

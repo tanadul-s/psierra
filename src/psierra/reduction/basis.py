@@ -6,7 +6,7 @@ Provides low-dimensional orthonormal coordinate projections:
     u   approx Phi u_r  (reconstruct)
 
 and pre-sliced surface sub-basis for real-time 3D rendering:
-    u_surf = Phi_surf u_r  (reconstruct_surface)
+    u_surf = Phi_surf u_r  (reconstruct_surface_positions)
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class SurfacePODBasis:
         """
         return self.basis @ u_r
 
-    def reconstruct_surface_displacements(self, u_r: np.ndarray) -> np.ndarray:
+    def reconstruct_surface_displacement(self, u_r: np.ndarray) -> np.ndarray:
         """
         Reconstructs 3D surface nodal displacement vectors formatted for direct
         VTK / PyVista point array mutation (polydata.points = initial + displacements):

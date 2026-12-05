@@ -320,7 +320,7 @@ class NonlinearDynamicAnalysis(Analysis):
         v_f = self.domain.v[free_dofs].copy()
 
         # Initial acceleration: M_ff * a0_f = F_ext_f + F_c0 - C_ff * v_f - F_int_0
-        f_int0 = self.domain.assemble_internal_forces()
+        f_int0 = self.domain.assemble_internal_force_vector()
         f_c0 = -self._contact_gradient(contact_list)
         # If resuming from checkpoint (initial_step > 0) with active acceleration,
         # preserve it; otherwise evaluate initial acceleration from dynamic equilibrium:
@@ -528,7 +528,7 @@ class NonlinearDynamicAnalysis(Analysis):
                         self.domain.update_state(u=u_full, v=v_full, a=a_full)
 
                         try:
-                            f_int = self.domain.assemble_internal_forces()
+                            f_int = self.domain.assemble_internal_force_vector()
                         except (ValueError, FloatingPointError):
                             if is_adaptive and controller is not None and controller.can_cutback():
                                 trial_aborted = True
@@ -709,7 +709,7 @@ class NonlinearDynamicAnalysis(Analysis):
 
             # Steady-state equilibrium check (dynamic relaxation / steady state)
             if steady_state_tol is not None:
-                f_int_static = self.domain.assemble_internal_forces()
+                f_int_static = self.domain.assemble_internal_force_vector()
                 f_contact_static = -self._contact_gradient(contact_list)
                 r_static = f_ext_f + f_contact_static[free_dofs] - f_int_static[free_dofs]
                 rel_res_static = float(np.linalg.norm(r_static) / f_ref_norm)
@@ -827,12 +827,12 @@ class NonlinearDynamicAnalysis(Analysis):
                 endpoint = u_full.copy()
                 endpoint[free_dofs] = u_cand
                 self.domain.update_state(u=endpoint)
-                self.domain.assemble_internal_forces()
+                self.domain.assemble_internal_force_vector()
                 u_full[free_dofs] = (1.0 - alpha_f) * u_cand + alpha_f * u_f
                 v_full[free_dofs] = (1.0 - alpha_f) * v_cand + alpha_f * v_f
                 a_full[free_dofs] = (1.0 - alpha_m) * a_cand + alpha_m * a_f
                 self.domain.update_state(u=u_full, v=v_full, a=a_full)
-                f_int = self.domain.assemble_internal_forces()
+                f_int = self.domain.assemble_internal_force_vector()
                 r = f_ext_f - M_ff @ a_full[free_dofs] - C_ff @ v_full[free_dofs] - f_int[free_dofs]
                 norm = float(np.linalg.norm(r))
                 if np.isfinite(norm) and norm <= (1.0 - armijo * alpha) * res_norm:

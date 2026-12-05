@@ -278,7 +278,7 @@ class NonlinearStaticAnalysis(Analysis):
                 elif writer is not None and hasattr(writer, "write"):
                     writer.write()
                 reactions = (
-                    self.domain.assemble_internal_forces()
+                    self.domain.assemble_internal_force_vector()
                     - ((step - 1) / n_steps) * f_ext
                     + self._contact_gradient(contact_list)
                 )
@@ -316,7 +316,7 @@ class NonlinearStaticAnalysis(Analysis):
 
         # Simulation successfully completed all steps
         self.domain.update_state(u=u_current)
-        reactions = self.domain.assemble_internal_forces() - f_ext + self._contact_gradient(contact_list)
+        reactions = self.domain.assemble_internal_force_vector() - f_ext + self._contact_gradient(contact_list)
 
         # Finalize writer output
         if not record_history:

@@ -96,7 +96,7 @@ class TestTet10TotalLagrangian:
         # 1. Verify exact constant strain recovery at every Gauss quadrature point
         qp, qw = get_tetrahedral_quadrature(4)
         for q in range(4):
-            dxi = tet.evaluate_shape_gradients_ref(*qp[q])
+            dxi = tet.compute_shape_gradients_ref(*qp[q])
             J = regular_tet10_coords.T @ dxi
             H = dxi @ np.linalg.inv(J)
             BL = tet.compute_linear_B_matrix(H)

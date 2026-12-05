@@ -165,7 +165,7 @@ class TestPODBasisMathematicalProperties:
         assert surf_basis.n_modes == 4
 
         u_r = np.array([1.0, 2.0, 3.0, 4.0])
-        displacements_3d = surf_basis.reconstruct_surface_displacements(u_r)
+        displacements_3d = surf_basis.reconstruct_surface_displacement(u_r)
         assert displacements_3d.shape == (2, 3)
 
 

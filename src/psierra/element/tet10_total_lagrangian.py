@@ -94,7 +94,7 @@ class Tet10TotalLagrangian(Tet10Base):
         I3 = np.identity(3, dtype=np.float64)
 
         for q in range(len(qw)):
-            dN_dxi = self.evaluate_shape_gradients_ref(*qp[q])
+            dN_dxi = self.compute_shape_gradients_ref(*qp[q])
             J = node_coords.T @ dN_dxi
             detJ = np.linalg.det(J)
             if detJ <= 0.0:

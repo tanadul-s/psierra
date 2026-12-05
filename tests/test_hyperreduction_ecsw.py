@@ -138,11 +138,11 @@ class TestECSWTrainingAndOptimization:
 
         # Verify exact match against full-order internal force projection
         domain.update_state(u=u1)
-        f_int_full_1 = domain.assemble_internal_forces()
+        f_int_full_1 = domain.assemble_internal_force_vector()
         f_r_exact_1 = pod_basis.basis_matrix.T @ f_int_full_1
 
         domain.update_state(u=u2)
-        f_int_full_2 = domain.assemble_internal_forces()
+        f_int_full_2 = domain.assemble_internal_force_vector()
         f_r_exact_2 = pod_basis.basis_matrix.T @ f_int_full_2
 
         b_expected = np.concatenate([f_r_exact_1, f_r_exact_2])
@@ -235,7 +235,7 @@ class TestHyperReducedECSWModelAndSolvers:
 
         # Evaluate at an arbitrary state u_r
         u_r_test = np.array([0.5, -0.3, 0.8])
-        f_int_r, K_r_t = model.evaluate_forces_and_stiffness(u_r_test)
+        f_int_r, K_r_t = model.compute_forces_and_stiffness(u_r_test)
 
         assert f_int_r.shape == (r,)
         assert K_r_t.shape == (r, r)
@@ -279,7 +279,7 @@ class TestHyperReducedECSWModelAndSolvers:
 
         assert u_r_sol.shape == (r,)
         # Residual at solution must be near zero
-        res, _ = model.evaluate_residual(u_r_sol)
+        res, _ = model.compute_residual(u_r_sol)
         rel_res = np.linalg.norm(res) / np.linalg.norm(model.f_r_base)
         assert rel_res < 1e-5
 

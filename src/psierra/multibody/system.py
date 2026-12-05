@@ -314,7 +314,7 @@ class MultiBodySystem(Domain):
                 k_blocks.append(body.assemble_stiffness_matrix())
         return spsp.block_diag(k_blocks, format="csr")
 
-    def assemble_internal_forces(self) -> np.ndarray:
+    def assemble_internal_force_vector(self) -> np.ndarray:
         """
         Assembles global internal force vector:
         F_int = [F_int,0; F_int,1; ...; F_int,N-1].
@@ -322,8 +322,8 @@ class MultiBodySystem(Domain):
         f_int = np.zeros(self._n_dofs, dtype=np.float64)
         for i, body in enumerate(self._bodies):
             sl = self.get_body_dof_slice(i)
-            if hasattr(body, "assemble_internal_forces"):
-                f_int[sl] = body.assemble_internal_forces()
+            if hasattr(body, "assemble_internal_force_vector"):
+                f_int[sl] = body.assemble_internal_force_vector()
             else:
                 f_int[sl] = body.assemble_stiffness_matrix() @ body.u
         return f_int
@@ -331,10 +331,6 @@ class MultiBodySystem(Domain):
     def compute_strain_energy(self) -> float:
         """Sum of the bodies' strain energies [F*L] (NotImplementedError if any body has none)."""
         return float(sum(body.compute_strain_energy() for body in self._bodies))
-
-    def assemble_internal_force_vector(self) -> np.ndarray:
-        """Alias for assemble_internal_forces."""
-        return self.assemble_internal_forces()
 
     # =========================================================================
     # Visualization & Export

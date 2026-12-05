@@ -170,7 +170,7 @@ class TestForceSnapshotManager:
             h5_file = Path(tmpdir) / "test_force_snapshots.h5"
 
             with ForceSnapshotManager(n_dofs=50) as mgr:
-                mgr.enable_hdf5_streaming(h5_file, dataset_name="f_int", chunk_size=4)
+                mgr.open_hdf5_stream(h5_file, dataset_name="f_int", chunk_size=4)
 
                 for i in range(12):
                     f_snap = float(i + 1) * np.ones(50)
@@ -276,7 +276,7 @@ class TestHyperReducedDEIMModel:
 
         # 4. Evaluate forces and stiffness at origin
         u_r_0 = np.zeros(deim_model.n_modes)
-        f_r_0, K_r_0 = deim_model.evaluate_forces_and_stiffness(u_r_0)
+        f_r_0, K_r_0 = deim_model.compute_forces_and_stiffness(u_r_0)
         assert f_r_0.shape == (deim_model.n_modes,)
         assert K_r_0.shape == (deim_model.n_modes, deim_model.n_modes)
         assert np.allclose(f_r_0, 0.0, atol=1e-10)
@@ -287,12 +287,12 @@ class TestHyperReducedDEIMModel:
 
         # 5. Evaluate forces at a perturbed state and compare with projected full-order force
         u_r_test = 0.05 * np.ones(deim_model.n_modes)
-        f_r_deim, K_r_deim = deim_model.evaluate_forces_and_stiffness(u_r_test)
+        f_r_deim, K_r_deim = deim_model.compute_forces_and_stiffness(u_r_test)
 
         # Full order projected ground truth
         u_full_test = deim_model.reconstruct_displacement(u_r_test)
         domain.update_state(u=u_full_test)
-        f_full_int = domain.assemble_internal_forces()
+        f_full_int = domain.assemble_internal_force_vector()
         f_r_exact = deim_model.Phi_f.T @ f_full_int[deim_model.free_dofs]
 
         # DEIM force should closely approximate the exact projection
@@ -385,7 +385,7 @@ class TestHyperReducedDEIMModel:
         u_r_stat = static_solver.solve(n_increments=2)
         assert u_r_stat.shape == (deim_model.n_modes,)
         assert np.all(np.isfinite(u_r_stat))
-        res_stat, _ = deim_model.evaluate_residual(u_r_stat)
+        res_stat, _ = deim_model.compute_residual(u_r_stat)
         rel_res = np.linalg.norm(res_stat) / max(float(np.linalg.norm(deim_model.f_r_base)), 1.0)
         assert rel_res < 1e-3
 

@@ -292,7 +292,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         dJ_dF = J[:, None, None] * np.transpose(np.linalg.inv(F), (0, 2, 1))  # (n_e, 3, 3) iJ
         return np.einsum("eiJ,eaJ->eai", dJ_dF, self._H_list).reshape(-1, 12)
 
-    def assemble_internal_forces(self, mesh: VolumetricMesh, displacement: np.ndarray) -> np.ndarray:
+    def assemble_internal_force_vector(self, mesh: VolumetricMesh, displacement: np.ndarray) -> np.ndarray:
         """
         f_int = dPi_int/du (n_dofs,):  sum_e D_e^T psi_F,e + mu_e dJ_e/du_e,  mu = M^T psi_Jbar.
         """

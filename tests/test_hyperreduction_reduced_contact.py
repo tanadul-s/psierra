@@ -164,7 +164,7 @@ def _fd_stiffness(rc: ReducedObstacleContact, u_r: np.ndarray, h: float) -> np.n
         e = np.zeros(r)
         e[j] = h
         K[:, j] = -(
-            rc.evaluate_reduced_forces_and_stiffness(u_r + e)[0] - rc.evaluate_reduced_forces_and_stiffness(u_r - e)[0]
+            rc.compute_reduced_forces_and_stiffness(u_r + e)[0] - rc.compute_reduced_forces_and_stiffness(u_r - e)[0]
         ) / (2 * h)
     return K
 
@@ -198,7 +198,7 @@ def _block_case(obstacle_key: str, dirichlet_case: str, basis_kind: str, seed: i
 def test_matches_projected_full_order(obstacle_key: str, dirichlet_case: str, basis_kind: str) -> None:
     dom, model, oc, rc, u_r = _block_case(obstacle_key, dirichlet_case, basis_kind)
 
-    f_r, K_r = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    f_r, K_r = rc.compute_reduced_forces_and_stiffness(u_r)
     f_ref, K_ref, x, g, _ = _full_order_reference(dom, model, oc, u_r)
 
     assert oc.compute_diagnostics(x).n_active > 0, "configuration must be in contact"
@@ -209,7 +209,7 @@ def test_matches_projected_full_order(obstacle_key: str, dirichlet_case: str, ba
 
     # Reconstructed surface, per-vertex forces and diagnostics include u_p (prescribed values).
     s = oc.surface
-    np.testing.assert_allclose(rc.reconstruct_surface(u_r), x[s.vertex_nodes], rtol=0, atol=1e-14)
+    np.testing.assert_allclose(rc.reconstruct_surface_positions(u_r), x[s.vertex_nodes], rtol=0, atol=1e-14)
     np.testing.assert_allclose(rc.compute_surface_forces(u_r), -g[s.vertex_dofs], rtol=0, atol=1e-12 * np.abs(g).max())
     d_red, d_full = rc.compute_diagnostics(u_r), oc.compute_diagnostics(x)
     assert d_red.n_active == d_full.n_active
@@ -221,7 +221,7 @@ def test_matches_projected_full_order(obstacle_key: str, dirichlet_case: str, ba
 def test_complete_basis_equals_full_order_operators() -> None:
     """Φ = I[:, free]: f_r = −g_f and K_r = H_ff entry by entry (no projection at all)."""
     dom, model, oc, rc, u_r = _block_case("plane_and_top_sphere", "nonzero", "complete")
-    f_r, K_r = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    f_r, K_r = rc.compute_reduced_forces_and_stiffness(u_r)
     _, _, x, g, H = _full_order_reference(dom, model, oc, u_r)
     free = model.free_dofs
     np.testing.assert_allclose(f_r, -g[free], rtol=0, atol=1e-12 * np.abs(g).max())
@@ -254,7 +254,7 @@ def test_rigid_translation_onto_plane_closed_form() -> None:
     k_n = E_REF / h_bar
 
     for delta in (1e-3, 0.02, 0.1):
-        f_r, K_r = rc.evaluate_reduced_forces_and_stiffness(np.array([-delta * np.sqrt(N)]))
+        f_r, K_r = rc.compute_reduced_forces_and_stiffness(np.array([-delta * np.sqrt(N)]))
         assert f_r[0] == pytest.approx(k_n * A0 * delta / np.sqrt(N), rel=1e-12)
         assert K_r[0, 0] == pytest.approx(k_n * A0 / N, rel=1e-12)
         d = rc.compute_diagnostics(np.array([-delta * np.sqrt(N)]))
@@ -288,7 +288,7 @@ def test_shell_domain_six_dof_nodes() -> None:
     rc = ReducedObstacleContact(model, oc)
     u_r = Phi.T @ (0.01 * rng.standard_normal(dom.n_dofs))
 
-    f_r, K_r = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    f_r, K_r = rc.compute_reduced_forces_and_stiffness(u_r)
     f_ref, K_ref, x, _, _ = _full_order_reference(dom, model, oc, u_r)
     assert oc.compute_diagnostics(x).n_active > 0
     assert np.linalg.norm(f_r - f_ref) <= 1e-12 * np.linalg.norm(f_ref)
@@ -319,8 +319,8 @@ def test_reconstruction_consistent_with_model_when_basis_has_prescribed_rows() -
     u_r = 0.3 * rng.standard_normal(6)
 
     f_ref, K_ref, x, _, _ = _full_order_reference(dom, model, oc, u_r)
-    np.testing.assert_allclose(rc.reconstruct_surface(u_r), x[oc.surface.vertex_nodes], rtol=0, atol=1e-12)
-    f_r, K_r = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    np.testing.assert_allclose(rc.reconstruct_surface_positions(u_r), x[oc.surface.vertex_nodes], rtol=0, atol=1e-12)
+    f_r, K_r = rc.compute_reduced_forces_and_stiffness(u_r)
     np.testing.assert_allclose(f_r, f_ref, rtol=1e-10, atol=1e-12 * np.linalg.norm(f_ref))
     np.testing.assert_allclose(K_r, K_ref, rtol=1e-10, atol=1e-12 * np.linalg.norm(K_ref))
 
@@ -332,7 +332,7 @@ def test_reconstruction_consistent_with_model_when_basis_has_prescribed_rows() -
 @pytest.mark.parametrize("obstacle_key", list(OBSTACLES))
 def test_stiffness_symmetric_psd(obstacle_key: str, basis_kind: str) -> None:
     _, _, _, rc, u_r = _block_case(obstacle_key, "nonzero", basis_kind, seed=11)
-    _, K = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    _, K = rc.compute_reduced_forces_and_stiffness(u_r)
     assert np.array_equal(K, K.T)
     lam = np.linalg.eigvalsh(K)
     assert lam.min() >= -1e-12 * max(abs(lam).max(), 1e-300)
@@ -343,7 +343,7 @@ def test_stiffness_symmetric_psd(obstacle_key: str, basis_kind: str) -> None:
 def test_stiffness_equals_fd_for_flat_obstacles(obstacle_key: str, basis_kind: str) -> None:
     """∇²φ = 0 on a plane / flat mesh face: the projected Hessian is the exact one (full and reduced)."""
     _, _, oc, rc, u_r = _block_case(obstacle_key, "nonzero", basis_kind, seed=2)
-    K = rc.evaluate_reduced_forces_and_stiffness(u_r)[1]
+    K = rc.compute_reduced_forces_and_stiffness(u_r)[1]
     K_fd = _fd_stiffness(rc, u_r, h=1e-6)
     assert np.linalg.norm(K) > 0.0
     assert np.linalg.norm(K - K_fd) <= 1e-6 * np.linalg.norm(K_fd)
@@ -387,7 +387,7 @@ def test_sphere_stiffness_gap_is_exactly_the_clamped_curvature_term(delta_over_R
     PSD projection of the convex-obstacle term k A φ ∇²φ, not the reduced projection.
     'complete' is the full-order statement (H_ff − H_FD = D_ff)."""
     dom, model, oc, rc, u_r, sphere = _sphere_case(delta_over_R, basis_kind)
-    K = rc.evaluate_reduced_forces_and_stiffness(u_r)[1]
+    K = rc.compute_reduced_forces_and_stiffness(u_r)[1]
     K_fd = _fd_stiffness(rc, u_r, h=1e-7)
     gap = _dropped_curvature_term(dom, model, oc, sphere, u_r)
     assert np.linalg.norm(gap) > 0.0
@@ -415,7 +415,7 @@ def test_sphere_single_vertex_relative_gap_closed_form() -> None:
         rc = ReducedObstacleContact(model, oc)
         u_r = np.zeros(3)
         assert rc.compute_diagnostics(u_r).n_active == 1
-        K = rc.evaluate_reduced_forces_and_stiffness(u_r)[1]
+        K = rc.compute_reduced_forces_and_stiffness(u_r)[1]
         K_fd = _fd_stiffness(rc, u_r, h=1e-7)
         t = -dR * R / (R - dR * R)
         expected = np.sqrt(2.0) * abs(t) / np.sqrt(1.0 + 2.0 * t * t)
@@ -433,7 +433,7 @@ def test_sphere_single_vertex_relative_gap_closed_form() -> None:
 @pytest.mark.parametrize("delta_over_R", [0.05, 0.2])
 def test_sphere_stiffness_equals_fd(delta_over_R: float) -> None:
     _, _, _, rc, u_r, _ = _sphere_case(delta_over_R, "random_r4")
-    K = rc.evaluate_reduced_forces_and_stiffness(u_r)[1]
+    K = rc.compute_reduced_forces_and_stiffness(u_r)[1]
     K_fd = _fd_stiffness(rc, u_r, h=1e-7)
     assert np.linalg.norm(K - K_fd) <= 1e-5 * np.linalg.norm(K_fd)
 
@@ -454,7 +454,7 @@ def test_stiffness_bound_dominates_contact_stiffness(obstacle_key: str, basis_ki
     bound = rc.compute_stiffness_bound()
     np.testing.assert_allclose(bound, expected, rtol=1e-12, atol=1e-14 * np.abs(expected).max())
     for scale in (0.0, 1.0, 5.0):  # deeper penetrations activate more vertices
-        _, K = rc.evaluate_reduced_forces_and_stiffness(scale * u_r)
+        _, K = rc.compute_reduced_forces_and_stiffness(scale * u_r)
         lam = np.linalg.eigvalsh(bound - K)
         assert lam.min() >= -1e-12 * np.abs(bound).max()
 
@@ -477,7 +477,7 @@ def test_no_penetration_gives_exact_zero() -> None:
     for tz in (0.0, -1e-9, -0.5):
         plane.set_pose([0.0, 0.0, tz])
         sphere.set_pose([0.0, 0.0, tz])
-        f, K = rc.evaluate_reduced_forces_and_stiffness(np.zeros(4))
+        f, K = rc.compute_reduced_forces_and_stiffness(np.zeros(4))
         assert np.all(f == 0.0) and np.all(K == 0.0)
         d = rc.compute_diagnostics(np.zeros(4))
         assert d.n_active == 0 and d.energy == 0.0 and d.max_penetration == 0.0
@@ -488,16 +488,16 @@ def test_shared_obstacles_follow_set_pose() -> None:
     """``Obstacle.set_pose`` on the full-order contact's obstacle moves the reduced contact too."""
     dom, model, oc, rc, u_r = _block_case("sphere", "none", "random_r4", seed=6)
     sphere = oc.obstacles[0]
-    f0 = rc.evaluate_reduced_forces_and_stiffness(u_r)[0]
+    f0 = rc.compute_reduced_forces_and_stiffness(u_r)[0]
     for t in ([0.1, -0.05, 0.02], [0.0, 0.0, 0.05], [-0.2, 0.1, 0.0]):
         sphere.set_pose(t)
-        f_r, K_r = rc.evaluate_reduced_forces_and_stiffness(u_r)
+        f_r, K_r = rc.compute_reduced_forces_and_stiffness(u_r)
         f_ref, K_ref, _, _, _ = _full_order_reference(dom, model, oc, u_r)
         assert np.linalg.norm(f_r - f_ref) <= 1e-12 * np.linalg.norm(f_ref)
         assert np.linalg.norm(K_r - K_ref) <= 1e-12 * np.linalg.norm(K_ref)
         assert np.linalg.norm(f_r - f0) > 1e-6 * np.linalg.norm(f0)
     sphere.set_pose([0.0, 0.0, -1.0])  # far below: no contact
-    f, K = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    f, K = rc.compute_reduced_forces_and_stiffness(u_r)
     assert np.all(f == 0.0) and np.all(K == 0.0)
 
 
@@ -507,13 +507,13 @@ def test_evaluation_is_pure() -> None:
     x0 = _positions(dom, np.zeros(dom.n_dofs))
     oc.update_candidates(x0)
     n_cand = oc.n_candidates
-    a = rc.evaluate_reduced_forces_and_stiffness(u_r)
-    rc.evaluate_reduced_forces_and_stiffness(2.0 * u_r)
-    b = rc.evaluate_reduced_forces_and_stiffness(u_r)
+    a = rc.compute_reduced_forces_and_stiffness(u_r)
+    rc.compute_reduced_forces_and_stiffness(2.0 * u_r)
+    b = rc.compute_reduced_forces_and_stiffness(u_r)
     assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
     assert oc.n_candidates == n_cand
     # v_r and a1 are documented as ignored (no contact damping).
-    c = rc.evaluate_reduced_forces_and_stiffness(u_r, v_r=np.ones_like(u_r), a1=3.0)
+    c = rc.compute_reduced_forces_and_stiffness(u_r, v_r=np.ones_like(u_r), a1=3.0)
     assert np.array_equal(a[0], c[0]) and np.array_equal(a[1], c[1])
 
 
@@ -556,7 +556,7 @@ def test_penalty_stiffness_scales_with_kappa() -> None:
             potential="penalty",
             stiffness_ratio=kappa,
         )
-        f.append(ReducedObstacleContact(model, oc).evaluate_reduced_forces_and_stiffness(u_r)[0])
+        f.append(ReducedObstacleContact(model, oc).compute_reduced_forces_and_stiffness(u_r)[0])
     np.testing.assert_allclose(f[1], 37.0 * f[0], rtol=1e-12)
 
 
@@ -641,8 +641,8 @@ def test_reduced_static_solve_reproduces_trained_probe(probe_rom: SimpleNamespac
     F_full, F_rom = probe_rom.contact_force(u_full), probe_rom.contact_force(u_rom)
     assert np.linalg.norm(F_rom - F_full) <= 1e-8 * np.linalg.norm(F_full)
     # Reduced force consistency: f_r,c at the solution balances the projected internal force.
-    f_int, _ = probe_rom.model.evaluate_forces_and_stiffness(u_r)
-    f_c, _ = probe_rom.rc.evaluate_reduced_forces_and_stiffness(u_r)
+    f_int, _ = probe_rom.model.compute_forces_and_stiffness(u_r)
+    f_c, _ = probe_rom.rc.compute_reduced_forces_and_stiffness(u_r)
     assert np.linalg.norm(f_int - f_c) <= 1e-9 * np.linalg.norm(f_c)
 
 

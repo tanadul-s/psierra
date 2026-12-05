@@ -182,7 +182,7 @@ class TestReducedOrderShapeSensing:
         op_full = SensorObservationOperator.from_surface_coordinates(
             mesh, smesh.nodes[[10, 30, 50, 70, 90, 110, 130, 150]]
         )
-        op_reduced = op_full.reduce(basis)
+        op_reduced = op_full.project(basis)
 
         d_hat = op_full.observe(u_truth)
 
@@ -212,7 +212,7 @@ class TestReducedOrderShapeSensing:
         basis = PODBasis(Phi, S[:r], 1.0, 1.0)
         K_r = Phi.T @ (K @ Phi)
 
-        op = SensorObservationOperator.from_node_indices(mesh, [0, 5, 10, 20, 30]).reduce(basis)
+        op = SensorObservationOperator.from_node_indices(mesh, [0, 5, 10, 20, 30]).project(basis)
         solver = ReducedOrderShapeSensingSolver(op, K_r, basis, alpha=1e-8)
         d_hat = op.observe(Phi.T @ u_truth)
         res = solver.solve(d_hat)
@@ -244,7 +244,7 @@ class TestReducedOrderShapeSensing:
         basis = PODBasis(Phi, np.ones(r), 1.0, 1.0)
         K_r = Phi.T @ (K @ Phi)
 
-        op = SensorObservationOperator.from_node_indices(mesh, range(15)).reduce(basis)
+        op = SensorObservationOperator.from_node_indices(mesh, range(15)).project(basis)
         alpha = 1e-4
         solver = ReducedOrderShapeSensingSolver(op, K_r, basis, alpha=alpha)
 
@@ -315,7 +315,7 @@ class TestReducedOrderShapeSensing:
         sensor_points = np.array(sensor_points)
 
         op_full = SensorObservationOperator.from_surface_coordinates(mesh, sensor_points)
-        op_rom = op_full.reduce(basis)
+        op_rom = op_full.project(basis)
         solver = ReducedOrderShapeSensingSolver(op_rom, K_r, basis, alpha=1e-8)
 
         # Track internal node
@@ -434,7 +434,7 @@ class TestShapeSensingAdversarialAndErrors:
         pod_basis = snap_mgr.compute_basis(energy_threshold=0.999, max_modes=3)
 
         K_r = pod_basis.basis.T @ (K @ pod_basis.basis)
-        red_op_fused = op_fused.reduce(pod_basis)
+        red_op_fused = op_fused.project(pod_basis)
 
         w_surf = np.ones(len(surf_nodes) * 3) * 1.0
         w_deep = np.ones(len(deep_nodes) * 3) * 0.04

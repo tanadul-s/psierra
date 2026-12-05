@@ -282,10 +282,6 @@ class CoupledSolidShellDomain(Domain):
             energy += self.shell_domain.element.compute_strain_energy(solid_nodes[g_conn], u_elem)
         return float(energy)
 
-    def assemble_internal_forces(self) -> np.ndarray:
-        """Alias for assemble_internal_force_vector."""
-        return self.assemble_internal_force_vector()
-
     def assemble_tangent_stiffness_matrix(self) -> spsp.csr_matrix:
         """
         Assembles the monolithic tangent stiffness matrix K_tan(u) combining

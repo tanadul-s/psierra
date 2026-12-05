@@ -36,7 +36,6 @@ from psierra.inverse import (
     StressFreeConfigurationSolver,
     StressFreeResult,
 )
-from psierra.multibody import MultiDomain
 from psierra.multibody.system import MultiBodySystem
 from psierra.reduction import (
     PODBasis,
@@ -51,7 +50,6 @@ from psierra.reduction import (
 __version__ = "26.10"
 __all__ = [
     "MultiBodySystem",
-    "MultiDomain",
     "ContactSurface",
     "SurfaceContact",
     "ObstacleContact",

@@ -63,7 +63,7 @@ class SpringDomain(Domain):
         tangent = self.k + 3.0 * self.cubic * (self.u[1] - self.u[0]) ** 2
         return sp.csr_matrix(tangent * np.array([[1.0, -1.0], [-1.0, 1.0]]))
 
-    def assemble_internal_forces(self) -> np.ndarray:
+    def assemble_internal_force_vector(self) -> np.ndarray:
         extension = self.u[1] - self.u[0]
         force = self.k * extension + self.cubic * extension**3
         return np.array([-force, force])
@@ -109,10 +109,10 @@ class ReversedDirectionSolver(DirectSolver):
 class BoundedSpringDomain(SpringDomain):
     """Mimic a constitutive admissibility boundary at displacement .75."""
 
-    def assemble_internal_forces(self) -> np.ndarray:
+    def assemble_internal_force_vector(self) -> np.ndarray:
         if np.max(np.abs(self.u)) > 0.75:
             raise ValueError("Constitutive state outside admissible displacement range")
-        return super().assemble_internal_forces()
+        return super().assemble_internal_force_vector()
 
 
 class NonfiniteDirectionSolver(DirectSolver):
@@ -496,7 +496,9 @@ def test_failed_increment_restores_accepted_state_and_finalizes_pvd(
         )
         np.testing.assert_allclose(result.displacement, domain.u, atol=1e-12)
         accepted_load = (accepted_steps / 2.0) * load
-        np.testing.assert_allclose(result.reactions, domain.assemble_internal_forces() - accepted_load, atol=1e-12)
+        np.testing.assert_allclose(
+            result.reactions, domain.assemble_internal_force_vector() - accepted_load, atol=1e-12
+        )
     assert not result.converged
     assert result.steps_completed == accepted_steps
     assert len(domain.snapshots) == accepted_steps + 1

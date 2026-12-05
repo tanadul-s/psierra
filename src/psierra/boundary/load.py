@@ -287,7 +287,7 @@ class HydrostaticPressureLoad(NeumannBoundaryCondition):
 
         return f_global
 
-    def evaluate_facet_pressures(
+    def compute_facet_pressures(
         self,
         domain_or_mesh: Any | None = None,
         current_configuration: bool = False,

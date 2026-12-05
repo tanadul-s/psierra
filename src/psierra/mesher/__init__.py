@@ -9,14 +9,12 @@ from psierra.mesher.order import (
 )
 from psierra.mesher.reorder import compute_mesh_bandwidth, reorder_mesh_nodes
 from psierra.mesher.tetrahedral import (
-    TetMesher,
     TetrahedralMesher,
     generate_tetrahedra,
 )
 
 __all__ = [
     "TetrahedralMesher",
-    "TetMesher",
     "generate_tetrahedra",
     "upgrade_tet4_to_tet10",
     "downgrade_tet10_to_tet4",

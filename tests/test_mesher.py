@@ -10,7 +10,6 @@ import pyvista as pv
 
 from psierra.mesh.volumetric import VolumetricMesh
 from psierra.mesher import (
-    TetMesher,
     TetrahedralMesher,
     compute_tet10_connectivity_and_points,
     export_mesh,
@@ -125,8 +124,7 @@ class TestTetrahedralMesher:
         assert np.all(qualities > 0.0)
 
     def test_vmesh_to_quadratic_preserves_corners_and_midpoints(self, test_sphere_surface: pv.PolyData) -> None:
-        # Also test TetMesher alias
-        mesher = TetMesher(order=1, edge_length_fac=0.2, quiet=True)
+        mesher = TetrahedralMesher(order=1, edge_length_fac=0.2, quiet=True)
         vmesh4 = mesher.generate(test_sphere_surface)
 
         # Upgrade using to_quadratic()

@@ -65,7 +65,7 @@ def _project(H: np.ndarray) -> np.ndarray:
 
 def _unprojected_hessian(sc: SurfaceContact, x: np.ndarray, monkeypatch: pytest.MonkeyPatch) -> np.ndarray:
     with monkeypatch.context() as m:
-        m.setattr(model_module._Assembly, "project_psd", staticmethod(lambda H: H))
+        m.setattr(model_module._Assembly, "clamp_psd", staticmethod(lambda H: H))
         return sc.compute_hessian(x).toarray()
 
 
@@ -211,7 +211,7 @@ def test_newton_matrix_matches_independent_per_point_projection(name: str, alpha
     K_ref, H_ref = _reference_newton_matrix(ref.improved, x, self_contact, alpha)
     K = sc.compute_hessian(x).toarray()
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(model_module._Assembly, "project_psd", staticmethod(lambda H: H))
+        m.setattr(model_module._Assembly, "clamp_psd", staticmethod(lambda H: H))
         H = sc.compute_hessian(x).toarray()
     assert _rel(H, H_ref) < 1e-5, f"unprojected: {_rel(H, H_ref):.2e}"
     assert _rel(K, K_ref) < 1e-5, f"per-point projected: {_rel(K, K_ref):.2e}"

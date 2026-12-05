@@ -104,7 +104,7 @@ class Shell6Base(Element):
     # =========================================================================
 
     @staticmethod
-    def evaluate_shape_functions(xi: float, eta: float) -> np.ndarray:
+    def compute_shape_functions(xi: float, eta: float) -> np.ndarray:
         """
         Evaluates the 6 quadratic Lagrange shape functions on the master reference triangle:
           Omega_ref = {(xi, eta) : xi >= 0, eta >= 0, xi + eta <= 1}
@@ -134,7 +134,7 @@ class Shell6Base(Element):
         )
 
     @staticmethod
-    def evaluate_shape_gradients_ref(xi: float, eta: float) -> tuple[np.ndarray, np.ndarray]:
+    def compute_shape_gradients_ref(xi: float, eta: float) -> tuple[np.ndarray, np.ndarray]:
         """
         Evaluates the parametric derivatives [dN/dxi, dN/deta] on the reference triangle.
         """
@@ -190,7 +190,7 @@ class Shell6Base(Element):
         detJ : float
             Jacobian determinant of the isoparametric coordinate mapping.
         """
-        dN_dxi, dN_deta = cls.evaluate_shape_gradients_ref(xi, eta)
+        dN_dxi, dN_deta = cls.compute_shape_gradients_ref(xi, eta)
 
         # 2x2 Jacobian: J = [dx/dxi, dy/dxi; dx/deta, dy/deta]
         J = np.zeros((2, 2), dtype=np.float64)
@@ -332,7 +332,7 @@ class Shell6Base(Element):
         for q in range(3):
             xi_q, eta_q = qp[q, 0], qp[q, 1]
             dN_dxy, detJ = self.compute_shape_gradients_physical(xi_q, eta_q, X_loc)
-            N = self.evaluate_shape_functions(xi_q, eta_q)
+            N = self.compute_shape_functions(xi_q, eta_q)
 
             # B_m: membrane strain-displacement matrix (3x36)
             Bm = np.zeros((3, 36), dtype=np.float64)
@@ -453,7 +453,7 @@ class Shell6Base(Element):
         qp, qw = get_triangle_quadrature(3)
         M_scalar = np.zeros((6, 6), dtype=np.float64)
         for q in range(3):
-            N = self.evaluate_shape_functions(qp[q, 0], qp[q, 1])
+            N = self.compute_shape_functions(qp[q, 0], qp[q, 1])
             # dA = 2 * area * qw[q]
             M_scalar += (2.0 * area * qw[q]) * np.outer(N, N)
 

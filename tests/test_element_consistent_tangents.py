@@ -362,7 +362,7 @@ class TestFbarPotential:
         mesh = interior_mesh
         _, elem = fbar_domain(mesh, kind, nu)
         u0 = fbar_state(mesh)
-        f = elem.assemble_internal_forces(mesh, u0)
+        f = elem.assemble_internal_force_vector(mesh, u0)
         f_fd = fd_gradient(lambda v: elem.assemble_strain_energy(mesh, v), u0, 1e-6)
         assert rel(f_fd, f) < 1e-5, f"rel err {rel(f_fd, f):.3e}"
 
@@ -372,7 +372,7 @@ class TestFbarPotential:
         _, elem = fbar_domain(mesh, kind, nu)
         u0 = fbar_state(mesh)
         K = elem.assemble_tangent_stiffness_matrix(mesh, u0).toarray()
-        K_fd = fd_jacobian(lambda v: elem.assemble_internal_forces(mesh, v), u0, 1e-6)
+        K_fd = fd_jacobian(lambda v: elem.assemble_internal_force_vector(mesh, v), u0, 1e-6)
         assert rel(K, K_fd) < 1e-5, f"rel err {rel(K, K_fd):.3e}"
         assert np.abs(K - K.T).max() < 1e-12 * np.abs(K).max()
         # FD Jacobian of the force is symmetric only if the force is a gradient.
@@ -400,20 +400,20 @@ class TestFbarPotential:
         domain.update_state(u=u0)
         e1, f1, K1 = (
             domain.compute_strain_energy(),
-            domain.assemble_internal_forces(),
+            domain.assemble_internal_force_vector(),
             domain.assemble_tangent_stiffness_matrix(),
         )
         # evaluate a different state in between, then come back
-        elem.assemble_internal_forces(mesh, 0.5 * u0)
+        elem.assemble_internal_force_vector(mesh, 0.5 * u0)
         e2, f2, K2 = (
             domain.compute_strain_energy(),
-            domain.assemble_internal_forces(),
+            domain.assemble_internal_force_vector(),
             domain.assemble_tangent_stiffness_matrix(),
         )
         assert e1 == e2
         np.testing.assert_array_equal(f1, f2)
         np.testing.assert_array_equal(K1.toarray(), K2.toarray())
-        np.testing.assert_allclose(f1, elem.assemble_internal_forces(mesh, u0), rtol=0, atol=0)
+        np.testing.assert_allclose(f1, elem.assemble_internal_force_vector(mesh, u0), rtol=0, atol=0)
 
     @pytest.mark.parametrize("kind,nu", FBAR_CASES)
     def test_rigid_motion_zero_force_and_energy(self, interior_mesh: VolumetricMesh, kind: str, nu: float) -> None:
@@ -425,7 +425,7 @@ class TestFbarPotential:
         e_scale = 0.5 * abs(K0).max() * np.abs(X).max() ** 2
         for angle, t in [(0.0, [3.0, -1.0, 7.0]), (95.0, [0.0, 0.0, 0.0]), (170.0, [12.0, -4.0, 1.0])]:
             u = (X @ rotation(angle, [0.3, 1.0, -0.5]).T + np.asarray(t) - X).ravel()
-            f = elem.assemble_internal_forces(mesh, u)
+            f = elem.assemble_internal_force_vector(mesh, u)
             e = elem.assemble_strain_energy(mesh, u)
             assert np.abs(f).max() < 1e-10 * f_scale, f"angle {angle}: max|f| = {np.abs(f).max():.3e}"
             assert abs(e) < 1e-12 * e_scale, f"angle {angle}: energy = {e:.3e}"
@@ -439,7 +439,7 @@ class TestFbarPotential:
         _, elem = fbar_domain(mesh, kind, nu)
         u0 = fbar_state(mesh, angle=100.0, seed=5)
         x = mesh.nodes + u0.reshape(-1, 3)
-        f = elem.assemble_internal_forces(mesh, u0)
+        f = elem.assemble_internal_force_vector(mesh, u0)
         K = elem.assemble_tangent_stiffness_matrix(mesh, u0)
         fn = f.reshape(-1, 3)
         Lx = np.abs(x).max()
@@ -474,8 +474,8 @@ class TestFbarPotential:
         domain.update_state(u=u)
         tl_domain.update_state(u=u)
         assert domain.compute_strain_energy() == pytest.approx(tl_domain.compute_strain_energy(), rel=1e-12)
-        f_fb = domain.assemble_internal_forces()
-        f_tl = tl_domain.assemble_internal_forces()
+        f_fb = domain.assemble_internal_force_vector()
+        f_tl = tl_domain.assemble_internal_force_vector()
         assert rel(f_fb, f_tl) < 1e-10
 
     @pytest.mark.parametrize("kind,nu", FBAR_CASES)
@@ -491,7 +491,7 @@ class TestFbarPotential:
         domain.update_state(u=u.ravel())
         k_tl, f_tl = tl.compute_nonlinear_force_and_tangent_stiffness(X, u)
         assert domain.compute_strain_energy() == pytest.approx(tl.compute_strain_energy(X, u), rel=1e-12)
-        assert rel(domain.assemble_internal_forces(), f_tl) < 1e-10
+        assert rel(domain.assemble_internal_force_vector(), f_tl) < 1e-10
         assert rel(domain.assemble_tangent_stiffness_matrix().toarray(), k_tl) < 1e-10
 
     @pytest.mark.parametrize("kind,nu", FBAR_CASES)

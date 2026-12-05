@@ -244,7 +244,7 @@ class InteractiveDynamicSimulation(Analysis):
                 self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
 
                 try:
-                    f_int = self.domain.assemble_internal_forces()
+                    f_int = self.domain.assemble_internal_force_vector()
                 except ValueError:
                     # Inversion recovery: restore previous displacement and dissipate velocity
                     u_next = self.u_f.copy()
@@ -276,7 +276,7 @@ class InteractiveDynamicSimulation(Analysis):
                     self.u_full[self.free_dofs] = u_cand
                     self.domain.update_state(u=self.u_full)
                     try:
-                        self.domain.assemble_internal_forces()
+                        self.domain.assemble_internal_force_vector()
                         cand_accepted = True
                         u_next = u_cand
                         break
@@ -544,7 +544,7 @@ class InteractiveDynamicSimulation(Analysis):
             return 0.5 * float(self.u_f @ (self.K_ff @ self.u_f))
         else:
             try:
-                f_int = self.domain.assemble_internal_forces()
+                f_int = self.domain.assemble_internal_force_vector()
                 return 0.5 * float(self.u_f @ f_int[self.free_dofs])
             except ValueError:
                 return 0.0

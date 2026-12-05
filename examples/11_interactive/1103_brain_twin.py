@@ -381,9 +381,9 @@ def main() -> None:
     op_ius = SensorObservationOperator.from_node_indices(mesh, ius_vol_nodes)
     op_fused = SensorObservationOperator.from_node_indices(mesh, fused_vol_nodes)
 
-    red_op_surf = op_surf.reduce(pod_basis)
-    red_op_ius = op_ius.reduce(pod_basis)
-    red_op_fused = op_fused.reduce(pod_basis)
+    red_op_surf = op_surf.project(pod_basis)
+    red_op_ius = op_ius.project(pod_basis)
+    red_op_fused = op_fused.project(pod_basis)
 
     # Channel Confidence Weights
     alpha = float(args.alpha)
