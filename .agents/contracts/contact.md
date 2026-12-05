@@ -1,7 +1,7 @@
 # Contract: Contact Mechanics (clean rewrite, called "contact v2" during development)
 
 Status: **COMPLETE** (Phases 1–6 signed off: 3 and 4 on 2026-11-30, 5 and 6 on 2026-12-02)
-Branch: `contact-rewrite` (no commits unless the user asks)
+Implemented in `src/psierra/contact/` (merged; the development branch `contact-rewrite` no longer exists). This file is the specification of the current code; source docstrings cite its sections.
 Backward compatibility: **none**. Old classes, flags, tests, and docs are deleted, not aliased.
 
 ---
@@ -18,8 +18,8 @@ Backward compatibility: **none**. Old classes, flags, tests, and docs are delete
 **Non-goals (this contract)**
 - Mortar contact. Removed; may be rebuilt later (Popp-style) only if a benchmark needs exact patch-test accuracy.
 - Augmented Lagrangian / Uzawa. Removed; the barrier does not need it.
-- Generalized-α for contact dynamics. Contact dynamics use Newmark β = 1/4, γ = 1/2 (variational form).
-- GPU kernels. Code stays NumPy-vectorized and CuPy-friendly, but no CuPy path in v2.
+- Generalized-α for contact dynamics. Contact dynamics use backward Euler (decision D2, §3.3; the original Newmark β = 1/4 plan was rejected).
+- GPU kernels. Code stays NumPy-vectorized and CuPy-friendly, but no CuPy path.
 
 ---
 
@@ -365,7 +365,7 @@ Gate: every equation in the docs links to the method that implements it and matc
 
 ---
 
-## 6. Decisions needed from the user
+## 6. Decisions (all resolved)
 
 | ID | Question | Proposal |
 |---|---|---|
@@ -379,8 +379,10 @@ Gate: every equation in the docs links to the method that implements it and matc
 
 ---
 
-## Appendix A — old tests to delete in Phase 4
-All files in `tests/` matching any of: `test_contact_*`, `test_collision_*`, `test_mortar_*`, `test_self_contact*`, `test_deformable_contact*`, `test_friction_*`, `test_pole_pad_contact.py`, `test_analysis_augmentation.py`, `test_analysis_line_search_and_relaxation.py` (relaxation parts re-tested in Phase 3), `test_hyperreduction_contact*.py` and `test_hyperreduction_brain_shift_shell_contact.py` (Phase 5). The exact list is confirmed with the user before deletion.
+## Appendix A — old tests deleted in Phase 4 (done)
+Historical: the old-stack tests removed in Phase 4. The current contact tests were later renamed to `tests/test_contact_*.py`; this list does not refer to them.
+
+All files in `tests/` matching any of: `test_contact_*`, `test_collision_*`, `test_mortar_*`, `test_self_contact*`, `test_deformable_contact*`, `test_friction_*`, `test_pole_pad_contact.py`, `test_analysis_augmentation.py`, `test_analysis_line_search_and_relaxation.py` (relaxation parts re-tested in Phase 3), `test_hyperreduction_contact*.py` and `test_hyperreduction_brain_shift_shell_contact.py` (Phase 5).
 
 ## References
 - Li, M., Ferguson, Z., Schneider, T., et al. (2020). Incremental Potential Contact. *ACM TOG* 39(4).

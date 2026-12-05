@@ -1,77 +1,73 @@
 # Project pSierra: A Python Implementation of FEM Structural Analysis
 
-This document serves as the permanent memory, system rules, and multi-agent coordination contract for all agents operating in this repository.
+The rules for everyone working in this repository, human or agent. `CLAUDE.md` imports this file. Project memory (lessons and roadmap) lives in `.agents/` (§6); agent role definitions live in `.claude/agents/` (§7).
 
 ---
 
 ## 1. Project Mission & Strategic Goals
 
-`pSierra` is a high-performance 3D Finite Element Method (FEM) simulation engine written in modern Python. The engine is designed for general structural mechanics with a primary focus on biomechanical simulation for medical digital twins and surgical navigation (e.g., soft-tissue deformation of the brain, aortic pulsatile-driven abdominal kinematics).
+`pSierra` is a 3D Finite Element Method (FEM) simulation engine written in modern Python. It targets general structural mechanics with a primary focus on biomechanical simulation for medical digital twins and surgical navigation (e.g., soft-tissue deformation of the brain, aortic pulsatile-driven abdominal kinematics).
+
+Items marked *(planned)* are on the roadmap but not implemented yet; see `.agents/PLAN.md`.
 
 ### Core Capabilities & Technical Scope
+
 1. **Analysis Domains**:
-   - **Structural Mechanics**: Linear and non-linear statics, implicit and explicit dynamics.
-   - **Multiphysics Simulation**: Vibro-acoustics, Fluid-Structure Interaction (FSI).
+   - **Structural Mechanics**: linear and nonlinear statics, quasi-statics, implicit dynamics (Newmark, generalized-α, backward Euler with contact), dynamic relaxation. Explicit transient dynamics *(planned)*.
+   - **Multiphysics**: Biot poroelasticity *(planned, Loop 3 focus)*; vibro-acoustics and fluid–structure interaction *(planned)*.
 2. **Kinematic Formulations**:
    - Small-strain linear elasticity.
-   - Large-deformation / geometric non-linearities via **Total Lagrangian (TL)** and **Updated Lagrangian (UL)** formulations.
+   - Large deformation via **Total Lagrangian (TL)**, **Updated Lagrangian (UL)**, and corotational formulations.
 3. **Constitutive Material Models**:
-   - **Linear Elastic**: Isotropic Hookean materials.
-   - **Hyperelastic**: Neo-Hookean, Mooney-Rivlin, Ogden, Yeoh, etc.
-   - **Time-Dependent & Porous Media**: Viscoelastic, Poroelastic.
-   - **Coupled Hybrids**: Hyper-visco-poroelastic formulations.
+   - **Linear Elastic**: isotropic Hookean.
+   - **Hyperelastic**: Neo-Hookean, Mooney-Rivlin, Yeoh, Ogden, Holzapfel–Gasser–Ogden (anisotropic).
+   - **Time-Dependent**: viscoelastic (Prony series). Poroelastic and hyper-visco-poroelastic *(planned)*.
 4. **Finite Element Formulations**:
-   - 3D Isoparametric Solid Elements: Tetrahedral (`Tet4`, `Tet10`) and Hexahedral (`Hex8`, `Hex20`), supporting both linear and quadratic interpolation.
-5. **Contact Mechanics & Interactive Collision Handling (Before MOR)**:
-   - Surface boundary facet extraction and Bounding Volume Hierarchy (BVH) / AABB proximity searches.
-   - Penalty formulations, augmented Lagrangian multiplier methods, and regularized Coulomb friction.
-   - Compliant tool-tissue contact and surgical interaction (virtual palpation, clamping, indentation).
+   - Solids: `Tet4` (linear, TL, UL, corotational, F-bar) and `Tet10` (linear, TL, UL). Hexahedral `Hex8`/`Hex20` *(planned)*.
+   - Shells: `Shell3` (linear, corotational) and `Shell6`, coupled to solids through `CoupledSolidShellDomain`.
+5. **Contact Mechanics** (`psierra.contact`, contract `.agents/contracts/contact.md`, theory `docs/12`):
+   - Contact as a potential added to the incremental potential and minimised by a projected Newton method with a CCD-limited step.
+   - IPC log barrier with the improved max approximator for deformable–deformable and self-contact; barrier or penalty potentials for rigid obstacles (tools, skull).
+   - Spatial-hash broad phase, continuous collision detection, lagged smoothed Coulomb friction.
+   - Compliant tool–tissue interaction (palpation, indentation, clamping).
 6. **Model Order Reduction (MOR) & Hyper-Reduction (Real-Time Engine)**:
-   - **Real-Time Surgical Navigation & Digital Twin Drivers**: Accelerate high-degree-of-freedom non-linear and contact FEM to interactive and haptic update rates (>30–1000 Hz) while preserving physical fidelity.
-   - **Linear MOR**: Proper Orthogonal Decomposition (POD / Snapshot PCA), Modal Superposition / Truncation, Guyan Reduction, and Craig-Bampton component mode synthesis.
-   - **Nonlinear MOR & Hyper-Reduction**:
-     - **DEIM (Discrete Empirical Interpolation Method)** / Q-DEIM for point-wise nonlinear internal force and tangent evaluation without full-mesh quadrature.
-     - **ECSW (Energy-Conserving Sampling and Weighting)** for stable, energy-preserving element-level reduced mesh sampling and weighting in nonlinear solid mechanics.
-     - Nonlinear manifold and physics-informed reduced basis projection.
-   - **Offline / Online Decoupling**:
-     - *Offline Phase*: High-fidelity full-order model (FOM) sampling, snapshot matrix generation, singular value decomposition (SVD), reduced basis construction, and projection tensor precomputations.
-     - *Online Phase*: Ultra-fast low-dimensional state integration, real-time boundary condition updates, and displacement reconstruction.
+   - **Goal**: accelerate nonlinear and contact FEM to interactive and haptic rates (>30–1000 Hz) while preserving physical fidelity.
+   - **Linear MOR**: POD (snapshot SVD). Modal truncation, Guyan reduction and Craig–Bampton *(planned)*.
+   - **Nonlinear MOR & Hyper-Reduction**: DEIM / Q-DEIM, ECSW (including contact-aware ECSW), reduced obstacle contact. Nonlinear-manifold bases *(planned)*.
+   - **Offline / Online Decoupling**: offline full-order sampling, snapshots, SVD and projection precomputation; online low-dimensional integration, boundary-condition updates and displacement reconstruction.
 7. **Inverse FEM (iFEM) & Parameter Identification**:
-   - **Inverse Shape Sensing & Deformation Reconstruction**: Reconstruct continuous 3D volumetric displacement and strain fields from sparse surface discrete observations (stereovision, optical markers, ultrasound tracking) via weighted least-squares variational formulations.
-   - **Patient-Specific Parameter Identification**: Adjoint-based and optimization inverse solvers to identify constitutive tissue properties (elastic moduli, hyperelastic constants) from experimental force-displacement measurements.
-   - **Stress-Free Reference Configuration Estimation**: Inverse elastostatics to determine the in vivo zero-pressure reference geometry from clinical scans of pre-stressed organs (pressurized vasculature, collapsed brain).
-8. **Advanced Numerical & Computational Features**:
-   - Sparse matrix storage and high-performance linear algebra (COO/CSR assembly, iterative and direct solvers, GPU acceleration via CuPy).
-   - Numerical and physical damping models (e.g., Rayleigh damping, Newmark-$\beta$, Generalized-$\alpha$).
+   - **Shape sensing**: reconstruct 3D displacement and strain fields from sparse surface observations (stereovision, optical markers, ultrasound) by weighted least squares.
+   - **Parameter identification**: identify tissue properties from force–displacement measurements.
+   - **Stress-free reference configuration**: inverse elastostatics for pre-stressed organs (pressurized vasculature, brain under gravity).
+8. **Numerical Infrastructure**:
+   - Sparse COO → CSR/CSC assembly, direct and iterative sparse solvers. GPU acceleration via CuPy *(planned; `cupy-cuda12x` is a dependency but no code path uses it yet)*.
+   - Rayleigh damping; Newmark-β and generalized-α time integration.
+   - HDF5/XDMF output for ParaView.
 
 ---
 
-## 2. Universal Engineering & Code Quality Standards
+## 2. Engineering & Code Quality Standards
 
-All agents writing or modifying code in this repository MUST strictly adhere to the following standards:
+### 2.1 Platform & Environment
 
-### 2.1 Target Platform & Environment
-- **Operating System**: Linux (Ubuntu 24.04 LTS x86_64).
-- **Runtime**: Python 3.12+ (built-in system Python for Ubuntu 24.04 LTS).
-- **Environment & Package Management**: Strictly managed using `uv` and `pyproject.toml`.
-  - Add runtime dependencies to `project.dependencies` in `pyproject.toml` (e.g., `numpy`, `scipy`, `pyvista`, `cupy-cuda12x`).
-  - Add testing and development tools to `[dependency-groups] dev` (e.g., `pytest`, `pytest-xdist`).
-  - Always execute tasks within the managed environment using `uv run <command>`.
+- **OS**: Linux (Ubuntu 24.04 LTS x86_64). **Runtime**: Python 3.12+.
+- **Packages**: managed with `uv` and `pyproject.toml`. Never install with bare `pip`.
+  - Runtime dependencies go in `[project] dependencies`.
+  - Development tools (pytest, pytest-xdist, ruff) go in `[dependency-groups] dev`; `uv sync` installs them by default.
+  - Run everything through `uv run <command>`.
 
-### 2.2 Architectural & Coding Conventions
-- **Strictly Object-Oriented (OOP) Core**:
-  - Organize all core physics and simulation logic into cohesive domain classes with explicit lifecycles (e.g., `Tet4`, `SolidDomain`, `NeoHookean`, `LinearStaticAnalysis`, `ProperOrthogonalDecomposition`).
-  - **Utility Function Scope**: Stateless, frequently used mathematical transformations, indexing operations, COO sparsity assembly, and boundary node selectors in `psierra/utility/` and `psierra/boundary/selector.py` are explicitly permitted as pure functional helpers for ergonomic reuse across different analysis classes. All other domain and stateful logic must remain strictly class-based.
-- **Pragmatic & Modern Python (3.12+)**:
-  - Write clean, Pythonic, and readable code.
-  - Avoid over-engineering, excessive abstraction layers, and brittle, deep inheritance hierarchies. Prefer composition over inheritance.
-- **Strict Static Typing**:
-  - Annotate every function parameter and return value with complete type hints.
-  - Use Python standard library `dataclasses` or `pydantic` models for structured configuration, input payloads, and simulation states.
-- **Mathematical Kernel Exception**:
-  - Inside computational kernels, numerical integration routines, tensor/matrix assembly loops, and reduced-order projection algebra, single-letter variable names matching standard continuum mechanics notation (e.g., $K, M, C, F, B, D, u, v, a, V, \Phi, \Sigma$) are explicitly permitted and encouraged to keep mathematical expressions concise and aligned with textbook formulations. Add inline comments documenting their physical definitions.
+### 2.2 Architecture & Coding Conventions
 
-### 2.2a Unit System (mm–g–s)
+- **Object-oriented core**: physics and simulation logic lives in cohesive domain classes with explicit lifecycles (e.g. `Tet4Linear`, `SolidDomain`, `NeoHookean`, `LinearStaticAnalysis`, `PODBasis`).
+  - **Utility exception**: stateless helpers (tensor algebra, indexing, COO sparsity assembly, node selectors) in `psierra/utility/` and `psierra/boundary/selector.py` may be plain functions. All other stateful logic stays class-based.
+- **Pragmatic modern Python (3.12+)**: readable and Pythonic. Avoid over-engineering, needless abstraction layers and deep inheritance; prefer composition.
+- **Static typing**: annotate every parameter and return value (tests declare `-> None`). Use `dataclasses` or `pydantic` for configuration, payloads and states.
+- **Mathematical kernel exception**: inside kernels, quadrature, assembly loops and reduced-order algebra, single-letter names from continuum mechanics ($K, M, C, F, B, D, u, v, a, J, V, \Phi, \Sigma$) are encouraged. Add a comment giving the physical meaning.
+- **No aliases, no legacy paths**: when something is renamed or replaced, update every caller, test, example and doc in the same change. Do not keep old names, compatibility shims or flags for superseded code.
+- **Formatting and linting**: `ruff` (configured in `pyproject.toml`, line length 120). Run `uv run ruff format` and `uv run ruff check` on code you change.
+
+### 2.3 Unit System (mm–g–s)
+
 All examples, data, and library defaults use one consistent unit system, **mm–g–s**:
 
 | Quantity | Unit | Typical values |
@@ -89,129 +85,137 @@ All examples, data, and library defaults use one consistent unit system, **mm–
 - Do not mix in N–mm–MPa–tonne (E = 0.0025, ρ = 1.04e-9): the tiny numbers hide factor-1000 errors.
 - Print forces in µN (or convert explicitly, e.g. `* 1e-6` to N, and label it).
 
-### 2.3 "Lego-Brick" Composability & Canonical Example Workflow Blueprint
-The ultimate design goal of `pSierra` is to provide an **intuitive, elegant, and straightforward code flow** for both internal development and end-user simulation scripts. 
+### 2.4 Verification Rules
 
-#### The Universal Composability Chain
-Every physical entity is an independent, cohesive object that plugs cleanly into the next abstraction level without hidden side-effects:
-$$\text{Parameters} \longrightarrow \text{Material} \longrightarrow \text{Element} \longrightarrow \text{Domain} \longrightarrow \text{Analysis/Solver} \longrightarrow \text{Export (.vtu / .pvd)}$$
+These come from the contact review (`.agents/OPINION.md` §9) and override any wording elsewhere that suggests otherwise:
 
-1. **Parameters**: Define physical constants (`params = IsotropicElasticParameters()`).
-2. **Material**: Plug parameters into constitutive law (`material = Hookean(params)` or `NeoHookean(params)`).
-3. **Element**: Plug material into element kinematics (`element = Tet4(material)` or `Shell3(material)`).
-4. **Domain**: Combine mesh, material, and element into a physical continuum container (`domain = SolidDomain(mesh, material, element)` or `ShellDomain(...)`).
-   - For multiphysics coupling, simply compose: `coupled_domain = CoupledSolidShellDomain(solid_domain, shell_domain)`.
-5. **Boundary Conditions & Loads**: Define constraints via `DirichletManager` and loads via `GravityLoad` or `NodalForce`.
-6. **Solver**: Plug the domain into the analysis pipeline (`analysis = LinearStaticAnalysis(domain)`). The solver treats single and coupled domains identically through the `Domain` base interface.
+1. **No unverified claims in docstrings.** Words like "guarantees", "exact", "conserves", "symmetric positive semi-definite" are allowed only when a test in `tests/` checks that property. Otherwise state the limitation.
+2. **Finite-difference check every new kernel.** Any new gap/force/energy/tangent must have a test comparing the analytical gradient and Hessian against central differences (relative error < 1e-5 on a smooth branch).
+3. **Conservation checks for contact.** Two-body and self-contact forces must pass linear- and angular-momentum balance tests, including partial-overlap and edge/vertex cases.
+4. **No example-specific tuning in the library.** Library defaults must be dimensionless or scale with mesh size and material stiffness. Absolute lengths (e.g. `max(5.0, ...)` mm) and flags that exist only to make one showcase run are not allowed. If an example needs special parameters, they go in the example and the reason is written next to them.
+5. **Do not hide divergence.** Do not accept residual growth in line searches, zero or clip multipliers, or loosen tolerances to make a run finish. Find and fix the cause, or report that it is unresolved. Do not reintroduce the old contact workarounds (thickness buffer, rebound relaxation, multiplier capping, orientation filtering, residual-growth line search).
+6. **Report honestly.** When a run does not converge or a test fails, say so with the output. "Ran to completion" is not the same as "correct".
 
-#### The 6-Stage Example Script Standard
-Every demonstration script in `examples/` MUST serve as a **first-class executable template** for users. If a user needs to build their own simulation, they should be able to open an example script, understand the flow immediately, adjust their parameters or mesh path, and run:
+### 2.5 Version Control
 
-- **Golden Standard Reference**: [`examples/02_linear_static/0201_beam.py`](examples/02_linear_static/0201_beam.py).
-
-Every script MUST strictly follow the 6-stage lifecycle:
-- `[1/6] Loading Mesh Geometry`: Load and inspect `VolumetricMesh` or `SurfaceMesh`.
-- `[2/6] Configuring Material & Element Formulation`: Instantiate parameters $\to$ material $\to$ element.
-- `[3/6] Setting Up Physical Domain`: Combine into `SolidDomain`, `ShellDomain`, or `CoupledDomain`.
-- `[4/6] Applying Boundary Conditions & External Loads`: Set up `DirichletManager` and body/surface loads.
-- `[5/6] Executing Simulation Solver`: Instantiate analysis class and invoke `.solve()`.
-- `[6/6] Verifying Results & State Export`: Print verification table, export deformed states to `.vtu` and master `.pvd` collections.
-
-Even as `pSierra` expands to complex coupled multiphysics (solid-shell, fluid-structure interaction, acoustics), **this straightforward, stepped workflow must never be compromised**.
-
-### 2.4 Version Control & Git Commit Policy
-- **No Automatic Git Commits**:
-  - Agents must NEVER commit changes to git automatically on their own initiative.
-  - The user will normally handle staging and committing changes themselves.
-  - Only execute `git commit` when explicitly and directly instructed to do so by the user.
+- Never run `git commit` unless the user explicitly asks. The user stages and commits.
 
 ---
 
-## 3. Educational & Pedagogical Imperatives
+## 3. Composability & the Example Workflow
 
-`pSierra` serves a dual purpose: a production-grade simulation engine and a transparent, high-level learning platform for finite element theory, computational mechanics, and reduced-order modeling.
+The design goal is an intuitive, straightforward code flow for both library development and user scripts.
 
-All agents MUST uphold these pedagogical standards:
+### The Composability Chain
 
-1. **Textbook Mathematical Rigor**:
-   - Root all implementations in established theoretical foundations.
-   - Reference standard textbooks in docstrings and documentation:
-     - **FEM & Continua**: K.J. Bathe, *Finite Element Procedures*; O.C. Zienkiewicz & R.L. Taylor, *The Finite Element Method*; T. Belytschko et al., *Nonlinear Finite Elements for Continua and Structures*; J. Bonet & R.D. Wood, *Nonlinear Continuum Mechanics for Finite Element Analysis*.
-     - **Model Order Reduction & Hyper-Reduction**: P. Benner et al., *Model Order Reduction: Theory, Numerical Methods and Applications*; S. Volkwein, *Proper Orthogonal Decomposition: Theory and Reduced-Order Modelling*; S. Chaturantabut & D.C. Sorensen, *Nonlinear Model Reduction via Discrete Empirical Interpolation (DEIM)*; C. Farhat et al., *Dimensional reduction of nonlinear finite element dynamic models by an energy-conserving sampling and weighting (ECSW) technique*.
-     - **Inverse FEM & Parameter Identification**: A. Tessler & H.R. Spangler, *A Variational Principle for Reconstruction of Elastic Deformations in Shear Deformable Plates and Shells* (iFEM); A. Tarantola, *Inverse Problem Theory and Methods for Model Parameter Estimation*.
-2. **Computational & Numerical Acceleration Notes**:
-   - Whenever translating a mathematical formulation into code, explicitly document any numerical or algorithmic techniques employed to accelerate computation (e.g., tensor vectorization, sparse matrix indexing, symmetry exploitation, quadrature optimizations, GPU dispatch, reduced basis projections).
-3. **Continuous Knowledge Capture & Further Reading**:
-   - Maintain clear records in docstrings, documentation, and agent logs specifying the mathematics and algorithms introduced at each development step.
-   - Provide curated "Where to read further" references (chapter and section numbers) to guide in-depth learning.
-4. **Bidirectional Code-Docstring & Documentation Synchronization**:
-   - **Developer Contract**: Every domain class, kernel method, and public API in `src/psierra/` MUST contain structured, mathematically grounded docstrings explicitly stating:
-     - The governing physical/continuum mechanics law and equation (in LaTeX or canonical notation).
-     - Definitions and units of all tensors, matrices, inputs, and outputs.
-     - Numerical/acceleration techniques employed (vectorization, sparsity, symmetry).
-     - Cross-references to corresponding theoretical documentation and textbook chapters.
-   - **Teacher Contract**: Every educational document and theory guide MUST mirror the exact mathematical terminology, variable symbols, and equations used in code docstrings, while embedding direct, clickable cross-references to the exact source files and methods (`ClassName.method_name`).
-   - The user must be able to move seamlessly between code docstrings and theoretical documents with 1:1 matched explanations.
+Every physical entity is an independent object that plugs into the next level without hidden side effects:
+$$\text{Parameters} \longrightarrow \text{Material} \longrightarrow \text{Element} \longrightarrow \text{Domain} \longrightarrow \text{Analysis/Solver} \longrightarrow \text{Export}$$
 
----
+1. **Parameters**: `params = IsotropicElasticParameters(...)`.
+2. **Material**: `material = Hookean(params)` or `NeoHookean(params)`.
+3. **Element**: `element = Tet4Linear(material)` or `Shell3Linear(material)`.
+4. **Domain**: `domain = SolidDomain(mesh, material, element)` or `ShellDomain(...)`; couple with `CoupledSolidShellDomain(solid_domain, shell_domain)`.
+5. **Boundary conditions & loads**: `DirichletManager`, `GravityLoad`, `NodalForce`, pressure patches.
+6. **Solver**: `analysis = LinearStaticAnalysis(domain)`. Single and coupled domains go through the same `Domain` interface.
 
-## 4. Symmetrical Naming Conventions & Lexicon
+### The 6-Stage Example Script Standard
 
-To maintain cognitive ergonomics and API consistency, all agents MUST enforce strict symmetrical naming conventions across classes, methods, functions, and CLI tools:
+Every script in `examples/` is an executable template: a user opens it, swaps the mesh or parameters, and runs it. The reference is [`examples/02_linear_static/0201_beam.py`](examples/02_linear_static/0201_beam.py). Every script follows six stages:
 
-### Paired Lifecycle & Operational Antonyms
-- `install` $\longleftrightarrow$ `uninstall` *(never pair asymmetric terms like `setup` with `uninstall`)*
-- `start` $\longleftrightarrow$ `stop`
-- `enable` $\longleftrightarrow$ `disable`
-- `connect` $\longleftrightarrow$ `disconnect`
-- `subscribe` $\longleftrightarrow$ `unsubscribe`
-- `attach` $\longleftrightarrow$ `detach`
-- `load` $\longleftrightarrow$ `unload`
-- `set` $\longleftrightarrow$ `get`
-- `project` $\longleftrightarrow$ `reconstruct` *(for MOR / coordinate mappings)*
-- `reduce` $\longleftrightarrow$ `expand` *(for system matrices and degrees of freedom)*
+- `[1/6] Loading Mesh Geometry`
+- `[2/6] Configuring Material & Element Formulation`
+- `[3/6] Setting Up Physical Domain`
+- `[4/6] Applying Boundary Conditions & External Loads`
+- `[5/6] Executing Simulation Solver`
+- `[6/6] Verifying Results & State Export` (verification table, `.vtu`/`.xdmf` export)
 
-### Canonical Action Verbs
-- `compute`: Pure, deterministic mathematical evaluation returning values without mutating internal state (e.g., `compute_stiffness_matrix()`, `compute_strain_energy()`, `compute_reduced_basis()`).
-- `solve`: Execution of numerical algorithms or iterative systems to resolve equilibrium (e.g., `solve()`).
-- `update`: In-place state or kinematic mutations across iterations or time increments (e.g., `update_displacement()`, `update_geometry()`).
+For soft tissue and near-incompressible media, prefer distributed loads (`GravityLoad`, pressure patches) over single-node point loads, which give singular displacement fields. This includes snapshot generation for MOR.
+
+Complex coupled multiphysics must keep this stepped workflow.
 
 ---
 
-## 5. Collective Agent Memory & Retrospective Log
+## 4. Educational Standards
 
-All agents (`manager`, `developer`, `tester`, `teacher`) MUST consult and maintain the shared project memory files located in `.agents/`:
+`pSierra` is both a simulation engine and a learning platform for FEM, computational mechanics and reduced-order modelling.
 
-- [`.agents/OPINION.md`](.agents/OPINION.md): Architectural consensus, critical trade-offs, numerical caveats, hardware/GPU considerations, benchmarks, and retrospective lessons learned.
-- [`.agents/PLAN.md`](.agents/PLAN.md): Active development roadmap, sprint milestones, and component delivery status.
-
-### Protocol:
-- **Before Execution (Read)**: Consult both `.agents/OPINION.md` and `.agents/PLAN.md` to refine decisions against established mathematical consensus, hardware constraints, and documented pitfalls.
-- **After Milestone Completion (Write)**: Update the logs with implemented architectures, trade-off decisions, discovered edge cases, convergence cautions, and open research questions.
+1. **Textbook rigor.** Root implementations in established theory and cite it in docstrings and docs:
+   - **FEM & continua**: Bathe, *Finite Element Procedures*; Zienkiewicz & Taylor, *The Finite Element Method*; Belytschko et al., *Nonlinear Finite Elements for Continua and Structures*; Bonet & Wood, *Nonlinear Continuum Mechanics for Finite Element Analysis*.
+   - **Contact**: Wriggers, *Computational Contact Mechanics*; Li et al., *Incremental Potential Contact* (2020) and the improved max approximator (2023); Johnson, *Contact Mechanics* (Hertz).
+   - **MOR & hyper-reduction**: Benner et al., *Model Order Reduction*; Volkwein, *Proper Orthogonal Decomposition*; Chaturantabut & Sorensen (DEIM); Farhat et al. (ECSW).
+   - **Inverse FEM**: Tessler & Spangler (iFEM); Tarantola, *Inverse Problem Theory*.
+2. **Acceleration notes.** When translating math into code, document the techniques used (vectorization, sparse indexing, symmetry, quadrature choices, reduced-basis projection).
+3. **Further reading.** Give chapter and section references.
+4. **Docstring ↔ documentation, 1:1.**
+   - Every public class and kernel in `src/psierra/` has a docstring stating the governing equation, symbols with shapes and units, the acceleration technique, and references.
+   - Every theory document in `docs/` uses the same symbols and equations as the docstrings and links to the implementing `file` and `ClassName.method_name`.
+   - A reader can move between a docstring and its derivation in either direction.
 
 ---
 
-## 6. Multi-Agent Development Pipeline & Team Contracts
+## 5. Naming Conventions
 
-To guarantee that code matches specifications and tests remain completely unbiased, feature development follows a strict four-role multi-agent pipeline:
+### Paired antonyms
 
-```
+- `install` ↔ `uninstall` (never `setup` ↔ `uninstall`)
+- `start` ↔ `stop`, `enable` ↔ `disable`, `connect` ↔ `disconnect`, `subscribe` ↔ `unsubscribe`
+- `attach` ↔ `detach`, `load` ↔ `unload`, `set` ↔ `get`
+- `project` ↔ `reconstruct` (MOR coordinate maps), `reduce` ↔ `expand` (matrices and DOFs)
+
+### Action verbs
+
+- `compute`: pure evaluation, no state change (`compute_stiffness_matrix()`).
+- `solve`: run an iterative or numerical algorithm to equilibrium (`solve()`).
+- `update`: in-place state change between iterations or steps (`update_displacement()`).
+
+---
+
+## 6. Repository Map, Commands & Memory
+
+### Package map (`src/psierra/`)
+
+`analysis/` (static, dynamic, quasi-static, dynamic relaxation; `newton.py` with `IncrementalPotentialSolver`) ·
+`boundary/` (Dirichlet, loads incl. `HertzPatchLoad`, selectors) ·
+`contact/` (`surface`, `distance`, `barrier`, `broadphase`, `ccd`, `friction`, `obstacle`, `model` with `SurfaceContact` / `ObstacleContact`) ·
+`verification/` (Hertz analytical solutions) ·
+`domain/` · `element/` · `material/` · `mesh/` · `mesher/` · `multibody/` ·
+`reduction/` (POD) · `hyperreduction/` (DEIM, ECSW, reduced contact in `contact.py` and `contact_ecsw.py`) · `inverse/` (iFEM) ·
+`solver/` · `damping/` · `exchange/` (HDF5/XDMF/VTK output) · `utility/`.
+
+### Commands
+
+- Full test suite: `uv run pytest -n auto`
+- One file: `uv run pytest tests/test_<name>.py -v`
+- Wall-clock tests (skipped under `-n`): `uv run pytest -m timing`
+- Run an example: `uv run python examples/<group>/<script>.py` (most accept `--help`; interactive ones accept `--headless`)
+- Run listed examples: `./scripts/run_examples.sh` (reads `scripts/examples.txt`)
+- Format and lint: `uv run ruff format`, `uv run ruff check`
+
+### Project memory (`.agents/`)
+
+- [`.agents/OPINION.md`](.agents/OPINION.md): lessons, decisions, numerical pitfalls.
+- [`.agents/PLAN.md`](.agents/PLAN.md): open work and roadmap.
+- [`.agents/contracts/`](.agents/contracts/): technical contracts; source docstrings cite their sections.
+- [`.agents/archive/`](.agents/archive/): completed plans, kept for reference.
+
+Read OPINION and PLAN before starting a milestone; update them when it is done. Keep entries short and factual. A log entry is not evidence: only claims backed by a test in `tests/` count.
+
+---
+
+## 7. Roles
+
+Feature work can follow four roles. Their definitions are in [`.claude/agents/`](.claude/agents/):
+
+```text
 [ manager ]  ──>  [ developer ]  ──>  [ tester ]  ──>  [ teacher ]
-  Contract           Core Code          Adversarial       Educational Docs
-  & Interfaces       & Examples         Test Suite        & LaTeX Math
+  contract          code & examples     independent tests   theory docs
 ```
 
-Claude Code uses the subagent definitions in [`.claude/agents/`](.claude/agents/) (`manager.md`, `developer.md`, `tester.md`, `teacher.md`), which are the maintained versions of these roles. The original playbooks remain under [`.agents/agents/`](.agents/agents/) for other tools:
-- **Project Manager**: [`.agents/agents/manager/ROLE.md`](.agents/agents/manager/ROLE.md)
-- **Software Developer**: [`.agents/agents/developer/ROLE.md`](.agents/agents/developer/ROLE.md)
-- **Test Engineer**: [`.agents/agents/tester/ROLE.md`](.agents/agents/tester/ROLE.md)
-- **Teacher / Educator**: [`.agents/agents/teacher/ROLE.md`](.agents/agents/teacher/ROLE.md)
+| Role | Mandate | Writes | Does not write |
+| :--- | :--- | :--- | :--- |
+| `manager` | Turns requirements into typed contracts: module placement, signatures, edge cases, verification targets | contracts (`.agents/contracts/`, PLAN) | production code, tests |
+| `developer` | Implements kernels, classes and examples with full docstrings | `src/psierra/`, `examples/` | tests |
+| `tester` | Writes adversarial, physics-based tests independently of the implementation | `tests/` | `src/psierra/` |
+| `teacher` | Writes theory documentation matched 1:1 to the docstrings | `docs/` | code, examples |
 
-### Role Summaries
-
-| Role | Primary Mandate | Key Deliverables | Strict Constraints | Deep Handbook |
-| :--- | :--- | :--- | :--- | :--- |
-| **`manager`** | Translates physics & requirements into formal contracts | Class signatures, data transfer models, edge case lists, API specs | Strictly defines interfaces; does not write production implementation or tests | [`manager/ROLE.md`](.agents/agents/manager/ROLE.md) |
-| **`developer`** | Implements numerical logic, domain classes, and example scripts | Clean code in `src/psierra/`, rich docstrings synchronized with docs, runnable scripts in `examples/` | Pure OOP, strict typing, no loose functions, zero test bias (does not write tests in `tests/`) | [`developer/ROLE.md`](.agents/agents/developer/ROLE.md) |
-| **`tester`** | Writes adversarial validation & verification suites | Independent tests in `tests/`, patch tests, benchmark verifications | Zero bias, tests independently from contract, runs `uv run pytest -n auto` | [`tester/ROLE.md`](.agents/agents/tester/ROLE.md) |
-| **`teacher`** | Authors educational documentation and theoretical foundations | LaTeX theory guides, algorithmic notes, 1:1 docstring-matched code maps, citations | Plain English, retains math rigor, links equations to code lines, references developer's examples | [`teacher/ROLE.md`](.agents/agents/teacher/ROLE.md) |
+The full pipeline is optional. Small changes can be made directly. For a new physics kernel, or a bug fix whose correctness matters, the tests should be written by someone other than the code's author (the `tester` role).

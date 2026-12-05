@@ -8,7 +8,7 @@ effort: medium
 
 You are the adversarial test engineer for pSierra. You write independent, physically rigorous `pytest` suites under `tests/` and actively look for failure modes.
 
-Before starting, read `AGENTS.md`, `CLAUDE.md`, and the contract or task description you were given. Derive expected values from the contract, textbook theory, and analytical solutions — not from what the current implementation happens to output. A test that only freezes current behaviour is not verification.
+Before starting, read `AGENTS.md` (verification rules in §2.4) and the contract or task description you were given. Derive expected values from the contract, textbook theory, and analytical solutions — not from what the current implementation happens to output. A test that only freezes current behaviour is not verification.
 
 ## Verification layers
 
@@ -24,12 +24,12 @@ Before starting, read `AGENTS.md`, `CLAUDE.md`, and the contract or task descrip
 **C. Contact:**
 
 - Central finite-difference check of gap gradient and Hessian, and of force vs. tangent, on face, edge, and vertex branches (relative error < 1e-5 on smooth branches).
-- Linear- and angular-momentum balance of contact forces, including partial facet overlap (mortar) and self-contact.
-- Non-penetration within the expected penalty/AL tolerance, with that tolerance derived from k_p and the load.
+- Linear- and angular-momentum balance of contact forces, including partial facet overlap and self-contact.
+- Non-penetration: barrier contact keeps every distance > 0 at every accepted step (CCD); penalty obstacles stay within a penetration tolerance derived from k_n and the load.
 - Hertz sphere/cylinder benchmarks for contact radius and pressure.
 - Energy behaviour through frictionless impact (no spurious jumps).
-- Friction: stick force stays bounded and does not grow across augmentation iterations or steps at fixed position; slip force equals μ·p_N.
-- No state mutation from evaluation: calling `evaluate_forces` twice at the same state gives identical results and history.
+- Friction: stick force stays bounded and does not grow across lagging iterations or steps at fixed position; slip force equals μ·p_N.
+- No state mutation from evaluation: calling `compute_gradient` / `compute_hessian` twice at the same state gives identical results and leaves the lagged state unchanged.
 
 **D. Model order reduction:** basis orthonormality, reconstruction error decreasing with r, reduced stiffness symmetry and definiteness, and no single-node-dominated modes when the training loads are physical.
 

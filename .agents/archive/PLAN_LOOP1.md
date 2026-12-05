@@ -1,9 +1,11 @@
 # Project pSierra Development Plan: Loop 1 Archive (Phases 1–5)
 
+> **Archived history.** Kept for reference only. Contact claims in this file describe the old contact stack, which was deleted; several were later found false (see `.agents/OPINION.md` §9). Links to deleted files are left as they were.
+
 > [!NOTE]
 > This document archives the complete historical task tracking, mathematical formulations, and verification milestones for **Loop 1 (Phases 1 through 5)** of Project `pSierra`.
 > **Loop 1 Status: COMPLETED (All 5 Phases Delivered, Verified & Documented)**.
-> For the active forward-looking roadmap (Phase 6+), see [`PLAN.md`](PLAN.md).
+> For the active forward-looking roadmap (Phase 6+), see [`PLAN.md`](../PLAN.md).
 
 ---
 
@@ -52,7 +54,7 @@ $$\text{Forward Continuum Mechanics} \longrightarrow \text{Contact Mechanics} \l
   * [x] `tests/test_solvers_linear.py`: DirectSolver, FactorizedSolver, and ConjugateGradientSolver solving $A x = b$.
   * [x] `tests/test_analysis_linear.py`: Cantilever beam deflection benchmark against analytical solution ($< 5\%$), equilibrium balance ($< 10^{-8}$), Rayleigh dynamic decay.
   * [x] `tests/test_analysis_nonlinear.py`: Nonlinear static Newton-Raphson convergence, dynamic integration with Newmark-$\beta$.
-* [x] Educational LaTeX theory documents authored by `teacher` (see [`docs/`](../docs/)).
+* [x] Educational LaTeX theory documents authored by `teacher` (see [`docs/`](../../docs/)).
 
 ---
 
