@@ -2,8 +2,8 @@
 Example 0801: Barrier Contact — Flexible Cantilever Beam on a Floor.
 
 A soft silicone cantilever (E = 21 kPa, NeoHookean, total Lagrangian Tet4)
-is clamped at its root and bends down onto a floor block under its tip
-region. Contact uses the contact barrier potential (Li et al., IPC 2020):
+is clamped at its root and sags under its own weight onto a floor block
+under its tip region. Contact uses the contact barrier potential (Li et al., IPC 2020):
 surfaces never interpenetrate, every Newton step is limited by continuous
 collision detection, and the line search decreases the total potential.
 
@@ -16,7 +16,8 @@ Floor modes:
   ``MultiBodySystem``.
 
 Analysis modes:
-- ``--analysis static``: incremental tip load (``NonlinearStaticAnalysis``).
+- ``--analysis static``: gravity ramped over the load steps (``NonlinearStaticAnalysis``);
+  the final state is the equilibrium of the beam resting on the floor.
 - ``--analysis dynamic``: the beam falls under gravity onto the floor
   (``NonlinearDynamicAnalysis``; with contact each step minimizes the
   backward Euler incremental potential, contract §3.3).
@@ -66,17 +67,14 @@ def parse_args() -> argparse.Namespace:
         "--analysis", choices=["static", "dynamic"], default="static", help="Analysis (default: static)"
     )
     parser.add_argument(
-        "--steps", type=int, default=10, help="Load steps (static) or time steps (dynamic) (default: 10)"
+        "--steps", type=int, default=50, help="Load steps (static) or time steps (dynamic) (default: 50)"
     )
     parser.add_argument("--dt", type=float, default=0.01, help="Time step [s] for dynamic analysis (default: 0.01)")
     parser.add_argument(
         "--gap",
         type=float,
-        default=5.0,
-        help="Initial gap span bottom to floor top [mm], > 0 (default: 5, larger than d̂ ≈ 2.3 mm so the barrier is inactive at the start)",
-    )
-    parser.add_argument(
-        "--load", type=float, default=2.0e5, help="Total downward tip load [g·mm/s² = µN], static only (default: 2e5)"
+        default=30.0,
+        help="Initial gap span bottom to floor top [mm], > 0 (default: 30, larger than d̂ ≈ 2.3 mm so the barrier is inactive at the start)",
     )
     parser.add_argument("--output-dir", default="results/08_contact/0801_beam_floor", help="Output directory")
     parser.add_argument("--all", action="store_true", help="Run all four floor/analysis combinations")
@@ -154,17 +152,12 @@ def run_case(floor_mode: str, analysis_mode: str, args: argparse.Namespace, cons
         )
         console.print(f"  • Floor bottom clamped: {len(floor_bottom)} nodes")
 
-    f_ext = np.zeros(domain.n_dofs)
-    if analysis_mode == "static":
-        tip = select_nodes_by_bounds(beam_mesh, bounds=(-1e3, 1e3, -1e3, 1e3, bb[5] - 20.0, bb[5] + 1.0))
-        f_ext[beam_offset + 3 * tip + 1] = -args.load / len(tip)
-        console.print(f"  • Tip load: {args.load:g} µN along −y on {len(tip)} nodes")
-    else:
-        M = domain.assemble_mass_matrix()
-        f_ext = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(M)
-        if floor_mode == "deformable":
-            f_ext[floor_offset:] = 0.0  # the floor is supported at its bottom; only the beam falls
-        console.print("  • Gravity: 9810 mm/s² along −y on the beam")
+    # Gravity on the beam only (both analyses); static ramps it over the load steps.
+    M = domain.assemble_mass_matrix()
+    f_ext = GravityLoad(acceleration=(0.0, -9810.0, 0.0)).compute_force_vector(M)
+    if floor_mode == "deformable":
+        f_ext[floor_offset:] = 0.0  # the floor is supported at its bottom; only the beam is loaded
+    console.print("  • Gravity: 9810 mm/s² along −y on the beam")
 
     # 5. Solve
     console.print("[bold yellow][5/6] Executing Simulation Solver[/bold yellow]")
@@ -243,10 +236,18 @@ def print_summary(results: list[dict[str, object]], console: Console) -> None:
     for r in results:
         if not r["converged"]:
             console.print(f"[bold red]✗ {r['case']}: {r['reason']}[/bold red]")
-    console.print(
-        "[dim]Static: the contact force carries part of the tip load; the clamp carries the rest. "
-        "Min distance must stay > 0 (barrier), usually below d̂ when in contact.[/dim]"
-    )
+    analyses = {str(r["case"]).split("_")[0] for r in results}
+    if "static" in analyses:
+        console.print(
+            "[dim]Static: at equilibrium the floor contact force carries part of the beam weight; "
+            "the clamp carries the rest.[/dim]"
+        )
+    if "dynamic" in analyses:
+        console.print(
+            "[dim]Dynamic: values are at the final time step; the contact force includes inertia and "
+            "need not balance the weight.[/dim]"
+        )
+    console.print("[dim]Min distance must stay > 0 (barrier), usually below d̂ when in contact.[/dim]")
     console.print(f"[dim]ParaView output (result.xdmf) in: {Path(str(results[0]['output'])).parent}[/dim]")
 
 

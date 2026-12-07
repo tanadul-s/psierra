@@ -91,7 +91,7 @@ class ContactPotential(Protocol):
     def update_candidates(self, x: np.ndarray, dx: np.ndarray | None = None) -> None: ...
     def compute_energy(self, x: np.ndarray) -> float: ...
     def compute_gradient(self, x: np.ndarray) -> np.ndarray: ...
-    def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix: ...
+    def compute_hessian(self, x: np.ndarray, project: bool = True) -> spsp.csr_matrix: ...
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float: ...
     def compute_min_distance(self, x: np.ndarray) -> float: ...
     def update_lagged_state(self, x: np.ndarray, x_start: np.ndarray | None = None) -> float: ...
@@ -610,10 +610,16 @@ class SurfaceContact:
             grad += _Assembly.gradient(self.n_dofs, g.dofs, g.gradient)
         return grad
 
-    def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
-        """PSD-projected contact Hessian (n_dofs, n_dofs) [F/L], friction included.
+    def compute_hessian(self, x: np.ndarray, project: bool = True) -> spsp.csr_matrix:
+        """Contact Hessian (n_dofs, n_dofs) [F/L], friction included; PSD-projected by default.
 
-        Point terms (point–triangle, point–edge, point–point; all terms of
+        ``project=False`` returns the exact ∇²(E_c + E_f) = Σ_k ∇²E_k (indefinite
+        in general: the barrier term b′∇²s with b′ < 0 makes the energy concave in
+        some directions near d̂). ``IncrementalPotentialSolver`` tries it first and
+        falls back to the projected matrix when it gives no descent direction
+        (contract §3.2).
+
+        With ``project=True`` (default) point terms (point–triangle, point–edge, point–point; all terms of
         Ψ_s(x), plus for α < 1 the merged Ψ_w point–edge corrections) are summed
         per point x over the union of their vertices, and each per-point sum
         ∇²(Σ_k w_k b_k) is projected to PSD (eigenvalues clamped at zero).
@@ -634,14 +640,16 @@ class SurfaceContact:
         H = spsp.csr_matrix((self.n_dofs, self.n_dofs))
         point_groups = []
         for g in self._pair_terms(x, with_hessian=True):
-            if g.point_term:
+            if not project:
+                H = H + _Assembly.hessian(self.n_dofs, g.dofs, g.hessian)
+            elif g.point_term:
                 point_groups.append(g)
             else:
                 H = H + _Assembly.hessian(self.n_dofs, g.dofs, _Assembly.clamp_psd(g.hessian))
         if point_groups:
             H = H + self._point_projected_hessian(point_groups)
         if self.friction is not None:
-            H = H + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs)
+            H = H + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs, project=project)
         return H.tocsr()
 
     def _point_projected_hessian(self, groups: list[_TermGroup]) -> spsp.csr_matrix:
@@ -964,12 +972,17 @@ class ObstacleContact:
         _, g, _, dofs, _, _ = self._vertex_terms(x, with_hessian=False)
         return _Assembly.gradient(self.n_dofs, dofs, g)
 
-    def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:
-        """PSD-projected Hessian (n_dofs, n_dofs) [F/L], friction included."""
+    def compute_hessian(self, x: np.ndarray, project: bool = True) -> spsp.csr_matrix:
+        """Hessian (n_dofs, n_dofs) [F/L], friction included.
+
+        ``project=True`` (default): each 3×3 vertex block is projected to PSD.
+        ``project=False``: the exact ∇²(E_c + E_f) (barrier: b′∇²s may be
+        negative; penalty: the kAφ∇²φ = −kA⟨−φ⟩∇²φ term on curved obstacles).
+        """
         _, _, H, dofs, _, _ = self._vertex_terms(x, with_hessian=True)
-        K = _Assembly.hessian(self.n_dofs, dofs, _Assembly.clamp_psd(H))
+        K = _Assembly.hessian(self.n_dofs, dofs, _Assembly.clamp_psd(H) if project else H)
         if self.friction is not None:
-            K = K + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs)
+            K = K + self.friction.compute_hessian(np.asarray(x, dtype=np.float64), self.n_dofs, project=project)
         return K
 
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:

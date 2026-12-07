@@ -159,7 +159,7 @@ class ContactPotential(Protocol):
     def compute_energy(self, x: np.ndarray) -> float: ...
     def compute_gradient(self, x: np.ndarray) -> np.ndarray:  # (n_dofs,), f_c = -gradient
         ...
-    def compute_hessian(self, x: np.ndarray) -> spsp.csr_matrix:  # (n_dofs, n_dofs), PSD-projected
+    def compute_hessian(self, x: np.ndarray, project: bool = True) -> spsp.csr_matrix:  # (n_dofs, n_dofs); PSD-projected, exact if project=False
         ...
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float: ...
     def compute_min_distance(self, x: np.ndarray) -> float: ...
@@ -240,14 +240,17 @@ An energy line search needs Π_int(u). Currently `SolidDomain.compute_strain_ene
 
 ### 3.2 Newton step with contact (all implicit analyses)
 Per iteration:
-1. Assemble R = f_ext − f_int − ∇E_c(x) (plus inertia in dynamics) and K = K_int + ∇²E_c (+ M/(β Δt²)).
-2. Solve K Δu = R.
+1. Assemble R = f_ext − f_int − ∇E_c(x) (plus inertia in dynamics) and K = K_int + ∇²E_c (+ M/(β Δt²)), with the **exact** contact Hessian (amendment 2026-12-07, below).
+2. Solve K Δu = R. If the solve fails or Δu is not a descent direction (Rᵀ Δu ≤ 0), reassemble K with the PSD-projected contact Hessian (§1.3a, per-point) and solve again (τI regularization as before). Predictor iterations (prescribed increments) use the projected K.
 3. `contact.update_candidates(x, Δx)`.
 4. α₀ = min(1, `contact.compute_max_step(x, Δx)`).
 5. Backtracking line search from α₀ (factor 0.5, Armijo c₁ = 10⁻⁴) on the total potential Π (or ‖R‖ fallback). **No acceptance of residual growth.** If the line search fails, the step fails (cutback in time/load, then error).
 6. Convergence: ‖R_free‖ ≤ tol_r · max(‖f_ext‖, ‖f_int‖, ‖f_c‖) **and** ‖Δu‖_∞ ≤ tol_u · h̄.
 
 Friction lagging wraps the Newton solve (§1.6).
+
+**Amendment (approved 2026-12-07, user): exact contact Hessian first, projected fallback.** Problem: near d̂ the barrier term b′∇²s (b′ < 0) makes E_c concave in some directions; the per-point PSD projection turns that negative curvature positive and Newton steps become too short. Measured on `0801 --floor deformable --analysis static` (gravity, 50 steps): along the Newton direction dᵀK_proj d / FD = 5.95 (contact part +1.47e-3 projected vs −3.1e-4 exact, bulk 6.75e-4, total exact 3.6e-4), α = 1 every iteration, linear convergence at rate 0.83, step 12 failed (40 iterations). With the exact contact Hessian first: 50/50 steps, ≤ 9 iterations per step; the other three 0801 cases converge too. Implementation: `ContactPotential.compute_hessian(x, project=True)` (also `LaggedFriction.compute_hessian`), `IncrementalPotential.compute_hessian(u, project)`, `NewtonSettings.exact_contact_hessian = True`, `NewtonResult.hessian_history` ('exact' / 'projected' per iteration). Dynamic relaxation (Gerschgorin bound) and `ReducedObstacleContact` keep the projected matrix. Limitations: only descent along Δu is checked, not positive definiteness of K_ff (as for K_int without contact), so Newton may stop at a stationary point that is not a minimum where E_c is concave; the known exact-Hessian defect at exact feature ties (§4 Phase 4 note (b)) now enters the Newton matrix (the gradient is unaffected, so a wrong matrix only costs iterations or triggers the fallback). Background: projecting only where needed follows the idea of trust-region eigenvalue filtering (Chen et al. 2024).
+Trust rule (added after the slit-closure regression, 21 iterations at one step because the exact Hessian is wrong at exact feature ties): the exact direction is accepted only if its full CCD-limited step α₀ passes the line-search test; otherwise the iteration is redone from the same u with the projected matrix (slit 4/6/9/4 vs projected-only 4/7/11/9). Tests: `tests/test_contact_exact_hessian.py` (tester, 124 cases: FD of the exact Hessian for all surface/obstacle/friction cases, `project=True` bitwise unchanged, symmetry, translation/rotation identities, fallback and trust rule, predictor 'projected', same minimum as projected-only to 5e-12, quadratic order 1.9, rate predicted by the curvature ratio 3.76 → 0.734 measured 0.7345). Examples (2026-12-07): 0801 4/4 converge (199/233/192/220 iterations); 0803, 0804 (25/25, 119 iterations), 0805 (F +4.91 %, a +0.70 %), 0806 (decel −0.12 %), 0807 (11/11, |F_x|/F_z 0.238; same value with projected-only, 712 → 206 iterations) unchanged physics. **Decided 2026-12-07 (user, option A):** `test_gate_no_accepted_non_predictor_step_grows_residual[two_blocks]` is a strict xfail under the energy-mode exception of 2026-11-29: one exact full step (α = 1) lowers Π but ‖g_f‖ grows ×1.92 (5.385 → 10.36); the run converges [8, 4, 4] vs projected-only [8, 8, 9]. Rejected alternative (B): also fall back to the projected matrix when an exact step raises ‖g_f‖. Not tested: dynamics with exact-first, shell DOFs, α = ½ in the solver, iterative linear solvers on an indefinite K.
 
 ### 3.3 Dynamics (decision D2, revised 2026-11-29: backward Euler incremental potential)
 Contact dynamics use the backward Euler incremental potential (implemented in `NonlinearDynamicAnalysis.solve`):

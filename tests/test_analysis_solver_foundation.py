@@ -154,7 +154,7 @@ class CubicContact:
         self.gradient_calls += 1
         return np.array([0.0, float(x[1, 0]) ** 3])
 
-    def compute_hessian(self, x: np.ndarray) -> sp.csr_matrix:
+    def compute_hessian(self, x: np.ndarray, project: bool = True) -> sp.csr_matrix:  # convex: exact = projected
         return sp.diags([0.0, 3.0 * float(x[1, 0]) ** 2], format="csr")
 
     def compute_max_step(self, x: np.ndarray, dx: np.ndarray) -> float:

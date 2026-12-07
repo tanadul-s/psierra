@@ -152,8 +152,8 @@ class LaggedFriction:
             np.add.at(g, t.dofs.ravel(), local.ravel())
         return g
 
-    def compute_hessian(self, x: np.ndarray, n_dofs: int) -> spsp.csr_matrix:
-        """PSD-projected ∇²E_f (n_dofs, n_dofs) [F/L]."""
+    def compute_hessian(self, x: np.ndarray, n_dofs: int, project: bool = True) -> spsp.csr_matrix:
+        """∇²E_f (n_dofs, n_dofs) [F/L]; each 3×3 block B_k PSD-projected unless ``project=False``."""
         eps = self.smoothing.smoothing_distance
         rows, cols, vals = [], [], []
         for t, u, y, f in self._evaluate(x):
@@ -165,8 +165,9 @@ class LaggedFriction:
                 * t.normal_force[:, None, None]
                 * (f.f1_over_y[:, None, None] * t.projector + c[:, None, None] * np.einsum("na,nb->nab", u, u))
             )
-            w, V = np.linalg.eigh(0.5 * (B + np.swapaxes(B, 1, 2)))
-            B = np.einsum("nij,nj,nkj->nik", V, np.maximum(w, 0.0), V)
+            if project:
+                w, V = np.linalg.eigh(0.5 * (B + np.swapaxes(B, 1, 2)))
+                B = np.einsum("nij,nj,nkj->nik", V, np.maximum(w, 0.0), V)
             k = t.weights.shape[1]
             H = np.einsum("ni,nj,nab->niajb", t.weights, t.weights, B).reshape(-1, 3 * k, 3 * k)
             rows.append(np.repeat(t.dofs, 3 * k, axis=1).ravel())

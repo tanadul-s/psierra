@@ -99,6 +99,12 @@ def _run_recorded(name: str, monkeypatch, keep: bool = False):  # noqa: ANN001, 
 _GROWTH_XFAIL = {
     "plane_force": "energy (Armijo) line search accepted a step with ‖g_f‖ growth ×1.13 "
     "(33.33 → 37.68, α = 2.0e-17 on a 3.5e14 direction from a singular K_ff before contact)",
+    # Since the exact-first Newton matrix (contract §3.2 amendment 2026-12-07): load step 1,
+    # exact contact Hessian, full step α = 1 decreases Π but ‖g_f‖ grows ×1.92. The run then
+    # converges in [8, 4, 4] iterations, quadratically (projected only: [8, 8, 9], no growth).
+    # Recorded under the same documented exception by user decision 2026-12-07 (option A).
+    "two_blocks": "energy (Armijo) line search accepted an exact-Hessian full step (α = 1) with ‖g_f‖ "
+    "growth ×1.92 (5.385 → 10.357) in load step 1",
 }
 
 

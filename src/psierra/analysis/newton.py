@@ -19,6 +19,25 @@ Per iteration:
 
 1. Assemble g, K. The direction d solves K_ff d_f = −g_f − K_fp d_p, where
    d_p = u_p^target − u_p is the prescribed increment still to be applied.
+   Newton matrix (contract §3.2, decision 2026-12-07): with contact, K is
+   first assembled with the **exact** contact Hessian ∇²E_c, as K_int already
+   is. If that solve fails or gives no descent direction (g_fᵀd_f ≥ 0), K is
+   reassembled with the PSD-projected contact Hessian (per-point projection,
+   contract §1.3a caveat iv) and solved with the regularization below.
+   Predictor iterations (d_p ≠ 0) use the projected matrix directly. Reason:
+   near d̂ the barrier term b′∇²s (b′ < 0) makes E_c concave in some
+   directions; the projection then replaces negative curvature by positive
+   curvature and the step is too short (measured on example 0801, deformable
+   floor: dᵀK d 5.95× the finite-difference curvature, linear convergence at
+   rate 0.83, step 12 failed; with the exact matrix 50/50 steps, ≤ 9
+   iterations per step). The exact direction is accepted only if its full
+   CCD-limited step α₀ passes the acceptance test of step 4 (no
+   backtracking); otherwise the iteration is redone from the same u with the
+   projected matrix (a simple trust test: a rejected full step means the
+   exact quadratic model is poor here, e.g. at exact feature ties where the
+   exact Hessian is wrong laterally, contract §5 Phase 4 note (b)). Only
+   descent along d is checked, not positive definiteness of K_ff, as for
+   K_int without contact.
 2. ``contact.update_candidates(x, dx)`` with dx the nodal motion of d, so the
    candidate set covers every trial state.
 3. α₀ = min(1, min_c ``compute_max_step(x, dx)``) (continuous collision
@@ -44,7 +63,7 @@ Per iteration:
    when every force is at roundoff level), and ‖d‖_∞ ≤ tol_u · h (h: smallest contact mean edge
    length, or ``length_scale``).
 
-If K_ff d is not a descent direction (gᵀd ≥ 0, possible when K_int is
+If the projected K_ff d is not a descent direction (gᵀd ≥ 0, possible when K_int is
 indefinite), K_ff is regularized by τ I with τ increased by 10× up to five
 times; if that fails the solve fails (the analysis cuts back or reports).
 
@@ -77,6 +96,9 @@ class NewtonSettings:
         armijo: c₁ of the Armijo condition.
         backtrack: step reduction factor per rejected trial.
         min_step: smallest α (relative to α₀) before the line search fails.
+        exact_contact_hessian: try the exact contact Hessian first and fall back
+            to the PSD-projected one (module docstring, step 1); False uses the
+            projected matrix only.
     """
 
     max_iterations: int = 50
@@ -85,6 +107,7 @@ class NewtonSettings:
     armijo: float = 1e-4
     backtrack: float = 0.5
     min_step: float = 1e-10
+    exact_contact_hessian: bool = True
 
 
 @dataclass
@@ -102,6 +125,8 @@ class NewtonResult:
         friction_lag_iterations: Newton solves in the friction lagging loop (0 without friction).
         friction_lag_change: last relative change of the lagged normal force.
         friction_lag_converged: change below the lagging tolerance (True without friction).
+        hessian_history: Newton matrix used per solved iteration: 'exact' or
+            'projected' contact Hessian ('projected' also without contact).
     """
 
     u: np.ndarray
@@ -114,6 +139,7 @@ class NewtonResult:
     friction_lag_iterations: int = 0
     friction_lag_change: float = 0.0
     friction_lag_converged: bool = True
+    hessian_history: list[str] = field(default_factory=list)
 
 
 class IncrementalPotential:
@@ -201,14 +227,17 @@ class IncrementalPotential:
                 inertia = inertia - self.inertia_offset
         return g, {"internal": f_int, "contact": f_c, "inertia": inertia}
 
-    def compute_hessian(self, u: np.ndarray) -> spsp.csr_matrix:
-        """K = K_int + A + Σ ∇²E_c (n_dofs, n_dofs) [F/L] (contact parts PSD-projected)."""
+    def compute_hessian(self, u: np.ndarray, project: bool = True) -> spsp.csr_matrix:
+        """K = K_int + A + Σ ∇²E_c (n_dofs, n_dofs) [F/L].
+
+        Contact parts PSD-projected when ``project`` is True, exact otherwise.
+        """
         x = self.set_state(u)
         K = self.domain.assemble_tangent_stiffness_matrix().tocsr()
         if self.quadratic_term is not None:
             K = K + self.quadratic_term
         for c in self.contacts:
-            K = K + c.compute_hessian(x)
+            K = K + c.compute_hessian(x, project=project)
         return K.tocsr()
 
     @property
@@ -263,6 +292,7 @@ class IncrementalPotentialSolver:
         target = np.asarray(prescribed_values, dtype=np.float64)
         h = potential.length_scale if length_scale is None else float(length_scale)
         use_energy = potential.has_energy
+        exact_first = s.exact_contact_hessian and bool(potential.contacts)
         result = NewtonResult(u=u, converged=False, iterations=0, energy_line_search=use_energy)
         # Candidates at the start state; afterwards each line search rebuilds them
         # over its whole path, which contains the next iterate.
@@ -272,9 +302,13 @@ class IncrementalPotentialSolver:
 
         for iteration in range(1, s.max_iterations + 1):
             result.iterations = iteration
+            # Prescribed increment still to apply (predictor iterations use the projected matrix).
+            d_p = target - u[fixed] if fixed.size else np.zeros(0)
+            predictor = bool(fixed.size) and bool(np.any(d_p != 0.0))
+            exact = exact_first and not predictor
             try:
                 g, parts = potential.compute_gradient(u)
-                K = potential.compute_hessian(u)
+                K = potential.compute_hessian(u, project=not exact)
             except (ValueError, FloatingPointError) as error:
                 result.reason = f"evaluation failed: {error}"
                 break
@@ -293,8 +327,6 @@ class IncrementalPotentialSolver:
                 first_residual,  # relative reduction when every force vanishes (e.g. unloading to u = 0)
             )
             d = np.zeros_like(u)
-            d_p = target - u[fixed] if fixed.size else np.zeros(0)
-            predictor = bool(fixed.size) and bool(np.any(d_p != 0.0))
             d[fixed] = d_p
             # Roundoff floor: the internal force is a sum of element contributions of
             # size ~ max_i Σ_j |K_ij| · ‖u‖_∞, so a residual below 10³ eps times that
@@ -314,19 +346,24 @@ class IncrementalPotentialSolver:
                     print(f"    Newton {iteration:2d} | ||g_f|| = {r_norm:.4e} (scale {scale:.3e}) | converged")
                 result.converged = True
                 break
-            rhs = -g_f
-            if predictor:
-                rhs = rhs - K[free][:, fixed] @ d_p
-            K_ff = K[free][:, free].tocsc()
             try:
-                d_f = self._solve_descent(K_ff, rhs, g_f, predictor)
-            except (RuntimeError, np.linalg.LinAlgError, ValueError) as error:
+                rhs = -g_f
+                if predictor:
+                    rhs = rhs - K[free][:, fixed] @ d_p
+                d_f = self._solve_exact(K[free][:, free].tocsc(), rhs, g_f) if exact else None
+                if d_f is None:
+                    if exact:
+                        exact = False
+                        K = potential.compute_hessian(u, project=True)
+                    d_f = self._solve_descent(K[free][:, free].tocsc(), rhs, g_f, predictor)
+            except (RuntimeError, np.linalg.LinAlgError, ValueError, FloatingPointError) as error:
                 result.reason = f"linear solve failed: {error}"
                 break
             if d_f is None:
                 result.reason = "no descent direction after regularization"
                 break
             d[free] = d_f
+            result.hessian_history.append("exact" if exact else "projected")
 
             step_inf = float(np.max(np.abs(d))) if d.size else 0.0
             displacement_ok = (not np.isfinite(h)) or step_inf <= s.displacement_tolerance * h
@@ -339,8 +376,22 @@ class IncrementalPotentialSolver:
                 break
 
             try:
-                alpha = self._line_search(potential, u, d, free, g_f, r_norm, predictor, use_energy)
-            except (ValueError, FloatingPointError) as error:
+                # Exact matrix: only the full (CCD-limited) step α₀ is tried. If it is
+                # not accepted, the quadratic model of the exact Hessian is not
+                # trusted here and the iteration is redone with the projected matrix.
+                alpha = self._line_search(
+                    potential, u, d, free, g_f, r_norm, predictor, use_energy, full_step_only=exact
+                )
+                if exact and alpha is None:
+                    K = potential.compute_hessian(u, project=True)
+                    d_f = self._solve_descent(K[free][:, free].tocsc(), -g_f, g_f, predictor)
+                    if d_f is None:
+                        result.reason = "no descent direction after regularization"
+                        break
+                    d[free] = d_f
+                    result.hessian_history[-1] = "projected"
+                    alpha = self._line_search(potential, u, d, free, g_f, r_norm, predictor, use_energy)
+            except (ValueError, FloatingPointError, RuntimeError, np.linalg.LinAlgError) as error:
                 result.reason = f"evaluation failed: {error}"
                 break
             if alpha is None:
@@ -395,6 +446,7 @@ class IncrementalPotentialSolver:
             total.iterations += result.iterations
             total.residual_history += result.residual_history
             total.step_history += result.step_history
+            total.hessian_history += result.hessian_history
             total.u, total.converged, total.reason = result.u, result.converged, result.reason
             total.energy_line_search = result.energy_line_search
             if not result.converged or not frictional:
@@ -410,6 +462,18 @@ class IncrementalPotentialSolver:
         total.friction_lag_converged = (not frictional) or total.friction_lag_change < lag_tolerance
         potential.set_state(total.u)
         return total
+
+    def _solve_exact(self, K_ff: spsp.csc_matrix, rhs: np.ndarray, g_f: np.ndarray) -> np.ndarray | None:
+        """Solve K_ff d = rhs with the exact contact Hessian; None if it fails or d is not a descent direction."""
+        try:
+            d = self.linear_solver.solve(K_ff, rhs)
+        except (RuntimeError, np.linalg.LinAlgError, ValueError):
+            return None
+        if not np.all(np.isfinite(d)):
+            return None
+        if float(g_f @ d) < 0.0 or not np.any(g_f):
+            return d
+        return None
 
     def _solve_descent(
         self, K_ff: spsp.csc_matrix, rhs: np.ndarray, g_f: np.ndarray, predictor: bool
@@ -440,8 +504,9 @@ class IncrementalPotentialSolver:
         r_norm: float,
         predictor: bool,
         use_energy: bool,
+        full_step_only: bool = False,
     ) -> float | None:
-        """Accepted α, or None if no admissible step exists."""
+        """Accepted α, or None if no admissible step exists (with ``full_step_only``: if α₀ is not accepted)."""
         s = self.settings
         x, dx = potential.compute_nodal_motion(u, d)
         alpha0 = 1.0
@@ -493,5 +558,7 @@ class IncrementalPotentialSolver:
                         return alpha
             except (ValueError, FloatingPointError):
                 pass
+            if full_step_only:
+                return None
             alpha *= s.backtrack
         return None

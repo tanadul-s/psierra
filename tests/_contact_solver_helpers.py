@@ -87,8 +87,10 @@ class LineSearchRecorder:
         original = IncrementalPotentialSolver._line_search
         recorder = self
 
-        def wrapped(solver, potential, u, d, free, g_f, r_norm, predictor, use_energy):  # noqa: ANN001
-            alpha = original(solver, potential, u, d, free, g_f, r_norm, predictor, use_energy)
+        def wrapped(solver, potential, u, d, free, g_f, r_norm, predictor, use_energy, full_step_only=False):  # noqa: ANN001
+            alpha = original(
+                solver, potential, u, d, free, g_f, r_norm, predictor, use_energy, full_step_only=full_step_only
+            )
             if alpha is not None:
                 trial = u + alpha * d
                 g1, _ = potential.compute_gradient(trial)
