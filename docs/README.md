@@ -204,7 +204,7 @@ flowchart TD
 - Rigid obstacles as signed distance fields (plane, sphere, capsule, cylinder, mesh) with barrier or penalty potentials; lagged smoothed-Coulomb friction.
 - Incremental-potential Newton solver (energy line search capped by CCD), backward-Euler contact dynamics, and the documented limitations (energy-only acceptance, dynamic relaxation with barrier contact).
 - Reduced penalty contact $\boldsymbol{f}_r = -\boldsymbol{\Phi}_s^T\nabla E$, Hertz-patch training, and the measured 10 % full-order gate of examples 0905, 0906, 1102, 1104.
-- Verification against Hertz and analytical sliding/stick benchmarks (examples 0801, 0803-0807).
+- Verification against Hertz and analytical sliding/stick benchmarks (examples 0801–0806).
 - Implementation map: [`SurfaceContact`](../src/psierra/contact/model.py), [`ObstacleContact`](../src/psierra/contact/model.py), [`ContactSurface`](../src/psierra/contact/surface.py), [`BarrierPotential`](../src/psierra/contact/barrier.py), [`LaggedFriction`](../src/psierra/contact/friction.py), [`IncrementalPotentialSolver`](../src/psierra/analysis/newton.py), [`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py).
 
 ---

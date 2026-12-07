@@ -60,11 +60,11 @@
 # 08_contact: Rigid, Deformable, and Self-Contact Mechanics
 # ------------------------------------------------------------------------------
 0801    # 0801_beam_floor_barrier.py (IPC barrier contact of a cantilever on a rigid or deformable floor)
-0803    # 0803_cuboid_self_contact.py (Nonlinear dynamic self-contact on slotted cuboid under gravity sag)
-0804    # 0804_bunny_self_contact.py (Nonlinear dynamic self-contact on Stanford Bunny under inclined gravity)
-0805    # 0805_hertz_sphere_contact.py (Analytical 3D Hertzian spherical indentation benchmark)
-0806    # 0806_frictional_stick_slip.py (Coulomb stick-slip limit cycles and return mapping)
-0807    # 0807_ironing_large_strain.py (Two-body large-strain finite-sliding ironing benchmark with Coulomb friction)
+0802    # 0802_cuboid_self_contact.py (Nonlinear dynamic self-contact on slotted cuboid under gravity sag)
+0803    # 0803_bunny_self_contact.py (Nonlinear dynamic self-contact on Stanford Bunny under inclined gravity)
+0804    # 0804_hertz_sphere_contact.py (Analytical 3D Hertzian spherical indentation benchmark)
+0805    # 0805_frictional_stick_slip.py (Coulomb stick-slip limit cycles and return mapping)
+0806    # 0806_ironing_large_strain.py (Two-body large-strain finite-sliding ironing benchmark with Coulomb friction)
 
 # ------------------------------------------------------------------------------
 # 09_mor: Model Order Reduction (POD-Galerkin ROM & ECSW Hyper-Reduction)

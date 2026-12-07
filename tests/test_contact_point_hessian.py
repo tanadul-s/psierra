@@ -627,7 +627,7 @@ def test_exact_hessian_at_feature_ties_matches_fd(where: tuple, monkeypatch: pyt
 
 def _slit_block():
     """2x8x5 Tet4 block (1 x 4 x 1) with the cell layer z ∈ [0.6, 0.8] removed for y ∈ [0.5, 3.5]:
-    a slit 0.2 high through the full width, closed by pushing the top down 0.3 (small 0803 analogue).
+    a slit 0.2 high through the full width, closed by pushing the top down 0.3 (small 0802 analogue).
     Structured mesh: upper and lower slit faces have matching vertices.
     """
     import pyvista as pv

@@ -1,5 +1,5 @@
 """
-Example 0806: Coulomb Friction — Block Sliding to a Stop on a Rigid Floor.
+Example 0805: Coulomb Friction — Block Sliding to a Stop on a Rigid Floor.
 
 An elastic block rests on a rigid plane under gravity and is given an initial
 horizontal velocity v0. Coulomb friction decelerates it until it sticks.
@@ -70,7 +70,7 @@ G = 9810.0  # gravity [mm/s²]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0806: Coulomb friction, block sliding to a stop")
+    parser = argparse.ArgumentParser(description="Example 0805: Coulomb friction, block sliding to a stop")
     parser.add_argument("--friction", type=float, default=0.35, help="Coulomb coefficient μ (default: 0.35)")
     parser.add_argument("--v-init", type=float, default=250.0, help="Initial sliding speed v0 [mm/s] (default: 250)")
     parser.add_argument("--dt", type=float, default=1e-3, help="Time step [s] (default: 1e-3)")
@@ -78,7 +78,7 @@ def parse_args() -> argparse.Namespace:
         "--duration-factor", type=float, default=1.5, help="Simulated time as a multiple of t* (default: 1.5)"
     )
     parser.add_argument(
-        "--output-dir", default="results/08_contact/0806_frictional_stick_slip", help="Output directory"
+        "--output-dir", default="results/08_contact/0805_frictional_stick_slip", help="Output directory"
     )
     return parser.parse_args()
 
@@ -97,7 +97,7 @@ def main() -> None:
     n_steps = int(np.ceil(args.duration_factor * t_stop / dt))
     console.print(
         Panel.fit(
-            "[bold cyan]Example 0806: Coulomb Friction — Block Sliding to a Stop[/bold cyan]\n"
+            "[bold cyan]Example 0805: Coulomb Friction — Block Sliding to a Stop[/bold cyan]\n"
             f"[dim]μ = {mu} | v0 = {v0:g} mm/s | dt = {dt:g} s | {n_steps} steps | "
             f"analytical t* = {t_stop:.4f} s, x* = {x_stop:.3f} mm[/dim]",
             title="[bold blue]project-sierra — Contact[/bold blue]",

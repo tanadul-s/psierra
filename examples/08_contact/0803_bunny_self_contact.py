@@ -1,5 +1,5 @@
 """
-Example 0804: Self-Contact — Soft Stanford Bunny Sagging Under Gravity.
+Example 0803: Self-Contact — Soft Stanford Bunny Sagging Under Gravity.
 
 A very soft NeoHookean bunny (E = 2 kPa) is clamped below ``--clamp-height``
 and released under gravity, optionally tilted (pitch / roll), so the ears and
@@ -53,7 +53,7 @@ from psierra.mesh import VolumetricMesh
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0804: bunny self-contact under gravity")
+    parser = argparse.ArgumentParser(description="Example 0803: bunny self-contact under gravity")
     parser.add_argument("--mesh", default="data/bunny1/mesh/bunny1.vtk", help="Volumetric bunny mesh")
     parser.add_argument("--steps", type=int, default=25, help="Time steps (default: 25)")
     parser.add_argument("--dt", type=float, default=0.02, help="Time step [s] (default: 0.02)")
@@ -73,7 +73,7 @@ def parse_args() -> argparse.Namespace:
         help="ρ_d = d̂ / h̄ (default 0.08: below the smallest face altitude / h̄ of this mesh, see docstring)",
     )
     parser.add_argument("--damping-beta", type=float, default=0.002, help="Rayleigh β (stiffness) (default: 0.002)")
-    parser.add_argument("--output-dir", default="results/08_contact/0804_bunny_self_contact", help="Output directory")
+    parser.add_argument("--output-dir", default="results/08_contact/0803_bunny_self_contact", help="Output directory")
     return parser.parse_args()
 
 
@@ -82,7 +82,7 @@ def main() -> None:
     console = Console()
     console.print(
         Panel.fit(
-            "[bold cyan]Example 0804: Self-Contact — Soft Bunny Under Gravity[/bold cyan]\n"
+            "[bold cyan]Example 0803: Self-Contact — Soft Bunny Under Gravity[/bold cyan]\n"
             f"[dim]E = {args.youngs_modulus:g} Pa | pitch {args.pitch}° roll {args.roll}° | "
             f"{args.steps} × {args.dt} s | ρ_d = {args.dhat_ratio}[/dim]",
             title="[bold blue]project-sierra — Contact[/bold blue]",

@@ -1,5 +1,5 @@
 """
-Example 0805: Hertzian Contact of a Rigid Sphere on an Elastic Block.
+Example 0804: Hertzian Contact of a Rigid Sphere on an Elastic Block.
 
 A rigid sphere of radius R is pressed into a linear-elastic block. The
 frictionless contact is modelled by the barrier obstacle potential
@@ -70,7 +70,7 @@ C_GEO_TET10 = 0.966
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0805: Hertz sphere-on-block contact (contact barrier)")
+    parser = argparse.ArgumentParser(description="Example 0804: Hertz sphere-on-block contact (contact barrier)")
     parser.add_argument("--radius", type=float, default=10.0, help="Sphere radius R \\[mm] (default: 10)")
     parser.add_argument(
         "--modulus",
@@ -92,8 +92,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=str,
-        default="results/08_contact/0805_hertz_sphere_contact",
-        help="Output directory (default: results/08_contact/0805_hertz_sphere_contact)",
+        default="results/08_contact/0804_hertz_sphere_contact",
+        help="Output directory (default: results/08_contact/0804_hertz_sphere_contact)",
     )
     return parser.parse_args()
 
@@ -112,7 +112,7 @@ def main() -> None:
     console = Console()
     console.print(
         Panel.fit(
-            "[bold cyan]Example 0805: Hertz Contact — Rigid Sphere on Elastic Block[/bold cyan]\n"
+            "[bold cyan]Example 0804: Hertz Contact — Rigid Sphere on Elastic Block[/bold cyan]\n"
             f"[dim]R = {args.radius} mm | E = {args.modulus:g} Pa | ν = {args.poisson} | "
             f"{'Tet10' if args.order == 2 else 'Tet4'} | ρ_d = {args.dhat_ratio}[/dim]",
             title="[bold blue]project-sierra — Contact Verification[/bold blue]",

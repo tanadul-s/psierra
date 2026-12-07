@@ -1,5 +1,5 @@
 """
-Example 0803: Self-Contact — Closing the Slit of a Slotted Silicone Cuboid.
+Example 0802: Self-Contact — Closing the Slit of a Slotted Silicone Cuboid.
 
 The cuboid (50 × 150 × 50 mm, data/cuboid1) has a horizontal slit 5 mm high
 (z ∈ [35, 40], |y| ≤ 65) through its full width. The base is clamped and the
@@ -51,7 +51,7 @@ from psierra.mesh import VolumetricMesh
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0803: self-contact closing the slit of a slotted cuboid")
+    parser = argparse.ArgumentParser(description="Example 0802: self-contact closing the slit of a slotted cuboid")
     parser.add_argument("--mesh", default="data/cuboid1/mesh/cuboid1.vtk", help="Slotted cuboid mesh")
     parser.add_argument(
         "--press", type=float, default=8.0, help="Downward top displacement [mm] (default: 8; slit is 5 mm)"
@@ -59,7 +59,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=16, help="Load steps (default: 16)")
     parser.add_argument("--youngs-modulus", type=float, default=21000.0, help="E [Pa] (default: 21000, silicone)")
     parser.add_argument("--poisson", type=float, default=0.35, help="ν (default: 0.35)")
-    parser.add_argument("--output-dir", default="results/08_contact/0803_cuboid_self_contact", help="Output directory")
+    parser.add_argument("--output-dir", default="results/08_contact/0802_cuboid_self_contact", help="Output directory")
     return parser.parse_args()
 
 
@@ -68,7 +68,7 @@ def main() -> None:
     console = Console()
     console.print(
         Panel.fit(
-            "[bold cyan]Example 0803: Self-Contact — Closing the Slit of a Slotted Cuboid[/bold cyan]\n"
+            "[bold cyan]Example 0802: Self-Contact — Closing the Slit of a Slotted Cuboid[/bold cyan]\n"
             f"[dim]top pressed {args.press} mm in {args.steps} steps | E = {args.youngs_modulus:g} Pa | "
             "default contact parameters[/dim]",
             title="[bold blue]project-sierra — Contact[/bold blue]",

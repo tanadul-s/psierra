@@ -40,8 +40,8 @@ Contract: `.claude/memory/contracts/contact.md`. Theory: `docs/12`. The old stac
 - **Improved max approximator (Li et al. 2023)** needs every face altitude > d̂. A single sliver face breaks it (bunny: altitude 0.87 d̂ → example uses ρ_d = 0.08). Check the smallest altitude / h̄ of a surface before choosing ρ_d.
 - **PSD projection per point, not per term**: per-term projection drops the negative improved-max terms (curvature 1.84× too large) and stalled Newton on the folding cuboid. `SurfaceContact._point_projected_hessian` projects the summed Hessian of each point (bucketed batched `eigh`).
 - **Dynamics**: backward Euler. Newmark β = 1/4 gains energy at stiff barrier impacts (up to 970 % drift); backward Euler is stable but dissipative (open: PLAN §2.5).
-- **Known open issues**: energy-only line-search acceptance can raise the residual (1.13×, 1.89× measured; documented exception); dynamic relaxation does not converge with barrier contact (PLAN §2.6); 0805 Hertz (Tet10 default): force from δ +4.9 %, contact radius +0.7 %; Tet4 (`--order 1`) is ~25 % stiff (+27 % force).
-- **Nondeterministic meshes break reproducibility**: fTetWild (pytetwild) gives different meshes run to run even with one thread; 0807 converged 5/11 or 11/11 depending on the run. Benchmarks use structured or stored meshes.
+- **Known open issues**: energy-only line-search acceptance can raise the residual (1.13×, 1.89× measured; documented exception); dynamic relaxation does not converge with barrier contact (PLAN §2.6); 0804 Hertz (Tet10 default): force from δ +4.9 %, contact radius +0.7 %; Tet4 (`--order 1`) is ~25 % stiff (+27 % force).
+- **Nondeterministic meshes break reproducibility**: fTetWild (pytetwild) gives different meshes run to run even with one thread; 0806 converged 5/11 or 11/11 depending on the run. Benchmarks use structured or stored meshes.
 
 ## 5. Model Order Reduction (MOR) Consensus
 

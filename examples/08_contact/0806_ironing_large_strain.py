@@ -1,5 +1,5 @@
 """
-Example 0807: Two-Body Ironing — Deformable Cylinder Sliding on a Deformable Slab.
+Example 0806: Two-Body Ironing — Deformable Cylinder Sliding on a Deformable Slab.
 
 A stiffer NeoHookean half-cylinder slider (E = 5 MPa) is pressed into a softer
 NeoHookean slab (E = 1 MPa) and then dragged across it, with Coulomb
@@ -63,7 +63,7 @@ from psierra.multibody import MultiBodySystem
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Example 0807: two-body ironing with Coulomb friction")
+    parser = argparse.ArgumentParser(description="Example 0806: two-body ironing with Coulomb friction")
     parser.add_argument("--friction", type=float, default=0.25, help="Coulomb coefficient μ (default: 0.25)")
     parser.add_argument(
         "--indentation", type=float, default=0.15, help="Indentation δz after first touch [mm] (default: 0.15)"
@@ -72,7 +72,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gap", type=float, default=0.1, help="Start gap slider–slab [mm], > 0 (default: 0.1)")
     parser.add_argument("--indent-steps", type=int, default=3, help="Indentation steps (default: 3)")
     parser.add_argument("--slide-steps", type=int, default=8, help="Sliding steps (default: 8)")
-    parser.add_argument("--output-dir", default="results/08_contact/0807_ironing_large_strain", help="Output directory")
+    parser.add_argument("--output-dir", default="results/08_contact/0806_ironing_large_strain", help="Output directory")
     return parser.parse_args()
 
 
@@ -125,7 +125,7 @@ def main() -> None:
     mu = args.friction
     console.print(
         Panel.fit(
-            "[bold cyan]Example 0807: Two-Body Ironing with Coulomb Friction[/bold cyan]\n"
+            "[bold cyan]Example 0806: Two-Body Ironing with Coulomb Friction[/bold cyan]\n"
             f"[dim]μ = {mu} | δz = {args.indentation} mm | slide {args.sliding_distance} mm | "
             f"{args.indent_steps}+{args.slide_steps} steps | default contact parameters[/dim]",
             title="[bold blue]project-sierra — Contact[/bold blue]",

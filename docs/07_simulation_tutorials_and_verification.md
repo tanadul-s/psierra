@@ -4,7 +4,7 @@ This chapter walks through the solid, shell and brain examples in [`examples/`](
 
 | Topic | Examples | Chapter |
 | :--- | :--- | :--- |
-| Contact (barrier, penalty, friction, Hertz, ironing) | `0801`, `0803`–`0807` | [12. Contact Mechanics](12_contact_mechanics_contracts_and_baselines.md), §9 |
+| Contact (barrier, penalty, friction, Hertz, ironing) | `0801`–`0806` | [12. Contact Mechanics](12_contact_mechanics_contracts_and_baselines.md), §9 |
 | Model order reduction and hyper-reduction | `0901`–`0906` | [08. POD-Galerkin](08_model_order_reduction_pod_galerkin.md), [09. ECSW](09_energy_conserving_hyper_reduction_ecsw.md) |
 | Inverse FEM and parameter identification | `1001`–`1006` | [10. Inverse FEM](10_inverse_fem_and_parameter_identification.md) |
 | Interactive brain models | `1102`–`1104` | [12](12_contact_mechanics_contracts_and_baselines.md) §8 (reduced contact), [11](11_biomechanical_continua_and_dynamic_relaxation.md) |

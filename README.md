@@ -65,11 +65,11 @@ python examples/07_quasi_static/0701_beam.py
 
 # Contact (IPC barrier / penalty potentials): beam on a floor, self-contact, Hertz, friction
 python examples/08_contact/0801_beam_floor_barrier.py
-python examples/08_contact/0803_cuboid_self_contact.py
-python examples/08_contact/0804_bunny_self_contact.py
-python examples/08_contact/0805_hertz_sphere_contact.py
-python examples/08_contact/0806_frictional_stick_slip.py
-python examples/08_contact/0807_ironing_large_strain.py
+python examples/08_contact/0802_cuboid_self_contact.py
+python examples/08_contact/0803_bunny_self_contact.py
+python examples/08_contact/0804_hertz_sphere_contact.py
+python examples/08_contact/0805_frictional_stick_slip.py
+python examples/08_contact/0806_ironing_large_strain.py
 
 # POD-Galerkin ROM & ECSW hyper-reduction
 python examples/09_mor/0901_beam_reduced.py
