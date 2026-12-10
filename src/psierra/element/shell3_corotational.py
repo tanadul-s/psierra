@@ -1,10 +1,31 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 from psierra.element.shell3_base import Shell3Base
 from psierra.material.base import Material
+
+
+@dataclass
+class Shell3BatchReference:
+    """Reference data of p shell elements for ``compute_batch_forces_and_tangents``.
+
+    Attributes:
+        node_coords: (p, 3, 3) reference coordinates X [L].
+        frames: (p, 3, 3) reference frames Lambda_0.
+        local_coords: (p, 3, 3) X_i in the element frame, Lambda_0 X_i [L].
+        K_loc: (p, 18, 18) local stiffness K_0,loc.
+        stiffness_key: (E, nu, thickness, drilling factor) used for K_loc.
+    """
+
+    node_coords: np.ndarray
+    frames: np.ndarray
+    local_coords: np.ndarray
+    K_loc: np.ndarray
+    stiffness_key: tuple[float, float, float, float]
 
 
 class Shell3Corotational(Shell3Base):
@@ -199,6 +220,90 @@ class Shell3Corotational(Shell3Base):
         K_tan = 0.5 * (K_tan + K_tan.T)
 
         return K_tan, f_int
+
+    # =========================================================================
+    # Batched Evaluation (p elements at once)
+    # =========================================================================
+
+    @staticmethod
+    def _compute_batch_frames(node_coords: np.ndarray) -> np.ndarray:
+        """Element frames (p, 3, 3) with rows [e1, e2, e3]; see ``compute_local_coordinate_system``."""
+        v12 = node_coords[:, 1] - node_coords[:, 0]
+        normal = np.cross(v12, node_coords[:, 2] - node_coords[:, 0])
+        normal_len = np.linalg.norm(normal, axis=1, keepdims=True)
+        if np.any(normal_len <= 1e-15):
+            raise ValueError("Collinear or degenerate triangle vertices detected (zero surface area).")
+        e3 = normal / normal_len
+        e1 = v12 / np.linalg.norm(v12, axis=1, keepdims=True)
+        return np.stack([e1, np.cross(e3, e1), e3], axis=1)
+
+    def _get_stiffness_key(self) -> tuple[float, float, float, float]:
+        params = self._material.parameters
+        return params.youngs_modulus, params.poissons_ratio, self._thickness, self._drilling_factor
+
+    def compute_batch_reference(self, node_coords: np.ndarray) -> Shell3BatchReference:
+        """Reference data of p elements with coordinates (p, 3, 3), computed once before the online evaluations."""
+        X = np.array(node_coords, dtype=np.float64)
+        frames = self._compute_batch_frames(X)
+        return Shell3BatchReference(
+            node_coords=X,
+            frames=frames,
+            local_coords=X @ frames.transpose(0, 2, 1),
+            K_loc=np.stack([self.compute_local_reference_stiffness(X_e)[0] for X_e in X]),
+            stiffness_key=self._get_stiffness_key(),
+        )
+
+    def compute_batch_forces_and_tangents(
+        self, reference: Shell3BatchReference, u_nodes: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Batched ``compute_nonlinear_force_and_tangent_stiffness`` for p elements.
+
+        Acceleration: K_0,loc depends only on the reference geometry, the elastic
+        constants and the thickness, so it is taken from ``reference`` (recomputed
+        when those constants have changed); frames, rotations and products are
+        evaluated for all elements at once.
+
+        Parameters:
+        -----------
+        reference : Shell3BatchReference
+            From ``compute_batch_reference``.
+        u_nodes : np.ndarray of shape (p, 3, 6)
+            Nodal displacements and rotations.
+        elem_indices : np.ndarray, optional
+            Accepted for the common batch interface and ignored (no history variables).
+
+        Returns:
+        --------
+        K_tan : np.ndarray of shape (p, 18, 18)
+        f_int : np.ndarray of shape (p, 18)
+        """
+        key = self._get_stiffness_key()
+        if key != reference.stiffness_key:
+            reference.K_loc = np.stack([self.compute_local_reference_stiffness(X)[0] for X in reference.node_coords])
+            reference.stiffness_key = key
+
+        u = np.asarray(u_nodes, dtype=np.float64).reshape(-1, 3, 6)
+        p = len(u)
+        x = reference.node_coords + u[:, :, :3]
+        L_def = self._compute_batch_frames(x)
+
+        # Local deformational displacements and rotations. With R = Lambda_def^T Lambda_0:
+        # Lambda_0 (R^T R_i) Lambda_0^T = Lambda_def R_i Lambda_0^T.
+        R_i = Rotation.from_rotvec(u[:, :, 3:].reshape(-1, 3)).as_matrix().reshape(p, 3, 3, 3)
+        R_loc = L_def[:, None] @ R_i @ reference.frames.transpose(0, 2, 1)[:, None]
+        d_l = np.empty((p, 3, 6), dtype=np.float64)
+        d_l[:, :, :3] = x @ L_def.transpose(0, 2, 1) - reference.local_coords
+        d_l[:, :, 3:] = Rotation.from_matrix(R_loc.reshape(-1, 3, 3)).as_rotvec().reshape(p, 3, 3)
+
+        # f_int = T_def^T K_loc d_l and K_tan = T_def^T K_loc T_def, T_def = diag(Lambda_def, ...)
+        f_l = reference.K_loc @ d_l.reshape(p, 18, 1)
+        f_int = (f_l.reshape(p, 6, 3) @ L_def).reshape(p, 18)
+        T = np.zeros((p, 18, 18), dtype=np.float64)
+        for k in range(0, 18, 3):
+            T[:, k : k + 3, k : k + 3] = L_def
+        K_tan = T.transpose(0, 2, 1) @ reference.K_loc @ T
+        return 0.5 * (K_tan + K_tan.transpose(0, 2, 1)), f_int
 
     def compute_strain_energy(
         self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None

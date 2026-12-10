@@ -6,6 +6,8 @@ from psierra.material.base import Material
 from psierra.material.parameters import IsotropicElasticParameters
 from psierra.utility.tensor import VOIGT_MAP_3D
 
+_VOIGT_I, _VOIGT_J = np.array([VOIGT_MAP_3D[a] for a in range(6)]).T
+
 
 class NeoHookean(Material):
     """
@@ -127,4 +129,56 @@ class NeoHookean(Material):
             for b, (k, l) in VOIGT_MAP_3D.items():
                 C_voigt[a, b] = C4[i, j, k, l]
 
+        return C_voigt, S
+
+    def compute_batch_stresses_and_tangents(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Vectorized ``compute_stress_and_tangent`` for p deformation gradients.
+
+        Acceleration: the tangent is formed directly in the 36 Voigt entries
+        instead of the 81 entries of the 4th-order tensor. With c = C^-1 in Voigt
+        order and d = (1, 1, 1, 0, 0, 0):
+
+            C_ab = [K + (2/9) f I1] c_a c_b
+                   + [(2/3) f I1 - 2 K ln J] I_ab - (2/3) f (c_a d_b + d_a c_b),
+            f = mu J^(-2/3),  I_ab = (c_ik c_jl + c_il c_jk)/2,  a = (i,j), b = (k,l).
+
+        Parameters:
+        -----------
+        deformation_gradients : np.ndarray of shape (p, 3, 3)
+        elem_indices : np.ndarray, optional
+            Ignored (no history variables).
+
+        Returns:
+        --------
+        C_voigt : np.ndarray of shape (p, 6, 6)
+        S : np.ndarray of shape (p, 3, 3)
+        """
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        J = np.linalg.det(F)
+        if np.any(J <= 0.0):
+            raise ValueError(f"Element inversion detected: det(F) = {J.min():.4e} <= 0.")
+        C = F.transpose(0, 2, 1) @ F
+        C_inv = np.linalg.inv(C)
+        I1 = np.trace(C, axis1=1, axis2=2)[:, None, None]
+        mu = self._parameters.shear_modulus
+        K_bulk = self._parameters.bulk_modulus
+        factor = mu * (J ** (-2.0 / 3.0))[:, None, None]
+        lnJ = np.log(J)[:, None, None]
+
+        S = factor * (np.identity(3) - I1 * C_inv / 3.0) + K_bulk * lnJ * C_inv
+
+        c = C_inv[:, _VOIGT_I, _VOIGT_J]
+        d = np.array([1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+        i, j, k, l = _VOIGT_I[:, None], _VOIGT_J[:, None], _VOIGT_I[None], _VOIGT_J[None]
+        I_Cinv = 0.5 * (C_inv[:, i, k] * C_inv[:, j, l] + C_inv[:, i, l] * C_inv[:, j, k])
+        c_outer = c[:, :, None] * c[:, None, :]
+        c_d = c[:, :, None] * d
+        C_voigt = (
+            (K_bulk + (2.0 / 9.0) * factor * I1) * c_outer
+            + ((2.0 / 3.0) * factor * I1 - 2.0 * K_bulk * lnJ) * I_Cinv
+            - (2.0 / 3.0) * factor * (c_d + c_d.transpose(0, 2, 1))
+        )
         return C_voigt, S

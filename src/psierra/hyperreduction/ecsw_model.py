@@ -35,6 +35,36 @@ class _CachedElementECSW:
     is_shell: bool = False
 
 
+@dataclass
+class _ElementBatchECSW:
+    """Retained elements of one formulation, evaluated together."""
+
+    form: Any
+    reference: Any  # from form.compute_batch_reference
+    elem_indices: np.ndarray  # (p,)
+    weights: np.ndarray  # (p,)
+    Phi: np.ndarray  # (p, n_elem_dofs, r) element modal sub-bases
+    dofs_per_node: int
+
+
+def _supports_batch_evaluation(form: Any) -> bool:
+    """
+    True if ``form`` has a batched kernel that matches its element kernel.
+
+    A subclass that overrides only the element kernel (e.g. ``Tet4Fbar`` of
+    ``Tet4TotalLagrangian``) inherits a batched kernel of a different
+    formulation, so the batched method must not be defined further up the class
+    hierarchy than the element one.
+    """
+
+    def owner(name: str) -> type | None:
+        return next((c for c in type(form).__mro__ if name in vars(c)), None)
+
+    batched = owner("compute_batch_forces_and_tangents")
+    single = owner("compute_nonlinear_force_and_tangent_stiffness")
+    return batched is not None and single is not None and issubclass(batched, single)
+
+
 class HyperReducedECSWModel:
     """
     Hyper-reduced nonlinear continuum model using ECSW empirical cubature.
@@ -46,6 +76,8 @@ class HyperReducedECSWModel:
     -------------
     - Pre-caches element modal sub-bases Phi_e for all p elements in the Reduced Integration Domain (RID).
     - Eliminates all full-order mesh loops during online evaluations (O(p) complexity instead of O(N_e)).
+    - Evaluates elements of one formulation together when it has a batched kernel
+      (``Tet4TotalLagrangian``, ``Shell3Corotational``); other formulations are looped over.
     - Strictly preserves tangent stiffness symmetry: K_r_t = K_r_t^T (energy conservation).
     - Directly reconstructs 3D surface mesh geometry in microseconds via pre-sliced SurfacePODBasis.
     """
@@ -210,6 +242,8 @@ class HyperReducedECSWModel:
                     )
                 )
 
+        self._batches, self._loop_elements = self._build_batches()
+
         # 7. Surface Sub-Basis for Instant Boundary Reconstruction
         if surface_nodes is not None:
             self.surface_basis: SurfacePODBasis | None = basis.extract_surface_basis(
@@ -226,6 +260,28 @@ class HyperReducedECSWModel:
                 self.surface_basis = None
         else:
             self.surface_basis = None
+
+    def _build_batches(self) -> tuple[list[_ElementBatchECSW], list[_CachedElementECSW]]:
+        """Group the retained elements by formulation; returns the batches and the elements without a batched kernel."""
+        groups: dict[int, list[_CachedElementECSW]] = {}
+        loop_elements: list[_CachedElementECSW] = []
+        for entry in self._cached_elements:
+            if _supports_batch_evaluation(entry.elem_form):
+                groups.setdefault(id(entry.elem_form), []).append(entry)
+            else:
+                loop_elements.append(entry)
+        batches = [
+            _ElementBatchECSW(
+                form=entries[0].elem_form,
+                reference=entries[0].elem_form.compute_batch_reference(np.stack([e.coords for e in entries])),
+                elem_indices=np.array([e.elem_idx for e in entries], dtype=np.int64),
+                weights=np.array([e.weight for e in entries], dtype=np.float64),
+                Phi=np.stack([e.Phi_e for e in entries]),
+                dofs_per_node=entries[0].dofs_per_node,
+            )
+            for entries in groups.values()
+        ]
+        return batches, loop_elements
 
     @property
     def n_modes(self) -> int:
@@ -275,7 +331,17 @@ class HyperReducedECSWModel:
         K_r_t = np.zeros((self.r, self.r), dtype=np.float64)
         default_form = getattr(self.domain, "element", None)
 
-        for entry in self._cached_elements:
+        for batch in self._batches:
+            p, n_dofs, _ = batch.Phi.shape
+            Phi_stacked = batch.Phi.reshape(p * n_dofs, self.r)
+            u_elems = (Phi_stacked @ u_r_vec).reshape(p, -1, batch.dofs_per_node)
+            K_e, f_e = batch.form.compute_batch_forces_and_tangents(batch.reference, u_elems, batch.elem_indices)
+            # Sum over the batch as one product with the stacked sub-bases
+            f_r_int += Phi_stacked.T @ (batch.weights[:, None] * f_e).ravel()
+            wK_Phi = (batch.weights[:, None, None] * K_e) @ batch.Phi
+            K_r_t += Phi_stacked.T @ wK_Phi.reshape(p * n_dofs, self.r)
+
+        for entry in self._loop_elements:
             w = entry.weight
             Phi_e = entry.Phi_e  # (n_elem_dofs, r)
             coords = entry.coords

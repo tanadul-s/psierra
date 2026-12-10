@@ -11,8 +11,9 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
 
 ## 2. Phase 2 — real time, meshing, flagship
 
-- [ ] **Real-time reduced contact** (benchmark: `1102 --headless`, 177 ms per DR iteration on 2026-12-10; target < 33 ms per frame):
-  - Vectorise the ECSW element loop of `HyperReducedECSWModel.compute_forces_and_stiffness` over the sampled elements (shells first: 202 of 547 elements, 70 % of the kernel time). Run BLAS single-threaded: 147 → 106 ms per evaluation.
+- [ ] **Real-time reduced contact** (benchmark: `1102 --headless`, 24 ms per DR iteration on 2026-12-10, 14 ms with one BLAS thread; a load step takes 5–50 iterations; target < 33 ms per frame):
+  - ECSW loop: done 2026-12-10. Batched kernels for `Shell3Corotational`, `Tet4TotalLagrangian` and `NeoHookean` (other elements still loop). 1102: 146 → 10 ms per evaluation, 6 ms with one BLAS thread. Next: run BLAS single-threaded online, and evaluate forces only (dynamic relaxation discards the element and contact stiffness).
+  - The full-order assembly still loops over elements in Python; the same batched kernels would speed up snapshot generation and the gate runs.
   - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
   - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
 - [ ] **Meshing workflow** (discussion open, 2026-12-02): reproducible patient meshes (Slicer → MeshLab → gmsh), optional gmsh volume backend, surface checks at export (closed/oriented, smallest altitude vs d̂, brain–skull clearance), mesh manifests, embedded tumor regions and multi-body booleans.

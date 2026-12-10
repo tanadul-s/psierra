@@ -104,6 +104,13 @@ Because each evaluation only touches $p$ elements ($p \ll N_e$), physics update 
 | **Static Solver** | `HyperReducedStaticSolver` | [`psierra/hyperreduction/static.py`](../src/psierra/hyperreduction/static.py) | Dense $r \times r$ Newton-Raphson static equilibrium solver with load increments. |
 | **Dynamic Solver** | `HyperReducedDynamicSolver` | [`psierra/hyperreduction/dynamic.py`](../src/psierra/hyperreduction/dynamic.py) | Real-time Generalized-$\alpha$ dynamic integration with interactive impulse handling. |
 
+### 3.1 Batched Cubature Evaluation
+
+[`HyperReducedECSWModel.compute_forces_and_stiffness`](../src/psierra/hyperreduction/ecsw_model.py) evaluates all retained elements of one formulation together. With $\boldsymbol{\Phi}_s$ the stacked element sub-bases $\boldsymbol{\Phi}_e$, the two sums of Section 1.2 become single products:
+$$\boldsymbol{f}_{r,\text{int}} = \boldsymbol{\Phi}_s^T \begin{bmatrix} w_1 \boldsymbol{f}_1 \\ \vdots \\ w_p \boldsymbol{f}_p \end{bmatrix}, \qquad \boldsymbol{K}_{r,t} = \boldsymbol{\Phi}_s^T \begin{bmatrix} w_1 \boldsymbol{K}_1 \boldsymbol{\Phi}_1 \\ \vdots \\ w_p \boldsymbol{K}_p \boldsymbol{\Phi}_p \end{bmatrix}.$$
+
+Quantities that depend only on the reference geometry are computed once by `compute_batch_reference`: $V_e$ and $\boldsymbol{H}$ for [`Tet4TotalLagrangian`](../src/psierra/element/tet4_total_lagrangian.py), and the local stiffness $\boldsymbol{K}_{0,\text{loc}}$ for [`Shell3Corotational`](../src/psierra/element/shell3_corotational.py) (recomputed if the elastic constants or the thickness change). Materials provide `compute_batch_stresses_and_tangents`; [`NeoHookean`](../src/psierra/material/neohookean.py) is vectorized, the others loop over the elements. Formulations without `compute_batch_forces_and_tangents` (e.g. `Tet4Fbar`) are evaluated element by element. Tests: `tests/test_element_batch_kernels.py`.
+
 ---
 
 ## 4. Verification & Demonstration ([`0903_beam_hyperreduced.py`](../examples/09_mor/0903_beam_hyperreduced.py))

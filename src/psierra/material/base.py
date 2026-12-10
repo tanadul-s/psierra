@@ -54,3 +54,33 @@ class Material:
             2nd Piola-Kirchhoff stress tensor.
         """
         raise NotImplementedError("Subclasses must implement compute_stress_and_tangent.")
+
+    def compute_batch_stresses_and_tangents(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        ``compute_stress_and_tangent`` for p deformation gradients.
+
+        This default loops over the points, so it holds for every material,
+        including those with history variables; materials override it with a
+        vectorized version.
+
+        Parameters:
+        -----------
+        deformation_gradients : np.ndarray of shape (p, 3, 3)
+        elem_indices : np.ndarray of shape (p,), optional
+            Element indices, passed on when the material supports element indexing.
+
+        Returns:
+        --------
+        C : np.ndarray of shape (p, 6, 6)
+        S : np.ndarray of shape (p, 3, 3)
+        """
+        if elem_indices is not None and getattr(self, "supports_element_indexing", False):
+            results = [
+                self.compute_stress_and_tangent(F, elem_index=int(e))
+                for F, e in zip(deformation_gradients, elem_indices, strict=True)
+            ]
+        else:
+            results = [self.compute_stress_and_tangent(F) for F in deformation_gradients]
+        return np.stack([C for C, _ in results]), np.stack([S for _, S in results])

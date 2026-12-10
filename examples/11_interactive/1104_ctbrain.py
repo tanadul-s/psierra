@@ -28,8 +28,6 @@ Demonstrates cutting-edge intraoperative neurosurgical static equilibrium simula
      of probe size (``HertzPatchLoad``, a = 6 and 8 mm) at 120 frontal positions; no point forces.
    - ``--verify``: contract Phase 5 gate (probe indentation at 3 untrained positions vs nonlinear full
      order; ~182k DOFs, expect hours the first time, then cached) and a single-node mode check.
-   - Timing: reduced evaluations loop over the cubature elements in Python, so updates are not
-     real time.
 5. Dual-Mode Execution & Clean GUI:
    - Interactive 3D PyVista visualization with independent non-overlapping HUD, scalar bar, axes, and instructions.
    - [T] toggles between Instant Static Solve (relax) and Animated Pseudo-Time Relaxation (step).
