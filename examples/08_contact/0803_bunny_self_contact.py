@@ -143,7 +143,7 @@ def main() -> None:
     # 5. Time stepping
     console.print("\n[bold yellow][5/6] Executing Simulation Solver[/bold yellow]")
     analysis = NonlinearDynamicAnalysis(domain, damping=RayleighDamping(alpha=0.0, beta=args.damping_beta))
-    writer = SimulationWriter(output_path=out_dir / "bunny_self_contact.pvd", mesh=mesh, format="pvd")
+    writer = SimulationWriter(output_path=out_dir / "bunny_self_contact.xdmf", mesh=mesh, format="xdmf")
     table = Table(title="Bunny self-contact time history", border_style="cyan")
     for col in ("Step", "t [s]", "Newton", "Min dist [mm]", "Active", "Max |u| [mm]", "Kinetic E"):
         table.add_column(col.replace("[", "\\["), justify="right")
@@ -180,6 +180,7 @@ def main() -> None:
             f"{np.linalg.norm(domain.displacement, axis=1).max():.2f}",
             f"{0.5 * float(domain.v @ (M @ domain.v)):.4g}",
         )
+    writer.close()
     runtime = time.perf_counter() - t0
     console.print(table)
 
@@ -194,7 +195,7 @@ def main() -> None:
     summary.add_row("Newton iterations total / max per step", f"{sum(iters)} / {max(iters) if iters else 0}", "")
     summary.add_row("Wall time \\[s]", f"{runtime:.1f}", "")
     console.print(summary)
-    console.print(f"  • Exported: [cyan]{out_dir / 'bunny_self_contact.pvd'}[/cyan]")
+    console.print(f"  • Exported: [cyan]{out_dir / 'bunny_self_contact.xdmf'}[/cyan]")
 
 
 if __name__ == "__main__":

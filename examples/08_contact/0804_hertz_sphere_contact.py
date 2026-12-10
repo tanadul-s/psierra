@@ -60,8 +60,9 @@ from psierra.contact.obstacle import SphereObstacle
 from psierra.contact.surface import ContactSurface
 from psierra.domain import SolidDomain
 from psierra.element import Tet4Linear, Tet10Linear
+from psierra.exchange.writer import SimulationWriter
 from psierra.material import Hookean, IsotropicElasticParameters
-from psierra.mesh import VolumetricMesh
+from psierra.mesh import SurfaceMesh, VolumetricMesh
 from psierra.mesher.order import upgrade_tet4_to_tet10
 from psierra.verification import HertzSphereContact
 
@@ -259,15 +260,17 @@ def main() -> None:
         "pointwise pressure; measured p0 is +7 % (Tet4) and +33 % (Tet10) off Hertz.[/dim]"
     )
 
-    grid_out = mesh.ugrid.copy()
-    grid_out.point_data["Displacement"] = domain.displacement
-    grid_out.point_data["ContactForce"] = f_contact
-    grid_out.point_data["ContactPressure"] = pressure
-    vtu_file = out_dir / "hertz_sphere_contact.vtu"
-    grid_out.save(str(vtu_file))
-    sphere_surface = pv.Sphere(radius=R, center=sphere.center, theta_resolution=96, phi_resolution=96)
-    sphere_surface.save(str(out_dir / "rigid_sphere.vtp"))
-    console.print(f"  • Exported: [cyan]{vtu_file}[/cyan] and rigid_sphere.vtp")
+    xdmf_file = out_dir / "hertz_sphere_contact.xdmf"
+    with SimulationWriter(output_path=xdmf_file, mesh=mesh, format="xdmf") as writer:
+        writer.add_timestep(
+            time=0.0,
+            displacement=domain.displacement,
+            point_data={"ContactForce": f_contact, "ContactPressure": pressure},
+        )
+    sphere_surface = SurfaceMesh(pv.Sphere(radius=R, center=sphere.center, theta_resolution=96, phi_resolution=96))
+    with SimulationWriter(output_path=out_dir / "rigid_sphere.xdmf", mesh=sphere_surface, format="xdmf") as writer:
+        writer.add_timestep(time=0.0)  # geometry only
+    console.print(f"  • Exported: [cyan]{xdmf_file}[/cyan] and rigid_sphere.xdmf")
 
 
 if __name__ == "__main__":

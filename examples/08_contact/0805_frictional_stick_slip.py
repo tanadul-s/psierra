@@ -154,7 +154,7 @@ def main() -> None:
     # 5. Time stepping, one step per call to record the history
     console.print("\n[bold yellow][5/6] Executing Simulation Solver[/bold yellow]")
     analysis = NonlinearDynamicAnalysis(domain, damping=RayleighDamping(alpha=0.0, beta=1e-4))
-    writer = SimulationWriter(output_path=out_dir / "sliding_block.pvd", mesh=mesh, format="pvd")
+    writer = SimulationWriter(output_path=out_dir / "sliding_block.xdmf", mesh=mesh, format="xdmf")
     times, xs, vs, fts, fns, iters = [0.0], [0.0], [v0], [0.0], [0.0], []
     converged = True
     t0 = time.perf_counter()
@@ -184,6 +184,7 @@ def main() -> None:
         vs.append(float(domain.v[0::3].mean()))
         fts.append(float(f_c[0::3].sum()))
         fns.append(float(f_c[2::3].sum()))
+    writer.close()
     runtime = time.perf_counter() - t0
     times, xs, vs = np.array(times), np.array(xs), np.array(vs)
 
@@ -247,7 +248,7 @@ def main() -> None:
         header="t_s,mean_ux_mm,mean_vx_mm_s,v_analytical_mm_s",
         comments="",
     )
-    console.print(f"  • Exported: [cyan]{out_dir / 'sliding_block.pvd'}[/cyan] and history.csv")
+    console.print(f"  • Exported: [cyan]{out_dir / 'sliding_block.xdmf'}[/cyan] and history.csv")
 
 
 def _surface_arrays(mesh: VolumetricMesh) -> tuple[np.ndarray, np.ndarray]:

@@ -126,7 +126,7 @@ def main() -> None:
     # 5. Solve, one step per call to report every step
     console.print("\n[bold yellow][5/6] Executing Nonlinear Static Solver[/bold yellow]")
     analysis = NonlinearStaticAnalysis(domain)
-    writer = SimulationWriter(output_path=out_dir / "cuboid_self_contact.pvd", mesh=mesh, format="pvd")
+    writer = SimulationWriter(output_path=out_dir / "cuboid_self_contact.xdmf", mesh=mesh, format="xdmf")
     table = Table(title="Slit closure under top displacement", border_style="cyan")
     for col in ("Step", "Top u_z [mm]", "Reaction F_z [µN]", "Slit gap [mm]", "Min dist [mm]", "Active", "Newton"):
         table.add_column(col.replace("[", "\\["), justify="right")
@@ -174,7 +174,7 @@ def main() -> None:
     summary.add_row("Activation distance d̂ \\[mm]", f"{contact.activation_distance:.3g}", "")
     summary.add_row("Wall time \\[s]", f"{runtime:.1f}", "")
     console.print(summary)
-    console.print(f"  • Exported: [cyan]{out_dir / 'cuboid_self_contact.pvd'}[/cyan]")
+    console.print(f"  • Exported: [cyan]{out_dir / 'cuboid_self_contact.xdmf'}[/cyan]")
 
 
 if __name__ == "__main__":

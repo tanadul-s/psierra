@@ -185,7 +185,8 @@ def main() -> None:
     # 5. Solve step by step
     console.print("\n[bold yellow][5/6] Executing Nonlinear Static Solver[/bold yellow]")
     analysis = NonlinearStaticAnalysis(system)
-    writer = SimulationWriter(output_path=out_dir / "ironing.pvd", mesh=system.mesh, format="pvd")
+    writer = SimulationWriter(output_path=out_dir / "ironing.xdmf", mesh=system.mesh, format="xdmf")
+    body_id = np.asarray(system.mesh.ugrid.cell_data["Body ID"])  # 0 = slider, 1 = slab
     slider_dofs = slice(o_slider, o_slider + slider.n_dofs)
     table = Table(title="Ironing: per-step contact response (forces on the slider)", border_style="cyan")
     for col in (
@@ -238,6 +239,7 @@ def main() -> None:
             step_index=k,
             displacement=system.displacement,
             point_data={"ContactForce": (-contact.compute_gradient(x)).reshape(-1, 3)},
+            cell_data={"BodyID": body_id},
         )
     writer.close()
     runtime = time.perf_counter() - t0
@@ -264,7 +266,7 @@ def main() -> None:
     )
     summary.add_row("Wall time \\[s]", f"{runtime:.1f}", "")
     console.print(summary)
-    console.print(f"  • Exported: [cyan]{out_dir / 'ironing.pvd'}[/cyan]")
+    console.print(f"  • Exported: [cyan]{out_dir / 'ironing.xdmf'}[/cyan]")
 
 
 if __name__ == "__main__":
