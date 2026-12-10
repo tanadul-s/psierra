@@ -164,10 +164,17 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--ecsw-tol",
         type=float,
-        default=0.01,
-        help="ECSW NNLS relative tolerance (default: 0.01; 0.02 left a +10–12 %% peak error at the gate, 0.005 exceeds the SciPy NNLS iteration limit)",
+        default=0.015,
+        help="ECSW NNLS relative tolerance with equal weight per snapshot (default: 0.015, worst gate error 5 %%; "
+        "0.02 gives 8 %%, 0.05 fails with 21 %%, 0.01 gives 6 %% with a fifth more elements)",
     )
-    parser.add_argument("--max-modes", type=int, default=100, help="Maximum POD modes (default: 100)")
+    parser.add_argument(
+        "--max-modes",
+        type=int,
+        default=120,
+        help="Maximum POD modes (default: 120; with 100 the basis is 3-7 %% too stiff at the gate even with every "
+        "element, which leaves too little of the 10 %% for ECSW). Training with 120 needs about 18 GB of memory",
+    )
     parser.add_argument(
         "--brain-youngs",
         type=float,
@@ -1135,7 +1142,11 @@ def main() -> None:
         n_patch_train = max(1, args.ecsw_snapshots - n_pose)
         patch_ids = n_pose + np.linspace(0, len(snapshots_list) - n_pose - 1, n_patch_train).round().astype(int)
         ecsw_snapshots = [snapshots_list[i] for i in range(n_pose)] + [snapshots_list[i] for i in np.unique(patch_ids)]
-        A, b = ECSWTrainingMatrix.build(coupled_domain, basis, ecsw_snapshots, include_stiffness=False)
+        # Equal weight per snapshot: otherwise the head poses, with much larger forces, dominate the total error
+        # and the probe patches are reproduced poorly (up to 8-10 % error each).
+        A, b = ECSWTrainingMatrix.build(
+            coupled_domain, basis, ecsw_snapshots, include_stiffness=False, normalize_snapshots=True
+        )
         # No element cap (the old caps of 25/30 elements were set for a 29-mode basis).
         optimizer = ECSWOptimizer(tolerance=args.ecsw_tol)
         rid = optimizer.optimize(A, b)
