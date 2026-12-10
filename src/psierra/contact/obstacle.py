@@ -466,18 +466,24 @@ class MeshObstacle(Obstacle):
         # Bounding spheres for exact closest-triangle pruning.
         self._centroids = tri.mean(axis=1)
         self._face_radii = np.max(np.linalg.norm(tri - self._centroids[:, None, :], axis=2), axis=1)
-        self._max_face_radius = float(self._face_radii.max())
         self._vertex_tree = cKDTree(V[np.unique(F)])
-        self._centroid_tree = cKDTree(self._centroids)
+        # Size groups (face ids, centroid tree, largest radius): up to twice the median radius, then doubling,
+        # so that a few large faces do not widen the search among the small ones.
+        size = np.ceil(np.log2(np.maximum(self._face_radii / np.median(self._face_radii), 1.0)) - 1.0).clip(min=0.0)
+        groups = [np.flatnonzero(size == k) for k in np.unique(size)]
+        self._face_groups = [(g, cKDTree(self._centroids[g]), float(self._face_radii[g].max())) for g in groups]
         self._length_scale = float(np.mean(np.linalg.norm(V[edges[:, 1]] - V[edges[:, 0]], axis=1)))
 
     def _find_closest_faces(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Exact closest triangle per point via upper/lower distance bounds."""
         upper, _ = self._vertex_tree.query(points)  # distance to nearest vertex >= true distance
-        lists = self._centroid_tree.query_ball_point(points, upper + self._max_face_radius)
-        counts = np.fromiter((len(c) for c in lists), dtype=np.int64, count=len(points))
-        point_ids = np.repeat(np.arange(len(points)), counts)
-        face_ids = np.fromiter((f for c in lists for f in c), dtype=np.int64, count=int(counts.sum()))
+        point_parts, face_parts = [], []
+        for group, tree, max_radius in self._face_groups:
+            lists = tree.query_ball_point(points, upper + max_radius)
+            counts = np.fromiter((len(c) for c in lists), dtype=np.int64, count=len(points))
+            point_parts.append(np.repeat(np.arange(len(points)), counts))
+            face_parts.append(group[np.fromiter((f for c in lists for f in c), dtype=np.int64, count=counts.sum())])
+        point_ids, face_ids = np.concatenate(point_parts), np.concatenate(face_parts)
         # Lower bound |x - c_t| - r_t must not exceed the upper bound.
         lower = np.linalg.norm(points[point_ids] - self._centroids[face_ids], axis=1) - self._face_radii[face_ids]
         keep = lower <= upper[point_ids] * (1.0 + 1e-12) + 1e-300

@@ -562,6 +562,27 @@ def test_mesh_sign_against_vtk_interior_points() -> None:
     assert np.all((res.value[far] < 0) == inside_vtk[far])
 
 
+def test_mesh_with_very_different_triangle_sizes() -> None:
+    """The closest-face search groups faces by size; every group must be searched with its own radius."""
+    V, F = _icosphere(3)
+    for factor, cap in ((3.0, V[:, 2] > 0.95), (15.0, V[:, 0] < -0.95)):
+        V[cap] *= factor  # two spikes, whose side faces are far larger than the rest
+    obstacle = MeshObstacle(V, F)
+    assert len(obstacle._face_groups) > 2
+    assert np.array_equal(np.sort(np.concatenate([g for g, _, _ in obstacle._face_groups])), np.arange(len(F)))
+    rng = np.random.default_rng(74)
+    P = np.vstack(
+        [
+            rng.uniform(-1.5, 1.5, size=(1500, 3)),
+            rng.uniform([-16, -3, -3], [2, 3, 4], size=(1500, 3)),
+            _near_feature_points(V, F, rng),
+        ]
+    )
+    d_ref, _, _ = _ref_mesh_distance(P, V, F)
+    res = obstacle.compute_signed_distance(P)
+    np.testing.assert_allclose(np.abs(res.value), d_ref, rtol=1e-10, atol=1e-14)
+
+
 def test_mesh_flipped_winding_is_reoriented() -> None:
     V, F = _star_mesh()
     rng = np.random.default_rng(74)

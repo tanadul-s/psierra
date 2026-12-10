@@ -18,7 +18,7 @@ Demonstrates cutting-edge intraoperative neurosurgical static equilibrium simula
      (no offset: brain and skull do not overlap in this dataset, see ``prepare_skull_obstacle``).
    - Obstacle 2: ball-tip indenter ``SphereObstacle`` (R = 10 mm) on the frontal cortex.
    - Each obstacle is a full-order penalty ``ObstacleContact`` projected on the reduced basis by
-     ``ReducedObstacleContact`` (default parameters, no multipliers).
+     ``ReducedObstacleContact`` (no multipliers; default parameters except ``--skull-stiffness``).
    - Interactive toggles: [V] for skull contact, [P] for indenter probe contact.
 4. Hyper-Reduced Explicit Dynamic Relaxation (HyperReducedDynamicRelaxationSolver):
    - Solves static equilibrium R_r(u_r) = f_r_ext + f_r_c(u_r) - f_r_int(u_r) = 0 on R^r.
@@ -130,6 +130,13 @@ def parse_arguments() -> argparse.Namespace:
         choices=["relax", "step"],
         default="relax",
         help="Default interactive DR mode: 'relax' (instant static solve) or 'step' (animated relaxation path)",
+    )
+    parser.add_argument(
+        "--skull-stiffness",
+        type=float,
+        default=10.0,
+        help="Skull contact stiffness as a multiple of E_brain / h (default: 10; 1 is faster but the brain "
+        "sinks 2-4 mm into the bone and passes through its thin parts)",
     )
     parser.add_argument(
         "--verify",
@@ -1175,10 +1182,17 @@ def main() -> None:
     probe_obstacle.set_pose(probe_center)
 
     # Penalty contact (contract §1.4, §3.5): one full-order ObstacleContact per obstacle,
-    # projected on the reduced basis by ReducedObstacleContact. Default parameters.
+    # projected on the reduced basis by ReducedObstacleContact. Default parameters, except a stiffer
+    # skull: the bone is under 4 mm thick in places, and at the default (1) the brain's weight presses it
+    # 2-4 mm into it. (0906/1102 also back the skull on the outside; here that made no difference.)
     E_brain = surface_modulus(coupled_domain)
     skull_contact = ObstacleContact(
-        contact_surface, [skull_obstacle], youngs_modulus=E_brain, n_dofs=coupled_domain.n_dofs, potential="penalty"
+        contact_surface,
+        [skull_obstacle],
+        youngs_modulus=E_brain,
+        n_dofs=coupled_domain.n_dofs,
+        potential="penalty",
+        stiffness_ratio=args.skull_stiffness,
     )
     probe_contact = ObstacleContact(
         contact_surface, [probe_obstacle], youngs_modulus=E_brain, n_dofs=coupled_domain.n_dofs, potential="penalty"

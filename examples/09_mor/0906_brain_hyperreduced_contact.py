@@ -16,11 +16,12 @@ Demonstrates cutting-edge intraoperative neurosurgical simulation combining:
 3. Dual Obstacle Penalty Contact (contract §1.4 and §3.5):
    - Obstacle 1: rigid skull ``MeshObstacle`` from the bone tetrahedra of skull.vtk. The segmented
      brain and skull overlap by up to 2 mm (330 surface vertices), so the inner bone surface is
-     offset 2.2 mm into the bone (see ``prepare_skull_obstacle``).
+     offset 2.2 mm into the bone, and the bone is backed on the outside so the brain cannot pass
+     through (see ``prepare_skull_obstacle``).
    - Obstacle 2: ball-tip indenter ``SphereObstacle`` (R = 10 mm) on the frontal cortex.
    - Each obstacle is a full-order penalty ``ObstacleContact`` projected on the reduced basis by
      ``ReducedObstacleContact``: f_r = −Φ_sᵀ∇E(x_s), K_r = Φ_sᵀ∇²EΦ_s (symmetric PSD). Default
-     parameters (k_n = κ̂ E / h̄); no multipliers.
+     parameters (k_n = κ̂ E / h̄) except ``--skull-stiffness``; no multipliers.
 4. Energy-Conserving Sampling & Weighting (ECSW) Hyper-Reduction:
    - Training (contract §3.5, user decision 2026-11-30): linear solves for six head poses
      (gravity + CSF) and Hertz pressure patches of probe size (``HertzPatchLoad``, a = 6 and 8 mm)
@@ -118,6 +119,13 @@ def parse_arguments() -> argparse.Namespace:
         type=float,
         default=0.8,
         help="Generalized-alpha high-frequency spectral radius rho_inf in [0.0, 1.0] (default: 0.8)",
+    )
+    parser.add_argument(
+        "--skull-stiffness",
+        type=float,
+        default=10.0,
+        help="Skull contact stiffness as a multiple of E_brain / h (default: 10; 1 is faster but the brain "
+        "sinks 2-5 mm into the bone and can swing through it in lateral poses)",
     )
     parser.add_argument(
         "--verify",
@@ -297,6 +305,7 @@ def _resolve_asset_path(rel_path: str) -> Path:
 # Contact helpers (skull data preparation, probe training patches, probe gate)
 # ------------------------------------------------------------------------------
 SKULL_INNER_OFFSET = 2.2  # [mm] see prepare_skull_obstacle
+SKULL_BACKING = 30.0  # [mm] bone added behind the inner wall for contact only, see prepare_skull_obstacle
 PROBE_RADIUS = 10.0  # [mm] ball-tip indenter radius
 PROBE_REGION = dict(x=(-25.0, 25.0), z=(-25.0, 15.0), y_min=60.0, normal_y=0.5)  # frontal cortex the probe can reach
 
@@ -317,6 +326,11 @@ def prepare_skull_obstacle(
       points to the brain centroid) is therefore moved 2.2 mm into the bone.
       Afterwards no brain vertex is inside (min φ = 0.2 mm) and no moved vertex
       leaves the original bone.
+    - The bone is only about 7 mm thick, and contact pushes a vertex towards the
+      nearest bone surface. A vertex pressed deeper than half the thickness would
+      be pushed out through the skull, so the obstacle's outer wall is moved
+      ``SKULL_BACKING`` away from the brain centroid. The inner wall is unchanged.
+      The returned ``PolyData`` (drawn on screen) keeps the real outer wall.
     """
     raw = pv.read(skull_path)
     bone = raw.extract_cells(np.flatnonzero(raw.celltypes == pv.CellType.TETRA))
@@ -330,7 +344,11 @@ def prepare_skull_obstacle(
     inner = (d_brain < 8.0) & (np.einsum("ij,ij->i", normals, brain_centroid - V) > 0.0)
     V[inner] -= SKULL_INNER_OFFSET * normals[inner]
     poly = pv.PolyData(V, np.hstack([np.full((len(F), 1), 3), F]).ravel())
-    return MeshObstacle(V, F), poly
+    outward = (V - brain_centroid) / np.linalg.norm(V - brain_centroid, axis=1, keepdims=True)
+    # The inner wall faces the brain (cos near -1) and the outer wall faces away (near +1), with few vertices between.
+    outer = np.einsum("ij,ij->i", normals, outward) > -0.2
+    V_backed = V + SKULL_BACKING * outer[:, None] * outward
+    return MeshObstacle(V_backed, F), poly
 
 
 def surface_vertex_normals(surface: ContactSurface) -> np.ndarray:
@@ -887,10 +905,16 @@ def main() -> None:
     probe_obstacle.set_pose(probe_center)
 
     # Penalty contact (contract §1.4, §3.5): one full-order ObstacleContact per obstacle,
-    # projected on the reduced basis by ReducedObstacleContact. Default parameters.
+    # projected on the reduced basis by ReducedObstacleContact. Default parameters, except a stiffer
+    # skull: at the default (1) the brain's weight presses it 2-5 mm into the bone.
     E_brain = surface_modulus(coupled_domain)
     skull_contact = ObstacleContact(
-        contact_surface, [skull_obstacle], youngs_modulus=E_brain, n_dofs=coupled_domain.n_dofs, potential="penalty"
+        contact_surface,
+        [skull_obstacle],
+        youngs_modulus=E_brain,
+        n_dofs=coupled_domain.n_dofs,
+        potential="penalty",
+        stiffness_ratio=args.skull_stiffness,
     )
     probe_contact = ObstacleContact(
         contact_surface, [probe_obstacle], youngs_modulus=E_brain, n_dofs=coupled_domain.n_dofs, potential="penalty"
