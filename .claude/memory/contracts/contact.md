@@ -171,6 +171,7 @@ Rules:
 - `compute_*` methods are pure: same x and same cached candidates → identical result, no state change.
 - `x` is the global stacked nodal coordinate array `(n_nodes_total, 3)`; DOF mapping comes from `ContactSurface.vertex_dofs`.
 - Candidate set is fixed between `update_candidates` calls. Analyses call `update_candidates(x, dx)` once per Newton iteration, before the line search, with the search direction dx, so the candidate set covers every trial state.
+- `ObstacleContact.update_candidates` may skip distance queries only when the 1-Lipschitz bound proves the vertex inactive; the candidate set must equal that of a full query (`tests/test_contact_candidate_skipping.py`). Obstacle shapes are fixed after construction; only poses change.
 
 ### 2.3 Concrete classes
 ```python

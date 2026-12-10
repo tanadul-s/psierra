@@ -80,7 +80,7 @@ class HyperReducedDynamicRelaxationSolver:
         max_steps : int, default=500
             Maximum relaxation steps per solve.
         min_steps : int, default=5
-            Minimum relaxation steps before checking convergence.
+            Minimum relaxation steps of each ``relax`` call before checking convergence.
         contact : ReducedObstacleContact or Sequence, optional
             Active contact operators enforcing obstacle constraints.
         """
@@ -123,8 +123,9 @@ class HyperReducedDynamicRelaxationSolver:
         self.last_rel_res = 1.0
         self.last_res_norm = 0.0
 
-        # Performance tracking
+        # Performance tracking (steps_completed accumulates over relax calls; last_relax_steps is per call)
         self.steps_completed = 0
+        self.last_relax_steps = 0
         self.wall_time = 0.0
         self._total_step_time = 0.0
 
@@ -157,6 +158,7 @@ class HyperReducedDynamicRelaxationSolver:
         self.last_rel_res = 1.0
         self.last_res_norm = 0.0
         self.steps_completed = 0
+        self.last_relax_steps = 0
         self.wall_time = 0.0
         self._total_step_time = 0.0
 
@@ -284,7 +286,7 @@ class HyperReducedDynamicRelaxationSolver:
         max_steps : int, optional
             Maximum allowed relaxation steps (defaults to self.max_steps).
         min_steps : int, optional
-            Minimum relaxation steps before declaring convergence (defaults to self.min_steps).
+            Minimum relaxation steps of this call before declaring convergence (defaults to self.min_steps).
 
         Returns:
         --------
@@ -295,9 +297,11 @@ class HyperReducedDynamicRelaxationSolver:
         m_steps = int(max_steps) if max_steps is not None else self.max_steps
         min_s = int(min_steps) if min_steps is not None else self.min_steps
 
+        self.last_relax_steps = 0
         for _ in range(m_steps):
             self.step(f_ext_r)
-            if self.steps_completed >= min_s and self.last_rel_res <= target_tol:
+            self.last_relax_steps += 1
+            if self.last_relax_steps >= min_s and self.last_rel_res <= target_tol:
                 self.converged = True
                 break
 

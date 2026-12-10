@@ -29,8 +29,8 @@ Demonstrates cutting-edge intraoperative neurosurgical static equilibrium simula
      of probe size (``HertzPatchLoad``, a = 6 and 8 mm) at 120 frontal positions; no point forces.
    - ``--verify``: contract Phase 5 gate (probe indentation at 3 untrained positions vs nonlinear
      full order, shared cache with 0906) and a single-node mode check.
-   - Timing: each reduced evaluation loops over the cubature elements in Python and the skull
-     query covers all 6144 surface vertices (~150 ms), so updates are not real time.
+   - Timing: each reduced evaluation loops over the cubature elements in Python (~150 ms),
+     so updates are not real time.
 5. Dual-Mode Execution & Clean GUI:
    - Interactive 3D PyVista visualization with independent non-overlapping HUD, scalar bar, axes, and instructions.
    - [T] toggles between Instant Static Solve (relax) and Animated Pseudo-Time Relaxation (step).
@@ -1330,8 +1330,8 @@ def main() -> None:
         step_times = []
         converged_history = []
         dr_iterations_history = []
-        contact_force_history = []
-        max_penetration_history = []
+        skull_force_history = []
+        probe_force_history = []
         symmetry_errors = []
 
         console.print(f"  • Advancing [green]{args.steps}[/green] static equilibrium steps via Dynamic Relaxation...")
@@ -1339,9 +1339,14 @@ def main() -> None:
         for step_idx in range(1, args.steps + 1):
             t_curr = step_idx * 0.05
 
-            # Indenter probe advance during steps 15-35
-            # 0.25 mm per step along the inward normal (5 mm travel from 2 mm above: 3 mm indentation)
-            if 15 <= step_idx <= 35:
+            # Indenter probe: at step 15 it is placed 2 mm above the *sagged* cortex (gravity moves the
+            # cortex several mm away from the undeformed home position, out of the probe's reach), then
+            # advances 0.25 mm per step along the inward normal in steps 16-35 (5 mm travel, 3 mm indentation).
+            if step_idx == 15:
+                tip = reduced_probe.reconstruct_surface_positions(solver.u_r)[tip_vertex]
+                probe_center = tip + vertex_normals[tip_vertex] * (probe_radius + 2.0)
+                probe_obstacle.set_pose(probe_center)
+            elif 15 < step_idx <= 35:
                 probe_center -= 0.25 * vertex_normals[tip_vertex]
                 probe_obstacle.set_pose(probe_center)
 
@@ -1358,12 +1363,11 @@ def main() -> None:
             )
             t_end = time.perf_counter()
             step_times.append(t_end - t_start)
-            dr_iterations_history.append(solver.steps_completed)
+            dr_iterations_history.append(solver.last_relax_steps)
             converged_history.append(bool(solver.converged))
 
-            diags = [c.compute_diagnostics(u_r_step) for c in contacts]
-            contact_force_history.append(sum(d.total_normal_force for d in diags))
-            max_penetration_history.append(max(d.max_penetration for d in diags))
+            skull_force_history.append(reduced_skull.compute_diagnostics(u_r_step).total_normal_force)
+            probe_force_history.append(reduced_probe.compute_diagnostics(u_r_step).total_normal_force)
 
             # Tangent symmetry check at the relaxed state
             _, K_r_t = hyper_model.compute_forces_and_stiffness(u_r_step)
@@ -1407,6 +1411,10 @@ def main() -> None:
             "Status",
             f"{sum(converged_history)} / {args.steps} load/probe steps relaxed to tol = {args.dr_tol:.0e}",
         )
+        summary_table.add_row(
+            "DR Iterations per Step",
+            f"mean {np.mean(dr_iterations_history):.1f}, max {max(dr_iterations_history)} (cap {args.dr_max_steps})",
+        )
         summary_table.add_row("Volumetric Core", f"{mesh.n_elements:,} Tet4 elements")
         summary_table.add_row("Boundary Skin", f"{mesh.surface.n_elements:,} Shell3 elements")
         summary_table.add_row("Coupled DOFs", f"{coupled_domain.n_dofs:,} global DOFs")
@@ -1427,9 +1435,14 @@ def main() -> None:
             "Tangent Stiffness Symmetry Error",
             f"{max(symmetry_errors):.2e} (‖K_r − K_rᵀ‖_F, symmetry only)",
         )
-        summary_table.add_row("Max Gravitational Sag", f"{max_sag:.2f} mm")
+        summary_table.add_row("Max Cortex Displacement", f"{max_sag:.2f} mm")
         summary_table.add_row("Lesion Target Drift", f"{l_mag:.2f} mm")
-        summary_table.add_row("Max Contact Normal Force", f"{max(contact_force_history):.4g} µN (skull + probe)")
+        summary_table.add_row("Max Skull Normal Force", f"{max(skull_force_history):.4g} µN")
+        probe_steps = sum(f > 0.0 for f in probe_force_history)
+        summary_table.add_row(
+            "Max Probe Normal Force",
+            f"{max(probe_force_history):.4g} µN (in contact in {probe_steps} / {args.steps} steps)",
+        )
         summary_table.add_row("Exported Time-Series", ", ".join(f.name for f in writer.exported_files))
 
         console.print()

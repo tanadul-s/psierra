@@ -31,8 +31,8 @@ Demonstrates cutting-edge intraoperative neurosurgical simulation combining:
    - ``--verify``: contract Phase 5 gate. Probe indentation (3 mm, no gravity, no skull) at 3
      untrained positions, reduced vs nonlinear full order (penalty contact); the full-order runs
      take ~15 min each the first time and are cached. Also checks the basis for single-node modes.
-   - Timing: each reduced evaluation loops over the cubature elements in Python and the skull
-     query covers all 6144 surface vertices (~150 ms), so the online solver is not real time.
+   - Timing: each reduced evaluation loops over the cubature elements in Python, so the online
+     solver is not real time.
 5. Dual-Mode Execution & Clean GUI:
    - Interactive 3D PyVista visualization with independent non-overlapping HUD, scalar bar, axes, and instructions.
    - Interactive clickable Exit Button and hotkeys ([Esc], [X] cycle skull opacity).

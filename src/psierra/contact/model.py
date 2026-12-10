@@ -827,7 +827,8 @@ class ObstacleContact:
         eta: CCD fraction η (barrier only; penalty obstacles do not limit the step).
 
     Obstacles may be moved with ``Obstacle.set_pose`` between solves; call
-    ``update_candidates`` afterwards.
+    ``update_candidates`` afterwards. Their shape must not change after
+    construction (``update_candidates`` reuses earlier distances).
     """
 
     def __init__(
@@ -866,6 +867,8 @@ class ObstacleContact:
             self.barrier = None
         self.ccd = ObstacleCCD(eta=eta)
         self._candidates: list[np.ndarray] = [np.zeros(0, dtype=np.int64) for _ in self.obstacles]
+        # Per obstacle: last queried position of each vertex in the obstacle frame (n_s, 3) and φ there (n_s,).
+        self._last_queries: list[tuple[np.ndarray, np.ndarray] | None] = [None for _ in self.obstacles]
         self.friction = (
             LaggedFriction(friction, friction_smoothing_ratio * self.mean_edge_length) if friction > 0.0 else None
         )
@@ -879,17 +882,46 @@ class ObstacleContact:
 
         φ is 1-Lipschitz, so a vertex with φ(x) − |dx| >= threshold (d̂ for the
         barrier, 0 for the penalty) cannot become active on the path.
+
+        Acceleration: the same bound avoids most distance queries. With y the
+        vertex position in the obstacle frame and y₀ its position at its last
+        query, φ(y) >= φ(y₀) − |y − y₀|; a vertex whose bound still clears the
+        threshold is skipped, the others are queried again. Rigid obstacle
+        motion is contained in y, so moving an obstacle needs no reset. An open
+        mesh is always queried in full (its signed φ jumps across the surface
+        extension).
         """
         x = _check_positions(x, self.surface.vertex_nodes)
         xs = x[self.surface.vertex_nodes]
         reach = np.zeros(len(xs)) if dx is None else np.linalg.norm(np.asarray(dx)[self.surface.vertex_nodes], axis=1)
+        self._candidates = [self._find_obstacle_candidates(k, xs, reach) for k in range(len(self.obstacles))]
+
+    def _find_obstacle_candidates(self, k: int, xs: np.ndarray, reach: np.ndarray) -> np.ndarray:
+        """Candidate vertices of obstacle k for surface positions xs (n_s, 3) and path lengths reach (n_s,)."""
+        ob = self.obstacles[k]
         threshold = self.activation_distance if self.potential == "barrier" else 0.0
-        self._candidates = []
-        for ob in self.obstacles:
+        if ObstacleCCD.is_two_sided(ob):
             phi = ob.compute_signed_distance(xs).value
-            if self.potential == "barrier" and ObstacleCCD.is_two_sided(ob):
+            if self.potential == "barrier":
                 phi = np.abs(phi)  # |φ| is 1-Lipschitz for an open mesh, φ is not
-            self._candidates.append(np.flatnonzero(phi - reach < threshold))
+            return np.flatnonzero(phi - reach < threshold)
+
+        translation, rotation = ob.get_pose()
+        y = (xs - translation) @ rotation  # obstacle frame, y_i = Rᵀ(x_i − t)
+        last = self._last_queries[k]
+        if last is None:
+            y_last, phi = y.copy(), np.empty(len(y))
+            query = np.arange(len(y))
+        else:
+            y_last, phi = last
+            bound = phi - np.linalg.norm(y - y_last, axis=1) - reach
+            # Small margin against round-off; written so that a NaN position is queried (and rejected there).
+            query = np.flatnonzero(~(bound >= threshold + 1e-9 * self.mean_edge_length))
+        if query.size:
+            phi[query] = ob.compute_signed_distance(xs[query]).value
+            y_last[query] = y[query]
+        self._last_queries[k] = (y_last, phi)
+        return query[phi[query] - reach[query] < threshold]
 
     @property
     def n_candidates(self) -> int:

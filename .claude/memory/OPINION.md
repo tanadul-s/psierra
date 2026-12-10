@@ -56,7 +56,8 @@ Contract: `.claude/memory/contracts/contact.md`. Theory: `docs/12`. The old stac
 - **A moving local indentation compresses poorly**: on the brain, 29 modes missed the peak by ~30 % even though the training snapshots contained it. r = 100 was needed (best-fit peak error ≤ 1.3 %).
 - **ECSW settings matter as much as the basis**: tolerance 0.02 left +10–12 % peak error, 0.01 passes, 0.005 exceeds the SciPy NNLS iteration limit. 1104 failed the gate with 20 ECSW training snapshots (+14.6 % u, −12.4 % F) and passed with 30 (≤ 6.1 %). Do not cut ECSW snapshots to save time.
 - **Gate every reduced contact model** against nonlinear full-order solves at 3 untrained probe positions, |error| ≤ 10 % in peak displacement and force. Cache full-order results (u and F/E, keyed by mesh, depth, moduli) and save after each position: one 1104 position (182k DOFs) takes 1.5–1.8 h. Passed (2026-12-02): 0905, 0906, 1102, 1104 (worst 5.1, 3.9, 8.7, 6.1 %).
-- **Not real time yet**: 0906 takes 3.7 s per step. Cost is the Python per-element ECSW loop and the full-surface obstacle query (30k-vertex skull), not the r × r solve.
+- **Not real time yet** (2026-12-10, 1102 headless): 177 ms per DR iteration, 92 % of it the Python per-element ECSW loop. The skull query was 60 % before far-vertex skipping (`ObstacleContact.update_candidates`).
+- **Check that a benchmark exercises what it claims**: the 1102 headless probe never touched the brain, because gravity sag moved the cortex out of its path. Report skull and probe forces separately.
 
 ---
 
