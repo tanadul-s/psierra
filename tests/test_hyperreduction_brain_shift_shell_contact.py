@@ -106,6 +106,13 @@ def test_coupled_ecsw_training_matrix_conservation(coupled_test_domain):
     assert conservation_error < 1e-12, f"Virtual work conservation violated: {conservation_error:.2e}"
     assert A.shape[1] == mesh.n_elements + mesh.surface.n_elements
 
+    # normalize_snapshots: every snapshot's target has unit norm, its rows are otherwise unchanged
+    A, b = ECSWTrainingMatrix.build(coupled_dom, basis, snapshots)
+    A_n, b_n = ECSWTrainingMatrix.build(coupled_dom, basis, snapshots, normalize_snapshots=True)
+    norms = np.linalg.norm(b.reshape(-1, r), axis=1)
+    np.testing.assert_allclose(np.linalg.norm(b_n.reshape(-1, r), axis=1), 1.0, rtol=1e-12)
+    np.testing.assert_allclose(A_n * np.repeat(norms, r)[:, None], A, rtol=1e-12, atol=1e-14 * np.abs(A).max())
+
 
 def test_coupled_ecsw_optimizer_and_rid(coupled_test_domain):
     """Verifies that ECSWOptimizer produces a valid RID with positive weights."""

@@ -57,6 +57,8 @@ $$\boldsymbol{a}_e = \begin{bmatrix} \boldsymbol{c}_e^{(1)} \\ \boldsymbol{c}_e^
 The exact full-order target vector across all training states is:
 $$\boldsymbol{b} = \sum_{e=1}^{N_e} \boldsymbol{a}_e = \boldsymbol{A} \boldsymbol{1}_{N_e} \in \mathbb{R}^{m \cdot r}$$
 
+Snapshots with large forces dominate $\|\boldsymbol{A}\boldsymbol{w} - \boldsymbol{b}\|$, so small ones may be reproduced poorly even when the total error is small. With `normalize_snapshots=True`, [`ECSWTrainingMatrix.build`](../src/psierra/hyperreduction/ecsw.py) divides the $r$ rows of snapshot $k$ by $\|\boldsymbol{b}^{(k)}\|_2$, so that each snapshot counts equally (example 0906: gravity poses were 98 % of the unscaled total, and the probe patches had 5–7 % error each).
+
 We seek a sparse non-negative weight vector $\boldsymbol{w} \in \mathbb{R}^{N_e}$ that minimizes the virtual work residual:
 $$\min_{\boldsymbol{w} \ge \boldsymbol{0}} \|\boldsymbol{A} \boldsymbol{w} - \boldsymbol{b}\|_2^2 \quad \text{subject to} \quad \|\boldsymbol{w}\|_0 \ll N_e$$
 
@@ -90,6 +92,8 @@ where:
 $$\boldsymbol{K}_{\text{eff}, r} = (1 - \alpha_m) a_0 \boldsymbol{M}_r + (1 - \alpha_f) a_1 \boldsymbol{C}_r + (1 - \alpha_f) \boldsymbol{K}_{r, t}(\boldsymbol{u}_{r, \text{mid}})$$
 $$\boldsymbol{R}_{\text{dyn}} = \boldsymbol{f}_{r, \text{ext}} - \boldsymbol{M}_r \boldsymbol{a}_{r, \text{mid}} - \boldsymbol{C}_r \boldsymbol{v}_{r, \text{mid}} - \boldsymbol{f}_{r, \text{int}}(\boldsymbol{u}_{r, \text{mid}})$$
 Because each evaluation only touches $p$ elements ($p \ll N_e$), physics update rates reach **$> 2{,}000\text{--}10{,}000\text{ Hz}$** ($< 0.2\text{ ms/step}$). Implemented in [`HyperReducedDynamicSolver`](../src/psierra/hyperreduction/dynamic.py).
+
+A step that does not reach the Newton tolerance within `nr_max_iter` iterations is accepted so that interactive runs keep going, but it is not in equilibrium. `last_converged` and `unconverged_steps` (also in `get_stats`) report it.
 
 ---
 

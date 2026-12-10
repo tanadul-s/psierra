@@ -29,6 +29,7 @@ class HyperReducedSolverStats:
     effective_hz: float = 0.0
     total_nr_iterations: int = 0
     average_nr_iterations: float = 0.0
+    unconverged_steps: int = 0  # dynamic solver: steps accepted without reaching nr_tol
     kinetic_energy: float = 0.0
     strain_energy: float = 0.0
     total_energy: float = 0.0
@@ -50,6 +51,11 @@ class HyperReducedDynamicSolver:
     Where:
         K_eff_r = (1 - alpha_m) * a0 * M_r + (1 - alpha_f) * a1 * C_r + (1 - alpha_f) * K_r_t(u_r_mid)
         R_dyn   = f_r_ext - M_r * a_r_mid - C_r * v_r_mid - f_r_int(u_r_mid)
+
+    A step that does not reach ``nr_tol`` within ``nr_max_iter`` iterations is still accepted, so that an
+    interactive run keeps going, but it is not in equilibrium: ``last_converged`` is False and
+    ``unconverged_steps`` (also in ``get_stats``) counts it. The residual is checked before each correction
+    only, so a step whose last allowed correction would have reached the tolerance counts as unconverged.
     """
 
     def __init__(
@@ -123,6 +129,9 @@ class HyperReducedDynamicSolver:
         self._init_equilibrium_acceleration()
 
         # Telemetry & performance tracking
+        self.last_converged = True
+        self.last_rel_res = 0.0
+        self.unconverged_steps = 0
         self.sim_time = 0.0
         self.wall_time = 0.0
         self.steps_completed = 0
@@ -145,6 +154,9 @@ class HyperReducedDynamicSolver:
         self.v_r.fill(0.0)
         self._f_perturbation_r.fill(0.0)
         self._init_equilibrium_acceleration()
+        self.last_converged = True
+        self.last_rel_res = 0.0
+        self.unconverged_steps = 0
         self.sim_time = 0.0
         self.wall_time = 0.0
         self.steps_completed = 0
@@ -196,6 +208,7 @@ class HyperReducedDynamicSolver:
 
         # 2. Newton-Raphson Corrector Iterations
         nr_iters = 0
+        converged = False
         for it in range(self.nr_max_iter):
             nr_iters += 1
             # Midpoint kinematic evaluations
@@ -219,7 +232,9 @@ class HyperReducedDynamicSolver:
             R_dyn = f_total + f_c_mid - self.model.M_r @ a_mid - self.model.C_r @ v_mid - f_int_mid
             res_norm = float(np.linalg.norm(R_dyn))
 
-            if res_norm / f_ref_norm <= self.nr_tol:
+            self.last_rel_res = res_norm / f_ref_norm
+            if self.last_rel_res <= self.nr_tol:
+                converged = True
                 break
 
             # Effective dynamic stiffness:
@@ -248,6 +263,8 @@ class HyperReducedDynamicSolver:
         self.wall_time += t_elapsed
         self.steps_completed += 1
         self._total_nr_iterations += nr_iters
+        self.last_converged = converged
+        self.unconverged_steps += not converged
 
         return self.u_r
 
@@ -286,6 +303,7 @@ class HyperReducedDynamicSolver:
             effective_hz=eff_hz,
             total_nr_iterations=self._total_nr_iterations,
             average_nr_iterations=avg_nr,
+            unconverged_steps=self.unconverged_steps,
             kinetic_energy=self.compute_kinetic_energy(),
             strain_energy=self.compute_strain_energy(),
             total_energy=self.compute_total_energy(),

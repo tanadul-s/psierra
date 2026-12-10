@@ -170,6 +170,17 @@ class ECSWTrainingMatrix:
     """
 
     @staticmethod
+    def _normalize_snapshot_rows(A: np.ndarray, r: int) -> None:
+        """Divides the r rows of each snapshot by the norm of their row sums (in place).
+
+        Snapshots without force (zero up to round-off) are left alone, so that round-off is not scaled up.
+        """
+        norms = np.linalg.norm(A.sum(axis=1).reshape(-1, r), axis=1)
+        for k, norm in enumerate(norms):
+            if norm > 1e-10 * norms.max():
+                A[k * r : (k + 1) * r] /= norm
+
+    @staticmethod
     def build(
         domain: Domain,
         basis: PODBasis,
@@ -177,6 +188,7 @@ class ECSWTrainingMatrix:
         free_dofs: np.ndarray | None = None,
         include_stiffness: bool = False,
         stiffness_weight: float | None = None,
+        normalize_snapshots: bool = False,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Constructs the ECSW virtual work training matrix A and target vector b.
@@ -199,6 +211,10 @@ class ECSWTrainingMatrix:
         stiffness_weight : float, optional
             Multiplier for stiffness augmentation block scaling. If None, scales stiffness
             block automatically to match the average row norm of the virtual work force block.
+        normalize_snapshots : bool, default=False
+            If True, the r rows of each snapshot k are divided by ||b^{(k)}||_2, so that every snapshot
+            counts equally. ``ECSWOptimizer`` bounds the total error ||A w - b|| / ||b||, so without this
+            snapshots with large forces set the result and small ones may be poorly reproduced.
 
         Returns:
         --------
@@ -289,6 +305,9 @@ class ECSWTrainingMatrix:
                     c_e = Phi_e_list[e].T @ f_int_e
                     A[row_start:row_end, e] = c_e
 
+            if normalize_snapshots:
+                ECSWTrainingMatrix._normalize_snapshot_rows(A, r)
+
             if include_stiffness:
                 triu_idx = np.triu_indices(r)
                 n_triu = len(triu_idx[0])
@@ -359,6 +378,9 @@ class ECSWTrainingMatrix:
                 c_e = Phi_e.T @ f_int_e
 
                 A[row_start:row_end, e] = c_e
+
+        if normalize_snapshots:
+            ECSWTrainingMatrix._normalize_snapshot_rows(A, r)
 
         # Optional linear stiffness matrix augmentation (Farhat et al. 2014, Sec 3.2)
         if include_stiffness:

@@ -305,7 +305,7 @@ Each reduced contact example is compared with a nonlinear full-order **penalty**
 | Example | Model | Reduced model | Peak $|\boldsymbol{u}|$ error | Force error | Gate |
 |---|---|---|---|---|---|
 | [`0905`](../examples/09_mor/0905_beam_hyperreduced_contact.py) | 5400 Tet4 beam | 13 POD + 6 compliance modes, ECSW 184 elements | +2.1 / +1.6 / +0.5 % | +5.1 / +0.3 / +0.3 % | pass |
-| [`0906`](../examples/09_mor/0906_brain_hyperreduced_contact.py) | brain 73k DOFs | r = 100, ECSW 555 elements (tol 0.01, 30 snapshots) | +3.9 / +1.4 / −2.5 % | +0.7 / +3.7 / +1.5 % | pass |
+| [`0906`](../examples/09_mor/0906_brain_hyperreduced_contact.py) | brain 73k DOFs | r = 100, ECSW 690 elements (tol 0.02, 30 snapshots of equal weight) | −0.7 / +6.9 / −2.4 % | +3.6 / −4.2 / +1.3 % | pass |
 | [`1102`](../examples/11_interactive/1102_brain.py) | same brain, 19 head poses | r = 100, ECSW 547 elements | +8.7 / +2.5 / −1.1 % | −1.8 / +1.9 / +3.3 % | pass (thin margin at the first position) |
 | [`1104`](../examples/11_interactive/1104_ctbrain.py) | ctbrain1, 182.5k DOFs | r = 100, 259 snapshots, ECSW 518 elements (30 snapshots) | +2.7 / +6.1 / −3.1 % | −0.3 / −4.8 / +0.2 % | pass |
 

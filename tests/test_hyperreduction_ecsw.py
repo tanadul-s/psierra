@@ -146,6 +146,31 @@ class TestECSWTrainingAndOptimization:
         b_expected = np.concatenate([f_r_exact_1, f_r_exact_2])
         np.testing.assert_allclose(b, b_expected, rtol=1e-12)
 
+    def test_training_matrix_normalized_snapshots(self, beam_domain) -> None:
+        """normalize_snapshots scales each snapshot's rows so that its target has unit norm, and nothing else."""
+        domain, dirichlet, _ = beam_domain
+        rng = np.random.default_rng(42)
+        Phi_raw = rng.standard_normal((domain.n_dofs, 3))
+        Phi_raw[dirichlet.prescribed_dofs, :] = 0.0
+        Phi, _ = np.linalg.qr(Phi_raw)
+        mgr = SnapshotManager(n_dofs=domain.n_dofs)
+        mgr.add_snapshots(Phi)
+        basis = mgr.compute_basis(energy_threshold=0.9999)
+        r = basis.n_modes
+        u = basis.basis_matrix @ rng.standard_normal(r)
+        snapshots = np.column_stack([0.5 * u, 1e-4 * u, 0.0 * u])  # large, small and zero
+
+        A, b = ECSWTrainingMatrix.build(domain, basis, snapshots)
+        A_n, b_n = ECSWTrainingMatrix.build(domain, basis, snapshots, normalize_snapshots=True)
+
+        norms = np.linalg.norm(b.reshape(-1, r), axis=1)
+        assert norms[0] > 100.0 * norms[1] > 0.0
+        np.testing.assert_allclose(np.linalg.norm(b_n.reshape(-1, r), axis=1), [1.0, 1.0, 0.0], atol=1e-12)
+        for k in (0, 1):
+            rows = slice(k * r, (k + 1) * r)
+            np.testing.assert_allclose(A_n[rows] * norms[k], A[rows], rtol=1e-12)
+        np.testing.assert_array_equal(A_n[2 * r :], A[2 * r :])
+
     def test_ecsw_optimizer_convergence(self, beam_domain) -> None:
         domain, dirichlet, mesh = beam_domain
 
@@ -321,6 +346,34 @@ class TestHyperReducedECSWModelAndSolvers:
         assert stats.steps_completed == 50
         assert stats.kinetic_energy >= 0.0
         assert stats.strain_energy >= 0.0
+
+    def test_hyperreduced_dynamic_solver_reports_unconverged_steps(self, beam_domain) -> None:
+        """Steps stopped by the iteration limit are counted; converged steps are not."""
+        solver = self._build_dynamic_solver(beam_domain)
+        solver.nr_tol = 1e-8
+
+        solver.nr_max_iter = 30
+        for _ in range(3):
+            solver.step()
+            assert solver.last_converged
+            assert solver.last_rel_res <= 1e-8
+        assert solver.get_stats().unconverged_steps == 0
+
+        solver.nr_max_iter = 1
+        for n in (1, 2):
+            solver.step()
+            assert not solver.last_converged
+            assert solver.last_rel_res > 1e-8
+            assert solver.get_stats().unconverged_steps == n
+
+        solver.nr_max_iter = 30
+        solver.step()
+        assert solver.last_converged
+        assert solver.get_stats().unconverged_steps == 2
+
+        solver.reset_state()
+        assert solver.last_converged
+        assert solver.get_stats().unconverged_steps == 0
 
     @pytest.mark.timing
     def test_hyperreduced_dynamic_solver_step_time(self, beam_domain) -> None:

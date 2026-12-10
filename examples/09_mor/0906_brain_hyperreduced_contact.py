@@ -8,10 +8,11 @@ Demonstrates cutting-edge intraoperative neurosurgical simulation combining:
    - 2D Meninges Membrane: 12,284 Shell3 co-rotational elements (E = 0.50 MPa = 500 kPa, h = 0.15 mm)
      modeling compliant pia-arachnoid membrane tension across the cortical boundary.
    - Monolithic C^0 kinematic coupling across 73,623 global degrees of freedom.
-2. Gravitational Brain Sagging, CSF Buoyancy & Hydrostatic Intracranial Pressure:
+2. Gravitational Brain Sagging & CSF Buoyancy:
    - Anatomical cranial base clamping at the brainstem / foramen magnum (Y < -20 mm).
    - Dynamic CSF BuoyancyLoad (Archimedean 96.2% relief in intact state) and loss of buoyancy upon dural opening.
-   - Hydrostatic pressure load across the cortical boundary.
+   - No separate intracranial pressure load: the scanned shape is already in balance with the mean
+     pressure, and the variation of CSF pressure with depth is the buoyancy.
    - Interactive key [B] cycling CSF Drainage: Drained (100% Sag) -> Partial (50%) -> Intact (Float).
 3. Dual Obstacle Penalty Contact (contract §1.4 and §3.5):
    - Obstacle 1: rigid skull ``MeshObstacle`` from the bone tetrahedra of skull.vtk. The segmented
@@ -23,7 +24,7 @@ Demonstrates cutting-edge intraoperative neurosurgical simulation combining:
      ``ReducedObstacleContact``: f_r = −Φ_sᵀ∇E(x_s), K_r = Φ_sᵀ∇²EΦ_s (symmetric PSD). Default
      parameters (k_n = κ̂ E / h̄) except ``--skull-stiffness``; no multipliers.
 4. Energy-Conserving Sampling & Weighting (ECSW) Hyper-Reduction:
-   - Training (contract §3.5, user decision 2026-11-30): linear solves for six head poses
+   - Training (contract §3.5, user decision 2026-11-30): linear solves for eight head poses
      (gravity + CSF) and Hertz pressure patches of probe size (``HertzPatchLoad``, a = 6 and 8 mm)
      at 120 spread positions on the frontal cortex; no single-node point forces.
      A moving local indentation compresses poorly: 100 POD modes (best-fit peak error ≤ 1.3 % at the
@@ -153,8 +154,9 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--ecsw-tol",
         type=float,
-        default=0.01,
-        help="ECSW NNLS relative tolerance (default: 0.01; 0.02 left a +10–12 %% peak error at the gate, 0.005 exceeds the SciPy NNLS iteration limit)",
+        default=0.02,
+        help="ECSW NNLS relative tolerance with equal weight per snapshot (default: 0.02, worst gate error 7 %%; "
+        "0.03 gives 10 %%, 0.05 gives 13 %%, 0.01 gives 8 %% with a third more elements)",
     )
     parser.add_argument("--max-modes", type=int, default=100, help="Maximum POD modes (default: 100)")
     parser.add_argument(
@@ -245,25 +247,22 @@ class HeadOrientationManager:
 
 
 class CSFStateManager:
-    """Manages CSF drainage, Archimedean buoyancy relief, and hydrostatic intracranial pressure."""
+    """Manages CSF drainage and Archimedean buoyancy relief."""
 
     MODES = [
         (
             "Drained (100% Sag)",
-            0.0,
             0.0,
             "Complete CSF drainage upon craniotomy (Full in-air gravity sag)",
         ),
         (
             "Partial (50% Sag)",
             0.5,
-            0.0005,
             "Partial CSF drainage (Moderate buoyancy relief)",
         ),
         (
             "Intact (Neutral Float)",
             1.0,
-            0.0010,
             "Intact cranial CSF (96.2% Archimedean buoyancy relief)",
         ),
     ]
@@ -280,12 +279,8 @@ class CSFStateManager:
         return self.MODES[self.mode_idx][1]
 
     @property
-    def icp_mpa(self) -> float:
-        return self.MODES[self.mode_idx][2]
-
-    @property
     def description(self) -> str:
-        return self.MODES[self.mode_idx][3]
+        return self.MODES[self.mode_idx][2]
 
     def cycle(self) -> str:
         self.mode_idx = (self.mode_idx + 1) % len(self.MODES)
@@ -674,27 +669,10 @@ def main() -> None:
     console.print(f"  • Full Gravitational Weight: [green]{total_weight:.2f} N[/green]")
 
     def compute_net_external_load(g_local: np.ndarray, csf: CSFStateManager) -> np.ndarray:
-        """Assembles net load combining Gravity + Archimedean Buoyancy + Hydrostatic Intracranial Pressure."""
+        """Assembles net load combining Gravity + Archimedean Buoyancy."""
         f_g = GravityLoad(acceleration=tuple(g_local)).compute_force_vector(M_global)
-        # Buoyant lift opposing gravity
         b_ratio = csf.buoyancy_factor * (1000e-6 / 1040e-6)  # ρ_CSF / ρ_brain
-        f_b = -b_ratio * f_g
-
-        # Hydrostatic ICP on surface skin
-        f_h = np.zeros(coupled_domain.n_dofs, dtype=np.float64)
-        if csf.icp_mpa > 0.0:
-            smesh = mesh.surface
-            normals = smesh.polydata.cell_normals
-            areas = smesh.areas
-            s_conn = smesh.elements
-            g_conn = smesh.node_indices
-            for f_idx in range(len(s_conn)):
-                facet_force = (csf.icp_mpa * areas[f_idx] / 3.0) * normals[f_idx]
-                for sk in s_conn[f_idx]:
-                    gk = g_conn[sk]
-                    f_h[3 * gk : 3 * gk + 3] += facet_force
-
-        return f_g + f_b + f_h
+        return (1.0 - b_ratio) * f_g
 
     f_ext_initial = compute_net_external_load(initial_g, csf_state)
 
@@ -749,14 +727,17 @@ def main() -> None:
         console.print("    [dim]Factorizing K_ff with SuperLU (done once)...[/dim]")
         lu = spspla.splu(K_ff)
 
-        # Multi-axial head orientation angles (varying pitch and roll)
+        # Head poses (pitch, roll, yaw): the six surgical presets and ±45° tilts. Yaw (Z axis) is what turns the
+        # head sideways here; roll (Y axis) alone turns it about the gravity axis and leaves the load unchanged.
         head_poses = [
-            (0.0, 0.0),  # Supine
-            (180.0, 0.0),  # Prone
-            (0.0, -45.0),  # Right Tilt
-            (0.0, 45.0),  # Left Tilt
-            (-15.0, 30.0),  # Pterional
-            (-60.0, 0.0),  # Upright tilt
+            (0.0, 0.0, 0.0),  # Supine
+            (180.0, 0.0, 0.0),  # Prone
+            (0.0, 0.0, -45.0),  # Right tilt
+            (0.0, 0.0, 45.0),  # Left tilt
+            (0.0, 0.0, -90.0),  # Right lateral
+            (0.0, 0.0, 90.0),  # Left lateral
+            (-15.0, 0.0, 30.0),  # Pterional
+            (-90.0, 0.0, 0.0),  # Upright
         ]
 
         # Reference volume metrics to validate non-inversion det(F) >= 0.25
@@ -789,8 +770,8 @@ def main() -> None:
             return s_low * u_vec
 
         snapshots_list = []
-        for p, r_ang in head_poses:
-            r_mat = Rotation.from_euler("xyz", [p, r_ang, 0.0], degrees=True).as_matrix()
+        for pose in head_poses:
+            r_mat = Rotation.from_euler("xyz", pose, degrees=True).as_matrix()
             g_vec = r_mat.T @ orientation.g_world
             f_load = compute_net_external_load(g_vec, csf_state)
             u_f = lu.solve(f_load[free_dofs])
@@ -855,7 +836,11 @@ def main() -> None:
         n_patch_train = max(1, args.ecsw_snapshots - n_pose)
         patch_ids = n_pose + np.linspace(0, len(snapshots_list) - n_pose - 1, n_patch_train).round().astype(int)
         ecsw_snapshots = [snapshots_list[i] for i in range(n_pose)] + [snapshots_list[i] for i in np.unique(patch_ids)]
-        A, b = ECSWTrainingMatrix.build(coupled_domain, basis, ecsw_snapshots, include_stiffness=False)
+        # Equal weight per snapshot: the head poses are 98 % of the unscaled total, so the probe patches would
+        # be reproduced poorly (5-7 % error each, and the --verify gate fails).
+        A, b = ECSWTrainingMatrix.build(
+            coupled_domain, basis, ecsw_snapshots, include_stiffness=False, normalize_snapshots=True
+        )
         # No element cap (the old caps of 25/30 elements were set for a 29-mode basis).
         optimizer = ECSWOptimizer(tolerance=args.ecsw_tol)
         rid = optimizer.optimize(A, b)
@@ -1076,6 +1061,7 @@ def main() -> None:
             "Dynamic Status",
             f"{stats.steps_completed} / {args.steps} steps (Newton iterations total {stats.total_nr_iterations})",
         )
+        summary_table.add_row("Unconverged Steps", f"{stats.unconverged_steps} (Newton stopped at its iteration limit)")
         summary_table.add_row("Volumetric Core", f"{mesh.n_elements:,} Tet4 elements (Brain Parenchyma)")
         summary_table.add_row(
             "Boundary Skin",
@@ -1432,7 +1418,7 @@ def main() -> None:
                 fps_timer = now
                 fps_frames = 0
 
-            # Update net external load: Gravity + CSF Buoyancy + Hydrostatic Pressure
+            # Update net external load: Gravity + CSF Buoyancy
             g_loc = orientation.local_gravity
             f_net = compute_net_external_load(g_loc, csf_state)
             hyper_model.f_r_base = hyper_model.project_load(f_net)
@@ -1475,16 +1461,17 @@ def main() -> None:
                 f"  Max Penetration  : {max([d.max_penetration for d in diags], default=0.0):5.3f} mm",
                 f"  Normal Force     : {sum(d.total_normal_force for d in diags):8.1f} µN",
                 "",
-                "CSF Fluid Mechanics & Intracranial Pressure",
+                "CSF Fluid Mechanics",
                 f"  CSF State [B]    : {csf_state.mode_name}",
                 f"  Buoyant Relief   : {csf_state.buoyancy_factor * 96.15:5.1f}% gravity offset",
-                f"  Hydrostatic ICP  : {csf_state.icp_mpa * 1000.0:5.1f} kPa",
                 "",
                 "Surgical Shifts & Diagnostics",
                 f"  Max Cortex Sag   : {max_sag:5.2f} mm",
                 f"  Lesion Drift     : {l_mag:5.2f} mm",
                 f"  Probe Center     : [{probe_center[0]:+5.1f}, {probe_center[1]:+5.1f}, {probe_center[2]:+5.1f}] mm",
                 f"  Head Pose (P/R/Y): [{orientation.pitch:+5.1f}°, {orientation.roll:+5.1f}°, {orientation.yaw:+5.1f}°]",
+                f"  Newton           : {'converged' if solver.last_converged else 'NOT CONVERGED'}"
+                f" ({st.unconverged_steps} of {st.steps_completed} steps failed)",
                 f"  Physics Rate     : {st.effective_hz:5.0f} Hz ({st.average_step_ms * 1000:.1f} µs/step)",
                 f"  Render Rate      : {current_fps:4.1f} FPS",
             ]
