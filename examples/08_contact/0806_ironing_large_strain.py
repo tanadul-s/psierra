@@ -138,7 +138,7 @@ def main() -> None:
     # 1. Meshes
     console.print("\n[bold yellow][1/6] Loading Mesh Geometry[/bold yellow]")
     R, E_slab, E_slider = 3.5, 1.0e6, 5.0e6  # [mm], [Pa], [Pa] (units mm–g–s: force µN, work nJ)
-    # Structured, deterministic meshes (fTetWild / TetrahedralMesher gives a different mesh every
+    # Structured, deterministic meshes (fTetWild / TetWildMesher gives a different mesh every
     # run, which made convergence of this example run-dependent).
     slab_mesh = box_mesh((0.0, 30.0, -4.0, 4.0, -5.0, 0.0), cells=(24, 6, 4))
     slider_mesh = cylinder_mesh(center=(6.0, 0.0, R + args.gap), radius=R, length=5.0, cross_cells=8, length_cells=4)

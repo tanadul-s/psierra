@@ -19,7 +19,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from psierra.mesher import TetrahedralMesher
+from psierra.mesher import TetWildMesher
 
 
 def parse_args() -> argparse.Namespace:
@@ -107,7 +107,7 @@ def main() -> None:
     for ord_val in orders:
         elem_name = "Tet4" if ord_val == 1 else "Tet10"
         console.print(f"  ▶ Generating [bold green]{elem_name}[/bold green] (order={ord_val})...")
-        mesher = TetrahedralMesher(order=ord_val, edge_length_fac=0.15, quiet=True)
+        mesher = TetWildMesher(order=ord_val, edge_length_fac=0.15, quiet=True)
         vmesh = mesher.generate(stl_path)
 
         out_vtk = out_dir / f"mesh_{elem_name.lower()}.vtk"
