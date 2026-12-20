@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from psierra.mesher.cad import is_gmsh_available, read_step
+from psierra.mesher.check import SurfaceReport
 from psierra.mesher.io import export_mesh, import_mesh, read_surface
 from psierra.mesher.order import (
     compute_tet10_connectivity_and_points,
@@ -12,6 +13,7 @@ from psierra.mesher.tetwild import TetWildMesher
 
 __all__ = [
     "TetWildMesher",
+    "SurfaceReport",
     "upgrade_tet4_to_tet10",
     "downgrade_tet10_to_tet4",
     "compute_tet10_connectivity_and_points",

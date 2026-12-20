@@ -68,6 +68,25 @@ $$A_v = \tfrac13 \sum_{f \ni v} |f|, \qquad A_e = \tfrac13 \sum_{f \ni e} |f|, \
 
 (assembled with `np.bincount` over the face list; no Python loop). Built by [`ContactSurface.from_arrays`](../src/psierra/contact/surface.py#L71) and [`ContactSurface.from_domain`](../src/psierra/contact/surface.py#L172) (`SolidDomain` boundary or `ShellDomain` mid-surface; quadratic 6-node triangles are split into four linear triangles so contact acts on every surface node). Rejected with `ValueError`: non-finite coordinates, degenerate triangles ($a_{\text{rel}} = 2|f|/\ell_{\max}^2 \le 10^{-12}$), edges shared by more than two faces, inconsistent orientation. Triangles with $a_{\text{rel}} < 10^{-6}$ trigger a warning because distance derivatives lose accuracy. A closed surface is re-oriented outward per connected component (shared code with `MeshObstacle`).
 
+#### Checking a surface before meshing (`mesher/check.py`)
+
+[`SurfaceReport.from_surface`](../src/psierra/mesher/check.py) reports problems that `ContactSurface` rejects or silently corrects, with the indices of the faulty edges and triangles. With $n(e)$ faces at edge $e$:
+
+| Fault | Condition |
+| :--- | :--- |
+| open edge (hole) | $n(e) = 1$ |
+| non-manifold edge | $n(e) > 2$ |
+| misoriented edge | $n(e) = 2$ and both faces traverse $e$ in the same direction |
+| inward component | $V_k < 0$ for an outer component |
+| nested component | $V_k > 0$ for a component inside another one |
+| thin triangle | $r_f = a_f / \bar h$ below `altitude_threshold` (default 0.1) |
+
+$$V_k = \tfrac16 \sum_{f \in k} \boldsymbol{x}_0 \cdot (\boldsymbol{x}_1 \times \boldsymbol{x}_2), \qquad a_f = \frac{2|f|}{\ell_{\max}(f)}$$
+
+Normals point out of the solid if $\operatorname{sign}(V_k) = (-1)^{\text{depth}}$, with depth the number of components containing $k$. A nested component with $V_k > 0$ is either a cavity wound the wrong way or an embedded region such as a tumor; geometry alone cannot tell which, so it is reported. `ContactSurface` would treat it as a cavity.
+
+Because $\hat d = \rho_d \bar h$ and contact needs $a_f > \hat d$ (§3.3), $\min_f r_f$ is an upper bound for `dhat_ratio`. Self-intersections, sheets touching at a single node, and the clearance to other surfaces are **not checked**. Example: [`0106`](../examples/01_basics/0106_surface_check.py). Reference: Botsch et al. (2010), *Polygon Mesh Processing*, ch. 1 and 8.
+
 ### 2.2 Primitive distances (`distance.py`)
 
 Four pair types, with local coordinates $\boldsymbol{q} = [\boldsymbol{x}_0, \dots, \boldsymbol{x}_{k-1}]$: point–triangle ([`PointTriangleDistance`](../src/psierra/contact/distance.py#L277), $k=4$), edge–edge ([`EdgeEdgeDistance`](../src/psierra/contact/distance.py#L436), $k=4$), point–edge ([`PointEdgeDistance`](../src/psierra/contact/distance.py#L539), $k=3$), point–point ([`PointPointDistance`](../src/psierra/contact/distance.py#L589), $k=2$). The last two are the correction terms of the improved max approximator (§3.3). Each pair is classified into a closest-feature branch (face / edge / vertex; Ericson, *Real-Time Collision Detection*, §5.1.5 and §5.1.9) by `compute_branch`.

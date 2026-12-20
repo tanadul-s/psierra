@@ -16,7 +16,9 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - The full-order assembly still loops over elements in Python; the same batched kernels would speed up snapshot generation and the gate runs.
   - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
   - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
-- [ ] **Meshing workflow** (discussion open, 2026-12-02): reproducible patient meshes (Slicer → MeshLab → gmsh), optional gmsh volume backend, surface checks at export (closed/oriented, smallest altitude vs d̂, brain–skull clearance), mesh manifests, embedded tumor regions and multi-body booleans.
+- [ ] **Meshing workflow** (discussion open, 2026-12-02): reproducible patient meshes (Slicer → MeshLab → gmsh), optional gmsh volume backend, mesh manifests, embedded tumor regions and multi-body booleans.
+  - Surface checks: `SurfaceReport` (closed, oriented, smallest altitude / h̄) done 2026-12-21, example 0106. Open: self-intersections and brain–skull clearance.
+  - `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor, falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 
