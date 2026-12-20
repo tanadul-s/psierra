@@ -10,10 +10,9 @@ import pyvista as pv
 
 from psierra.mesh.volumetric import VolumetricMesh
 from psierra.mesher import (
-    TetrahedralMesher,
+    TetWildMesher,
     compute_tet10_connectivity_and_points,
     export_mesh,
-    generate_tetrahedra,
     import_mesh,
     is_gmsh_available,
     read_step,
@@ -21,8 +20,8 @@ from psierra.mesher import (
 )
 
 
-class TestTetrahedralMesher:
-    """Verifies tetrahedral mesher, Tet4-to-Tet10 upgrading, and IO."""
+class TestTetWildMesher:
+    """Verifies the fTetWild mesher, Tet4-to-Tet10 upgrading, and IO."""
 
     @pytest.fixture
     def test_sphere_surface(self) -> pv.PolyData:
@@ -88,7 +87,7 @@ class TestTetrahedralMesher:
         assert np.allclose(grid10.point_data["TestLinearField"], expected_field, atol=1e-12)
 
     def test_pipeline_generate_tet4(self, test_sphere_surface: pv.PolyData) -> None:
-        mesher = TetrahedralMesher(order=1, edge_length_fac=0.2, quiet=True)
+        mesher = TetWildMesher(order=1, edge_length_fac=0.2, quiet=True)
         vmesh = mesher.generate(test_sphere_surface)
 
         assert isinstance(vmesh, VolumetricMesh)
@@ -107,7 +106,7 @@ class TestTetrahedralMesher:
         assert np.all(qualities > 0.0)
 
     def test_pipeline_generate_tet10(self, test_sphere_surface: pv.PolyData) -> None:
-        vmesh10 = generate_tetrahedra(test_sphere_surface, order=2, edge_length_fac=0.2, quiet=True)
+        vmesh10 = TetWildMesher(order=2, edge_length_fac=0.2, quiet=True).generate(test_sphere_surface)
 
         assert isinstance(vmesh10, VolumetricMesh)
         assert vmesh10.order == 2
@@ -124,7 +123,7 @@ class TestTetrahedralMesher:
         assert np.all(qualities > 0.0)
 
     def test_vmesh_to_quadratic_preserves_corners_and_midpoints(self, test_sphere_surface: pv.PolyData) -> None:
-        mesher = TetrahedralMesher(order=1, edge_length_fac=0.2, quiet=True)
+        mesher = TetWildMesher(order=1, edge_length_fac=0.2, quiet=True)
         vmesh4 = mesher.generate(test_sphere_surface)
 
         # Upgrade using to_quadratic()
@@ -154,16 +153,25 @@ class TestTetrahedralMesher:
         assert vmesh_back.n_nodes == vmesh4.n_nodes
         assert np.array_equal(vmesh_back.elements, vmesh4.elements)
 
-    def test_pipeline_generate_from_existing_vmesh_does_not_remesh(self, test_sphere_surface: pv.PolyData) -> None:
-        vmesh4 = TetrahedralMesher(order=1, edge_length_fac=0.2, quiet=True).generate(test_sphere_surface)
+    @pytest.mark.parametrize("suffix", [".vtu", ".vtk", ".msh"])
+    def test_generate_rejects_volume_mesh(
+        self, single_tet4_arrays: tuple[np.ndarray, np.ndarray], tmp_path: Path, suffix: str
+    ) -> None:
+        nodes, elements = single_tet4_arrays
+        grid = pv.UnstructuredGrid({pv.CellType.TETRA: elements}, nodes)
+        path = export_mesh(grid, tmp_path / f"volume{suffix}")
+        mesher = TetWildMesher(order=2, quiet=True)
 
-        # Pass existing VolumetricMesh to mesher with order=2: must upgrade, NOT re-mesh!
-        mesher10 = TetrahedralMesher(order=2, quiet=True)
-        vmesh10 = mesher10.generate(vmesh4)
+        for source in (grid, VolumetricMesh(grid), path, str(path)):
+            with pytest.raises(TypeError, match="expects a surface, got a volume mesh"):
+                mesher.generate(source)  # type: ignore[arg-type]
 
-        assert vmesh10.n_elements == vmesh4.n_elements
-        assert np.allclose(vmesh10.corner_nodes, vmesh4.nodes)
-        assert np.array_equal(vmesh10.elements[:, :4], vmesh4.elements)
+    def test_generate_accepts_vtk_surface_file(self, test_sphere_surface: pv.PolyData, tmp_path: Path) -> None:
+        path = tmp_path / "sphere.vtk"
+        test_sphere_surface.save(str(path))
+        vmesh = TetWildMesher(edge_length_fac=0.2, quiet=True).generate(path)
+        assert vmesh.is_linear
+        assert vmesh.n_elements > 0
 
     def test_stl_file_pipeline_and_meshio_roundtrip(self, test_sphere_surface: pv.PolyData) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -175,7 +183,7 @@ class TestTetrahedralMesher:
             test_sphere_surface.save(str(stl_path))
 
             # 2. Run pipeline directly from STL file path
-            vmesh10 = generate_tetrahedra(stl_path, order=2, edge_length_fac=0.2, quiet=True)
+            vmesh10 = TetWildMesher(order=2, edge_length_fac=0.2, quiet=True).generate(stl_path)
             assert vmesh10.order == 2
 
             # 3. Export to VTU with PyVista backend
@@ -208,11 +216,11 @@ class TestTetrahedralMesher:
 
     def test_pipeline_invalid_order_raises(self) -> None:
         with pytest.raises(ValueError, match="Order must be 1"):
-            TetrahedralMesher(order=3)  # type: ignore[arg-type]
+            TetWildMesher(order=3)  # type: ignore[arg-type]
 
     def test_rcm_reordering_reduces_bandwidth(self, test_sphere_surface: pv.PolyData) -> None:
         # Generate Tet10 mesh with appended mid-edge nodes
-        vmesh10 = TetrahedralMesher(order=2, edge_length_fac=0.2, quiet=True).generate(test_sphere_surface)
+        vmesh10 = TetWildMesher(order=2, edge_length_fac=0.2, quiet=True).generate(test_sphere_surface)
         vmesh10["OriginalX"] = vmesh10.nodes[:, 0]
 
         bw_orig = vmesh10.bandwidth
@@ -234,10 +242,10 @@ class TestTetrahedralMesher:
         assert np.allclose(vmesh_rcm["OriginalX"], vmesh_rcm.nodes[:, 0], atol=1e-12)
 
     def test_mesher_auto_reorder_flag(self, test_sphere_surface: pv.PolyData) -> None:
-        vmesh_unreordered = TetrahedralMesher(order=2, edge_length_fac=0.2, reorder=False, quiet=True).generate(
+        vmesh_unreordered = TetWildMesher(order=2, edge_length_fac=0.2, reorder=False, quiet=True).generate(
             test_sphere_surface
         )
-        vmesh_reordered = TetrahedralMesher(order=2, edge_length_fac=0.2, reorder=True, quiet=True).generate(
+        vmesh_reordered = TetWildMesher(order=2, edge_length_fac=0.2, reorder=True, quiet=True).generate(
             test_sphere_surface
         )
 
