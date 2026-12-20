@@ -56,6 +56,7 @@ from psierra.contact.distance import (
     PointTriangleDistance,
 )
 from psierra.contact.friction import LaggedFriction, LaggedFrictionTerms, SmoothedCoulomb
+from psierra.contact.intersection import SegmentTriangleIntersection
 from psierra.contact.obstacle import Obstacle
 from psierra.contact.surface import ContactSurface
 
@@ -481,12 +482,9 @@ class SurfaceContact:
         """Raise if an edge crosses a triangle at xs (surfaces already intersect).
 
         A transversal intersection need not produce any point–triangle or
-        edge–edge pair at zero distance, so it is tested directly: segment
-        p0p1 crosses triangle abc when p0, p1 lie on opposite sides of (or on)
-        the plane of abc, V(a,b,c,p0) V(a,b,c,p1) <= 0 with V the signed volume,
-        and the line p0p1 passes inside abc (the three triple products
-        (p1−p0)·((a−p0)×(b−p0)), ... have one sign). Coplanar pairs are left to
-        the zero-distance check of the pair kernels.
+        edge–edge pair at zero distance, so it is tested directly with
+        ``SegmentTriangleIntersection``. Touching and coplanar overlap count;
+        triangles next to each other in one flat face do not.
         """
         ef = self.broad_phase.find_edge_face_overlaps(xs)
         if len(ef) == 0:
@@ -497,16 +495,7 @@ class SurfaceContact:
         if not self.self_contact:
             keep &= self._edge_surface[e] != self._face_surface[f]
         e, f = e[keep], f[keep]
-        p0, p1 = xs[self.edges[e, 0]], xs[self.edges[e, 1]]
-        a, b, c = (xs[self.faces[f, k]] for k in range(3))
-        normal = np.cross(b - a, c - a)
-        side0 = np.einsum("na,na->n", normal, p0 - a)
-        side1 = np.einsum("na,na->n", normal, p1 - a)
-        straddle = (side0 * side1 <= 0.0) & ~((side0 == 0.0) & (side1 == 0.0))
-        d = p1 - p0
-        t = np.stack([np.einsum("na,na->n", d, np.cross(u - p0, v - p0)) for u, v in ((a, b), (b, c), (c, a))], axis=1)
-        inside = np.all(t >= 0.0, axis=1) | np.all(t <= 0.0, axis=1)
-        n_cross = int(np.sum(straddle & inside))
+        n_cross = int(np.sum(SegmentTriangleIntersection.compute(xs, self.edges[e], self.faces[f])))
         if n_cross:
             raise ValueError(f"Contact surfaces intersect: {n_cross} edge–triangle crossing(s) at x")
 

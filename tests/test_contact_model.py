@@ -36,6 +36,7 @@ from _contact_reference import (
     segment_segment_distance,
     triangle_areas,
 )
+from scipy.spatial.transform import Rotation
 
 import psierra.contact.model as model_module
 from psierra.contact.model import ContactDiagnostics, ObstacleContact, SurfaceContact
@@ -807,6 +808,25 @@ def test_intersecting_surfaces_raise() -> None:
     # at zero distance, so the pair kernels alone cannot see it).
     with pytest.raises(ValueError, match="intersect"):
         sc.update_candidates(x)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_flat_faces_of_a_rotated_box_are_not_an_intersection(seed: int) -> None:
+    """Coplanar neighbours are coplanar only up to rounding; that must not count as a crossing."""
+    box = pv.Box(level=4).triangulate().clean()
+    rotation = Rotation.random(random_state=seed).as_matrix()
+    x = np.asarray(box.points, dtype=np.float64) @ rotation.T
+    surface = ContactSurface.from_arrays(x, box.regular_faces)
+    sc = SurfaceContact([surface], self_contact=True, youngs_modulus=1.0, n_dofs=3 * len(x))
+    sc.update_candidates(x)
+    assert sc.compute_energy(x) == 0.0
+
+    # A real crossing on the same box is still found: push one side node out through the far side.
+    top = int(np.argmin(np.linalg.norm(np.asarray(box.points) - [0.1, 0.1, 1.0], axis=1)))
+    crossed = x.copy()
+    crossed[top] -= 3.0 * rotation[:, 2]
+    with pytest.raises(ValueError, match="intersect"):
+        sc.update_candidates(crossed)
 
 
 def test_zero_distance_pair_raises() -> None:
