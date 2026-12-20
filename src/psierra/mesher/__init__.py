@@ -8,14 +8,10 @@ from psierra.mesher.order import (
     upgrade_tet4_to_tet10,
 )
 from psierra.mesher.reorder import compute_mesh_bandwidth, reorder_mesh_nodes
-from psierra.mesher.tetrahedral import (
-    TetrahedralMesher,
-    generate_tetrahedra,
-)
+from psierra.mesher.tetwild import TetWildMesher
 
 __all__ = [
-    "TetrahedralMesher",
-    "generate_tetrahedra",
+    "TetWildMesher",
     "upgrade_tet4_to_tet10",
     "downgrade_tet10_to_tet4",
     "compute_tet10_connectivity_and_points",
