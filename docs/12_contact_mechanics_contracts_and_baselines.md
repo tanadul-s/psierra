@@ -79,13 +79,22 @@ $$A_v = \tfrac13 \sum_{f \ni v} |f|, \qquad A_e = \tfrac13 \sum_{f \ni e} |f|, \
 | misoriented edge | $n(e) = 2$ and both faces traverse $e$ in the same direction |
 | inward component | $V_k < 0$ for an outer component |
 | nested component | $V_k > 0$ for a component inside another one |
+| self-intersection | two triangles share a point that is not on a common node or edge |
 | thin triangle | $r_f = a_f / \bar h$ below `altitude_threshold` (default 0.1) |
 
 $$V_k = \tfrac16 \sum_{f \in k} \boldsymbol{x}_0 \cdot (\boldsymbol{x}_1 \times \boldsymbol{x}_2), \qquad a_f = \frac{2|f|}{\ell_{\max}(f)}$$
 
 Normals point out of the solid if $\operatorname{sign}(V_k) = (-1)^{\text{depth}}$, with depth the number of components containing $k$. A nested component with $V_k > 0$ is either a cavity wound the wrong way or an embedded region such as a tumor; geometry alone cannot tell which, so it is reported. `ContactSurface` would treat it as a cavity.
 
-Because $\hat d = \rho_d \bar h$ and contact needs $a_f > \hat d$ (§3.3), $\min_f r_f$ is an upper bound for `dhat_ratio`. Self-intersections, sheets touching at a single node, and the clearance to other surfaces are **not checked**. Example: [`0106`](../examples/01_basics/0106_surface_check.py). Reference: Botsch et al. (2010), *Polygon Mesh Processing*, ch. 1 and 8.
+Because $\hat d = \rho_d \bar h$ and contact needs $a_f > \hat d$ (§3.3), $\min_f r_f$ is an upper bound for `dhat_ratio`. Sheets touching at a single common node and the clearance to other surfaces are **not checked**.
+
+[`SelfIntersectionDetector`](../src/psierra/mesher/intersection.py) covers all triangle pairs with two tests. Pairs with no or one common node intersect exactly when an edge of one meets the other triangle without sharing a node with it; pairs with a common edge intersect only if they are folded flat onto each other. The edge test uses signs of the signed volume
+
+$$o(\boldsymbol{p}; \boldsymbol{q}, \boldsymbol{r}, \boldsymbol{s}) = (\boldsymbol{q}-\boldsymbol{p}) \cdot \big((\boldsymbol{r}-\boldsymbol{p}) \times (\boldsymbol{s}-\boldsymbol{p})\big)$$
+
+evaluated in float64 and accepted only above a forward error bound; undecided pairs (mostly coplanar) are repeated in exact integer arithmetic. Candidates come from the broad phase (§2.3). References: Ericson (2005), §5.2–5.3; Shewchuk (1997).
+
+ Example: [`0106`](../examples/01_basics/0106_surface_check.py). Reference: Botsch et al. (2010), *Polygon Mesh Processing*, ch. 1 and 8.
 
 ### 2.2 Primitive distances (`distance.py`)
 

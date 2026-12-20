@@ -3,7 +3,8 @@ Example 0106: Surface Checks before Meshing and Contact.
 
 Demonstrates:
 1. Loading surface files (STL, OBJ, PLY) or the boundary of a volume mesh (VTK, VTU, MSH).
-2. Checking that each surface is closed, consistently wound, and free of thin triangles.
+2. Checking that each surface is closed, consistently wound, and free of self-intersections and
+   thin triangles.
 3. Exporting the faulty edges and triangles, to find and repair them in ParaView or MeshLab.
 
 Check your own files:
@@ -66,6 +67,7 @@ def export_faults(surface: SurfaceMesh, report: SurfaceReport, prefix: Path) -> 
         report.collapsed_triangles,
         report.inward_triangles,
         report.nested_triangles,
+        report.intersecting_triangles,
         report.thin_triangles,
     ]
     written = []
@@ -82,7 +84,7 @@ def export_faults(surface: SurfaceMesh, report: SurfaceReport, prefix: Path) -> 
     triangles = np.concatenate(triangle_groups)
     if len(triangles):
         mesh = pv.PolyData.from_regular_faces(surface.nodes, surface.elements[triangles][:, :3])
-        mesh.cell_data["Fault"] = np.repeat([1, 2, 3, 4], [len(g) for g in triangle_groups])
+        mesh.cell_data["Fault"] = np.repeat([1, 2, 3, 4, 5], [len(g) for g in triangle_groups])
         written.append(prefix.with_name(f"{prefix.name}_triangles.vtp"))
         mesh.save(str(written[-1]))
     return written
@@ -94,7 +96,7 @@ def main() -> None:
     console.print(
         Panel.fit(
             "[bold cyan]Example 0106: Surface Checks before Meshing and Contact[/bold cyan]\n"
-            "[dim]Closed, consistently wound, no thin triangles[/dim]",
+            "[dim]Closed, consistently wound, no self-intersections, no thin triangles[/dim]",
             title="[bold blue]project-sierra — Basics[/bold blue]",
             border_style="cyan",
         )
@@ -107,7 +109,15 @@ def main() -> None:
 
     console.print("\n[bold yellow][2/3] Checking Surfaces[/bold yellow]")
     table = Table(title="Surface Checks", border_style="cyan")
-    for column in ("Surface", "Closed", "Oriented", "Mean edge h̄ (mm)", "Min altitude / h̄", "Result"):
+    for column in (
+        "Surface",
+        "Closed",
+        "Oriented",
+        "Crossing triangles",
+        "Mean edge h̄ (mm)",
+        "Min altitude / h̄",
+        "Result",
+    ):
         table.add_column(column, overflow="fold")
     reports = {}
     for path, surface in surfaces.items():
@@ -116,13 +126,14 @@ def main() -> None:
             path.name,
             "yes" if report.is_closed else "[red]no[/red]",
             "yes" if report.is_oriented else "[red]no[/red]",
+            str(len(report.intersecting_triangles)),
             f"{report.mean_edge_length:.3g}",
             f"{report.min_altitude_ratio:.3g}",
             "[green]pass[/green]" if report.passed else "[red]fail[/red]",
         )
     console.print(table)
     console.print("  Contact needs dhat_ratio below 'Min altitude / h̄'.")
-    console.print("  Not checked: self-intersections and the clearance between surfaces.")
+    console.print("  Not checked: the clearance between surfaces.")
 
     console.print("\n[bold yellow][3/3] Problems Found[/bold yellow]")
     for index, (path, report) in enumerate(reports.items()):
@@ -137,7 +148,7 @@ def main() -> None:
         console.print("  None.")
     else:
         console.print("  Fault labels, edges     : 1 open, 2 more than two triangles, 3 opposite winding")
-        console.print("  Fault labels, triangles : 1 collapsed, 2 normals inward, 3 nested part, 4 thin")
+        console.print("  Fault labels, triangles : 1 collapsed, 2 normals inward, 3 nested, 4 crossing, 5 thin")
 
 
 if __name__ == "__main__":

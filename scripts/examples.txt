@@ -18,7 +18,7 @@
 0103    # 0103_mesh_generation.py (Torus generation, beam STL tet4/tet10 meshing, brain meshing)
 0104    # 0104_sparse_assembly.py (COO triplet to CSC global stiffness assembly)
 0105    # 0105_solid_domain.py (SolidDomain 6-stage lifecycle execution & boundary management)
-0106    # 0106_surface_check.py (Closed, orientation and thin-triangle checks on surfaces)
+0106    # 0106_surface_check.py (Closed, orientation, self-intersection and thin-triangle checks on surfaces)
 
 # ------------------------------------------------------------------------------
 # 02_linear_static: Linear Static Solvers & Coupled Shells

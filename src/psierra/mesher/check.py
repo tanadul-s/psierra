@@ -23,6 +23,8 @@ Triangle shape is measured by the smallest altitude relative to the mean edge le
 Contact activates at d̂ = ρ_d h̄ and needs a_f > d̂ (Li et al. 2023, Def. 1), so min r_f is an
 upper bound for `dhat_ratio` (ρ_d) on this surface.
 
+Self-intersections are found by `psierra.mesher.intersection.SelfIntersectionDetector`.
+
 Acceleration: edges are deduplicated with one sort and classified with `bincount`, O(F log F).
 
 References:
@@ -39,6 +41,7 @@ from scipy.sparse import coo_matrix, csgraph
 
 from psierra.contact.obstacle import MeshObstacle
 from psierra.mesh.surface import SurfaceMesh
+from psierra.mesher.intersection import SelfIntersectionDetector
 
 
 @dataclass(frozen=True)
@@ -49,8 +52,8 @@ class SurfaceReport:
     Indices refer to the nodes and elements of the checked SurfaceMesh, so faulty parts can be
     located and repaired.
 
-    Not checked: self-intersections, separate sheets that touch at a single node, and the
-    clearance to other surfaces. A surface that passes can therefore still fail to mesh.
+    Not checked: separate sheets that touch at a single common node, and the clearance to other
+    surfaces.
 
     Attributes:
     -----------
@@ -68,6 +71,9 @@ class SurfaceReport:
     nested_triangles : np.ndarray
         Triangles of nested components with V_k > 0: a cavity wound the wrong way, or an embedded
         region. Contact would treat them as a cavity.
+    intersecting_triangles : np.ndarray
+        Triangles that cross, touch or overlap another triangle away from their common nodes and
+        edges.
     orientation_error : str
         Why the outward direction could not be determined; empty if it was.
     thin_triangles : np.ndarray
@@ -88,6 +94,7 @@ class SurfaceReport:
     collapsed_triangles: np.ndarray
     inward_triangles: np.ndarray
     nested_triangles: np.ndarray
+    intersecting_triangles: np.ndarray
     orientation_error: str
     thin_triangles: np.ndarray
     altitude_threshold: float
@@ -178,6 +185,7 @@ class SurfaceReport:
             collapsed_triangles=np.flatnonzero(collapsed),
             inward_triangles=inward,
             nested_triangles=nested,
+            intersecting_triangles=face_ids[SelfIntersectionDetector(X, F).find_intersecting_triangles()],
             orientation_error=orientation_error,
             thin_triangles=face_ids[altitude_ratio < altitude_threshold],
             altitude_threshold=float(altitude_threshold),
@@ -230,6 +238,8 @@ class SurfaceReport:
             )
         if self.is_closed and len(self.misoriented_edges) == 0 and self.orientation_error:
             found.append(f"normal direction could not be determined: {self.orientation_error}")
+        if len(self.intersecting_triangles):
+            found.append(f"{len(self.intersecting_triangles)} triangle(s) intersecting or touching each other")
         if len(self.thin_triangles):
             found.append(
                 f"{len(self.thin_triangles)} thin triangle(s) with altitude below {self.altitude_threshold:g} h̄ "
