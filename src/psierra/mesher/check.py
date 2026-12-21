@@ -37,11 +37,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.sparse import coo_matrix, csgraph
 
-from psierra.contact.obstacle import MeshObstacle
 from psierra.mesh.surface import SurfaceMesh
 from psierra.mesher.intersection import SelfIntersectionDetector
+from psierra.mesher.parts import SurfaceParts
 
 
 @dataclass(frozen=True)
@@ -102,12 +101,15 @@ class SurfaceReport:
     mean_edge_length: float
 
     @classmethod
-    def from_surface(cls, surface: SurfaceMesh, altitude_threshold: float = 0.1) -> SurfaceReport:
+    def from_surface(
+        cls, surface: SurfaceMesh, altitude_threshold: float = 0.1, embedded_regions: bool = False
+    ) -> SurfaceReport:
         """
         Checks a surface without changing it.
 
-        A surface that contains an embedded region (a tumor inside the brain) does not pass,
-        because the region cannot be told apart from a cavity. Check each region on its own.
+        By default a surface that contains an embedded region (a tumor inside the brain) does not
+        pass, because the region cannot be told apart from a cavity wound the wrong way. Set
+        `embedded_regions` if such nested parts are intended.
 
         Parameters:
         -----------
@@ -116,6 +118,9 @@ class SurfaceReport:
         altitude_threshold : float, default=0.1
             Smallest accepted altitude ratio r_f [-]. The default matches the default contact
             `dhat_ratio`.
+        embedded_regions : bool, default=False
+            If True, nested parts with V_k > 0 are accepted as embedded regions, and a cavity
+            (V_k < 0) may lie in any of them.
 
         Raises:
         -------
@@ -161,11 +166,13 @@ class SurfaceReport:
             orientation_error = "the surface is not closed, manifold and consistently wound"
         else:
             try:
-                outward_faces = MeshObstacle._orient_closed_components(X, F)
-                flipped = np.any(outward_faces != F, axis=1)
-                component_volume = cls._compute_component_volumes(X, F, edge_of)
-                inward = face_ids[flipped & (component_volume < 0.0)]
-                nested = face_ids[flipped & (component_volume > 0.0)]
+                parts = SurfaceParts.from_arrays(X, F)
+                if embedded_regions:
+                    flipped = (parts.volume < 0.0) & ~parts.in_solid
+                else:
+                    flipped = parts.volume * (-1.0) ** parts.depth < 0.0
+                inward = face_ids[(flipped & (parts.volume < 0.0))[parts.label]]
+                nested = face_ids[(flipped & (parts.volume > 0.0))[parts.label]]
             except ValueError as error:
                 orientation_error = str(error)
 
@@ -192,15 +199,6 @@ class SurfaceReport:
             min_altitude_ratio=float(altitude_ratio.min()),
             mean_edge_length=mean_edge_length,
         )
-
-    @staticmethod
-    def _compute_component_volumes(X: np.ndarray, F: np.ndarray, edge_of: np.ndarray) -> np.ndarray:
-        """Signed volume V_k [L^3] of the edge-connected component that each triangle belongs to, (F,)."""
-        incidence = coo_matrix((np.ones(len(edge_of)), (np.tile(np.arange(len(F)), 3), edge_of))).tocsr()
-        _, label = csgraph.connected_components(incidence @ incidence.T, directed=False)
-        tri = X[F]
-        volume = np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6.0
-        return np.bincount(label, weights=volume)[label]
 
     @property
     def is_closed(self) -> bool:
@@ -234,7 +232,7 @@ class SurfaceReport:
         if len(self.nested_triangles):
             found.append(
                 f"{len(self.nested_triangles)} triangle(s) of a nested part wound like an outer surface: "
-                "a cavity with flipped normals, or an embedded region that belongs in its own surface"
+                "a cavity with flipped normals, or an embedded region (accept it with embedded_regions=True)"
             )
         if self.is_closed and len(self.misoriented_edges) == 0 and self.orientation_error:
             found.append(f"normal direction could not be determined: {self.orientation_error}")

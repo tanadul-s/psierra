@@ -2,8 +2,9 @@
 Example 0103: Unstructured Tetrahedral Mesh Generation (Tet4 & Tet10).
 
 Demonstrates:
-1. Ingesting CAD/surface STL geometries (Cantilever Beam, Parametric Toroid, Segmented Brain).
-2. Generating 1st-order linear tetrahedra (Tet4) via envelope-constrained meshing.
+1. Ingesting CAD/surface STL geometries (Cantilever Beam, Parametric Toroid, Segmented Brain, Remeshed Lesion).
+2. Generating 1st-order linear tetrahedra (Tet4) with fTetWild (accepts imperfect surfaces, rebuilds them)
+   or gmsh (needs a clean, closed surface, keeps its triangles, reproducible).
 3. Generating 2nd-order quadratic tetrahedra (Tet10) with mid-edge nodes.
 4. Evaluating volumetric Jacobian quality and edge lengths.
 5. Exporting mesh assets for simulation.
@@ -14,12 +15,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import numpy as np
 import pyvista as pv
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from psierra.mesher import TetWildMesher
+from psierra.mesher import GmshMesher, TetWildMesher
 
 
 def parse_args() -> argparse.Namespace:
@@ -27,9 +29,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--geom",
         type=str,
-        choices=["beam", "toroid", "brain"],
+        choices=["beam", "toroid", "brain", "lesion", "brain_tumor"],
         default="beam",
-        help="Geometry to mesh: 'beam' (CAD), 'toroid' (parametric), or 'brain' (segmented STL) (default: beam)",
+        help="Geometry to mesh: 'beam' (CAD), 'toroid' (parametric), 'brain' (segmented STL), 'lesion' (remeshed STL), or 'brain_tumor' (remeshed STL with the lesion "
+        "inside; --mesher gmsh makes it a region) (default: beam)",
+    )
+    parser.add_argument(
+        "--mesher",
+        type=str,
+        choices=["tetwild", "gmsh"],
+        default="tetwild",
+        help="'tetwild' for imperfect surfaces, 'gmsh' for clean closed surfaces (default: tetwild)",
     )
     parser.add_argument(
         "--order",
@@ -63,6 +73,16 @@ def get_surface_geometry(geom: str, out_dir: Path) -> Path:
         if not p.exists():
             raise FileNotFoundError(f"Brain segmented STL file not found: {p}")
         return p
+    elif geom == "lesion":
+        p = Path("data/mrbraintumor1/scan/segmented/lesion_remeshed.stl")
+        if not p.exists():
+            raise FileNotFoundError(f"Lesion remeshed STL file not found: {p}")
+        return p
+    elif geom == "brain_tumor":
+        p = Path("data/mrbraintumor1/scan/segmented/brain_remeshed.stl")
+        if not p.exists():
+            raise FileNotFoundError(f"Brain remeshed STL file not found: {p}")
+        return p
     elif geom == "toroid":
         p = out_dir / "toroid_surface.stl"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -79,7 +99,7 @@ def main() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]Example 0103: Tetrahedral Mesh Generation ({args.geom.upper()})[/bold cyan]\n"
-            "[dim]Envelope-Constrained Tetrahedralization: Linear Tet4 & Quadratic Tet10[/dim]",
+            f"[dim]Mesher: {args.mesher} | Linear Tet4 & Quadratic Tet10[/dim]",
             title="[bold blue]project-sierra — Basics[/bold blue]",
             border_style="cyan",
         )
@@ -107,7 +127,10 @@ def main() -> None:
     for ord_val in orders:
         elem_name = "Tet4" if ord_val == 1 else "Tet10"
         console.print(f"  ▶ Generating [bold green]{elem_name}[/bold green] (order={ord_val})...")
-        mesher = TetWildMesher(order=ord_val, edge_length_fac=0.15, quiet=True)
+        if args.mesher == "gmsh":
+            mesher = GmshMesher(order=ord_val, embedded_regions=args.geom == "brain_tumor")
+        else:
+            mesher = TetWildMesher(order=ord_val, edge_length_fac=0.15, quiet=True)
         vmesh = mesher.generate(stl_path)
 
         out_vtk = out_dir / f"mesh_{elem_name.lower()}.vtk"
@@ -116,6 +139,11 @@ def main() -> None:
         results[elem_name] = (vmesh, qualities, out_vtk)
         console.print(f"    • Nodes / DOFs   : [green]{vmesh.n_nodes}[/green] ({vmesh.n_dofs} DOFs)")
         console.print(f"    • Elements       : [green]{vmesh.n_elements}[/green] {elem_name}")
+        if "Region" in vmesh.cell_data:
+            for region in np.unique(vmesh["Region"]):
+                cells = vmesh["Region"] == region
+                volume = vmesh.volumes[cells].sum()
+                console.print(f"    • Region {region}       : [green]{cells.sum()}[/green] elements, {volume:.1f} mm³")
         console.print(f"    • Saved Mesh to  : [cyan]{out_vtk}[/cyan]")
 
     # 3. Quality comparison

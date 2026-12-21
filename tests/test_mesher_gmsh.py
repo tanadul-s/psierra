@@ -1,0 +1,245 @@
+"""GmshMesher: preserved surface, volume, cavities, reproducibility, and rejected input."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import warnings
+from pathlib import Path
+
+import gmsh
+import numpy as np
+import pytest
+import pyvista as pv
+from scipy.spatial.transform import Rotation
+
+from psierra.mesh import SurfaceMesh, VolumetricMesh
+from psierra.mesher import GmshMesher, SurfaceReport, export_mesh
+
+BRAIN = Path("data/mrbraintumor1/scan/segmented/brain_remeshed.stl")  # contains the lesion surface
+LESION = Path("data/mrbraintumor1/scan/segmented/lesion_remeshed.stl")
+
+
+def make_surface(nodes: np.ndarray, faces: np.ndarray) -> SurfaceMesh:
+    return SurfaceMesh(pv.PolyData.from_regular_faces(np.asarray(nodes, dtype=np.float64), faces))
+
+
+@pytest.fixture(scope="module")
+def sphere() -> tuple[np.ndarray, np.ndarray]:
+    """Nodes and outward faces of a sphere of radius 10 in general position."""
+    mesh = pv.Sphere(radius=10.0, theta_resolution=16, phi_resolution=16).clean()
+    nodes = np.asarray(mesh.points, dtype=np.float64) @ Rotation.random(random_state=3).as_matrix().T
+    return nodes, np.asarray(mesh.regular_faces)
+
+
+def compute_enclosed_volume(nodes: np.ndarray, faces: np.ndarray) -> float:
+    """Divergence theorem on the surface alone, independent of the tetrahedra."""
+    tri = nodes[faces]
+    return float(np.einsum("ij,ij->", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6.0)
+
+
+def position_set(nodes: np.ndarray, faces: np.ndarray) -> set[frozenset[tuple[float, ...]]]:
+    return {frozenset(map(tuple, triangle)) for triangle in nodes[faces].tolist()}
+
+
+def test_patient_surface_is_kept_and_filled() -> None:
+    surface = SurfaceMesh(LESION)
+    vmesh = GmshMesher().generate(LESION)
+    assert vmesh.is_linear
+    assert vmesh.n_nodes > surface.n_nodes  # interior nodes were added
+    assert position_set(vmesh.surface.nodes, vmesh.surface.elements) == position_set(surface.nodes, surface.elements)
+    assert vmesh.volume == pytest.approx(compute_enclosed_volume(surface.nodes, surface.elements), rel=1e-9)
+    assert vmesh.compute_qualities("scaled_jacobian").min() > 0.0
+    x = vmesh.nodes[vmesh.elements]
+    assert np.all(np.linalg.det(x[:, 1:] - x[:, :1]) > 0.0)  # node order expected by the elements
+
+
+def test_surface_nodes_come_first_in_input_order(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    nodes, faces = sphere
+    vmesh = GmshMesher().generate(make_surface(nodes, faces))
+    assert np.array_equal(vmesh.nodes[: len(nodes)], nodes)
+
+
+def test_cavity_is_left_empty(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    nodes, faces = sphere
+    all_nodes, all_faces = np.vstack([nodes, 0.4 * nodes]), np.vstack([faces, faces[:, ::-1] + len(nodes)])
+    vmesh = GmshMesher().generate(make_surface(all_nodes, all_faces))
+    assert vmesh.volume == pytest.approx(compute_enclosed_volume(nodes, faces) * (1.0 - 0.4**3), rel=1e-9)
+    centroids = vmesh.nodes[vmesh.elements].mean(axis=1)
+    assert np.linalg.norm(centroids, axis=1).min() > 0.4 * 9.0
+
+
+def nest(sphere: tuple[np.ndarray, np.ndarray], parts: list[tuple[float, float, int]]) -> SurfaceMesh:
+    """Concentric or shifted copies of the sphere: (scale, shift along x, winding +1 or -1)."""
+    nodes, faces = sphere
+    all_nodes = np.vstack([scale * nodes + [shift, 0.0, 0.0] for scale, shift, _ in parts])
+    all_faces = np.vstack([faces[:, ::winding] + k * len(nodes) for k, (_, _, winding) in enumerate(parts)])
+    return make_surface(all_nodes, all_faces)
+
+
+def compute_region_volumes(vmesh: VolumetricMesh) -> np.ndarray:
+    return np.bincount(vmesh["Region"], weights=vmesh.volumes)
+
+
+def test_tumor_becomes_a_region_with_shared_interface() -> None:
+    brain, lesion = SurfaceMesh(BRAIN), SurfaceMesh(LESION)
+    vmesh = GmshMesher(embedded_regions=True).generate(BRAIN)
+    total = compute_enclosed_volume(brain.nodes, brain.elements)  # counts the lesion twice
+    lesion_volume = compute_enclosed_volume(lesion.nodes, lesion.elements)
+    assert compute_region_volumes(vmesh) == pytest.approx([total - 2.0 * lesion_volume, lesion_volume], rel=1e-9)
+
+    # The boundary of the tumor elements alone is the lesion surface, with the same coordinates
+    tumor = VolumetricMesh(vmesh.ugrid.extract_cells(vmesh["Region"] == 1))
+    assert position_set(tumor.surface.nodes, tumor.surface.elements) == position_set(lesion.nodes, lesion.elements)
+    # The outer boundary does not contain the interface, and no node exists twice
+    assert vmesh.surface.n_elements == brain.n_elements - lesion.n_elements
+    assert len(np.unique(vmesh.nodes, axis=0)) == vmesh.n_nodes
+    assert np.array_equal(vmesh.nodes[: brain.n_nodes], brain.nodes)
+
+
+def test_embedded_parts_need_the_option() -> None:
+    with pytest.raises(ValueError, match="embedded_regions=True"):
+        GmshMesher().generate(BRAIN)
+
+
+def test_regions_follow_input_order_and_nesting(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    unit = compute_enclosed_volume(*sphere)
+    mesher = GmshMesher(embedded_regions=True)
+    # Small region first, then the body, then a larger region
+    vmesh = mesher.generate(nest(sphere, [(0.2, -5.0, 1), (1.0, 0.0, 1), (0.3, 4.0, 1)]))
+    assert compute_region_volumes(vmesh) == pytest.approx([unit * (1 - 0.2**3 - 0.3**3), unit * 0.2**3, unit * 0.3**3])
+    # A core inside a region, and a cavity inside the core
+    vmesh = mesher.generate(nest(sphere, [(1.0, 0.0, 1), (0.7, 0.0, 1), (0.45, 0.0, 1), (0.2, 0.0, -1)]))
+    expected = [unit * (1 - 0.7**3), unit * (0.7**3 - 0.45**3), unit * (0.45**3 - 0.2**3)]
+    assert compute_region_volumes(vmesh) == pytest.approx(expected)
+    # Without nested parts everything is region 0
+    assert np.all(mesher.generate(make_surface(*sphere))["Region"] == 0)
+
+
+def test_node_order_does_not_have_to_follow_the_parts(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    surface = nest(sphere, [(1.0, 0.0, 1), (0.5, 0.0, 1)])
+    order = np.random.default_rng(0).permutation(surface.n_nodes)
+    nodes = surface.nodes[order]
+    vmesh = GmshMesher(embedded_regions=True).generate(make_surface(nodes, np.argsort(order)[surface.elements]))
+    assert np.array_equal(vmesh.nodes[: len(nodes)], nodes)
+
+
+def test_region_tags_survive_order_reordering_netgen_and_files(tmp_path: Path) -> None:
+    volumes = compute_region_volumes(GmshMesher(embedded_regions=True).generate(BRAIN))
+    for options in ({"order": 2}, {"reorder": True}, {"optimize_netgen": True, "max_edge_length": 8.0}):
+        vmesh = GmshMesher(embedded_regions=True, **options).generate(BRAIN)
+        assert compute_region_volumes(vmesh) == pytest.approx(volumes, rel=1e-9)
+    export_mesh(vmesh, tmp_path / "brain.vtu")
+    assert compute_region_volumes(VolumetricMesh(tmp_path / "brain.vtu")) == pytest.approx(volumes, rel=1e-9)
+
+
+def test_embedded_mode_still_refuses_faults(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    mesher = GmshMesher(embedded_regions=True)
+    with pytest.raises(ValueError, match="normals pointing into the solid"):
+        mesher.generate(nest(sphere, [(1.0, 0.0, -1), (0.5, 0.0, 1)]))
+    with pytest.raises(ValueError, match="normals pointing into the solid"):
+        mesher.generate(nest(sphere, [(1.0, 0.0, 1), (0.7, 0.0, -1), (0.4, 0.0, -1)]))
+    with pytest.raises(ValueError, match="2 separate bodies"):
+        mesher.generate(nest(sphere, [(1.0, 0.0, 1), (0.7, 0.0, -1), (0.4, 0.0, 1)]))
+    with pytest.raises(ValueError, match="intersecting"):
+        mesher.generate(nest(sphere, [(1.0, 0.0, 1), (0.5, 7.0, 1)]))
+
+
+def test_same_mesh_in_repeated_runs_and_new_processes() -> None:
+    script = (
+        "import hashlib, sys; from psierra.mesher import GmshMesher; "
+        "m = GmshMesher().generate(sys.argv[1]); "
+        "print(hashlib.sha256(m.nodes.tobytes() + m.elements.tobytes()).hexdigest())"
+    )
+    runs = [
+        subprocess.run([sys.executable, "-c", script, str(LESION)], capture_output=True, text=True, check=True)
+        for _ in range(2)
+    ]
+    assert runs[0].stdout.strip() and runs[0].stdout == runs[1].stdout
+    first, second = GmshMesher().generate(LESION), GmshMesher().generate(LESION)
+    assert np.array_equal(first.nodes, second.nodes) and np.array_equal(first.elements, second.elements)
+
+
+def test_max_edge_length_refines_the_interior_only(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    surface = make_surface(*sphere)
+    coarse, fine = GmshMesher().generate(surface), GmshMesher(max_edge_length=1.0).generate(surface)
+    assert fine.n_elements > 2 * coarse.n_elements
+    assert fine.surface.n_elements == surface.n_elements
+
+
+def test_netgen_improves_mean_quality() -> None:
+    plain, optimized = GmshMesher().generate(LESION), GmshMesher(optimize_netgen=True).generate(LESION)
+    assert optimized.compute_qualities().mean() > plain.compute_qualities().mean()
+
+
+def test_quadratic_and_reordered_meshes() -> None:
+    linear = GmshMesher().generate(LESION)
+    quadratic = GmshMesher(order=2).generate(LESION)
+    assert quadratic.is_quadratic
+    assert np.array_equal(quadratic.elements[:, :4], linear.elements)
+    reordered = GmshMesher(reorder=True).generate(LESION)
+    assert reordered.bandwidth < linear.bandwidth
+    assert reordered.volume == pytest.approx(linear.volume, rel=1e-12)
+
+
+def test_duplicate_nodes_are_merged(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    nodes, faces = sphere
+    soup = make_surface(nodes[faces].reshape(-1, 3), np.arange(3 * len(faces)).reshape(-1, 3))
+    vmesh = GmshMesher().generate(soup)
+    assert vmesh.surface.n_nodes == len(nodes)
+
+
+def test_faulty_surfaces_are_rejected(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    nodes, faces = sphere
+    n, mesher = len(nodes), GmshMesher()
+    with pytest.raises(ValueError, match="open edge"):
+        mesher.generate(make_surface(nodes, faces[1:]))
+    with pytest.raises(ValueError, match="normals pointing into the solid"):
+        mesher.generate(make_surface(nodes, faces[:, ::-1]))
+    with pytest.raises(ValueError, match="nested part"):
+        mesher.generate(make_surface(np.vstack([nodes, 0.4 * nodes]), np.vstack([faces, faces + n])))
+    with pytest.raises(ValueError, match="intersecting"):
+        mesher.generate(make_surface(np.vstack([nodes, nodes + [9.0, 0.1, 0.2]]), np.vstack([faces, faces + n])))
+    with pytest.raises(ValueError, match="2 separate bodies"):
+        mesher.generate(make_surface(np.vstack([nodes, nodes + [30.0, 0.0, 0.0]]), np.vstack([faces, faces + n])))
+    assert not gmsh.isInitialized()
+
+
+def test_volume_mesh_is_rejected(tmp_path: Path) -> None:
+    vmesh = GmshMesher().generate(LESION)
+    for source in (vmesh, export_mesh(vmesh, tmp_path / "volume.vtu")):
+        with pytest.raises(TypeError, match="expects a surface, got a volume mesh"):
+            GmshMesher().generate(source)  # type: ignore[arg-type]
+
+
+def test_thin_triangles_only_warn() -> None:
+    surface = VolumetricMesh(Path("data/bunny1/mesh/bunny1.vtk")).surface
+    assert len(SurfaceReport.from_surface(surface).thin_triangles) == 1
+    with pytest.warns(UserWarning, match="1 thin triangle"):
+        vmesh = GmshMesher().generate(surface)
+    assert vmesh.surface.n_elements == surface.n_elements
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        GmshMesher().generate(LESION)
+
+
+def test_open_gmsh_session_is_left_as_it_was() -> None:
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
+    try:
+        gmsh.model.add("user_model")
+        gmsh.option.setNumber("Mesh.MeshSizeMax", 7.0)
+        GmshMesher(max_edge_length=3.0).generate(LESION)
+        assert gmsh.isInitialized()
+        assert gmsh.model.getCurrent() == "user_model"
+        assert "psierra_surface_fill" not in gmsh.model.list()
+        assert gmsh.option.getNumber("Mesh.MeshSizeMax") == 7.0
+    finally:
+        gmsh.finalize()
+
+
+def test_invalid_parameters_raise() -> None:
+    with pytest.raises(ValueError, match="Order must be 1"):
+        GmshMesher(order=3)  # type: ignore[arg-type]
+    for length in (0.0, -1.0, np.inf):
+        with pytest.raises(ValueError, match="max_edge_length"):
+            GmshMesher(max_edge_length=length)

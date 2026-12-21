@@ -2,18 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import gmsh
 import numpy as np
 import pyvista as pv
-
-
-def is_gmsh_available() -> bool:
-    """Returns True if the 'gmsh' Python package is installed and importable."""
-    try:
-        import gmsh  # type: ignore[import-not-found]  # noqa: F401  (availability probe)
-
-        return True
-    except ImportError:
-        return False
 
 
 def read_step(
@@ -49,23 +40,12 @@ def read_step(
     -------
     FileNotFoundError
         If the given STEP file does not exist.
-    ImportError
-        If 'gmsh' is not installed in the Python environment.
     RuntimeError
         If CAD import or surface meshing fails.
     """
     path = Path(filepath)
     if not path.exists():
         raise FileNotFoundError(f"CAD STEP file not found: {path}")
-
-    if not is_gmsh_available():
-        raise ImportError(
-            f"Reading STEP/STP CAD files ({path.suffix}) requires the 'gmsh' library. "
-            "Please install it in your environment (e.g., 'pip install gmsh') or "
-            "export your CAD model as an STL surface mesh using your CAD software."
-        )
-
-    import gmsh  # type: ignore[import-not-found]
 
     was_initialized = gmsh.isInitialized()
     if not was_initialized:

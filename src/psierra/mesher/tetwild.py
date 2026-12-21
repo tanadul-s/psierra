@@ -8,21 +8,7 @@ import pyvista as pv
 
 from psierra.mesh.surface import SurfaceMesh
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.mesher.io import import_mesh, read_surface
-
-_VOLUME_CELL_TYPES = frozenset(
-    {
-        pv.CellType.TETRA,
-        pv.CellType.PYRAMID,
-        pv.CellType.WEDGE,
-        pv.CellType.VOXEL,
-        pv.CellType.HEXAHEDRON,
-        pv.CellType.QUADRATIC_TETRA,
-        pv.CellType.QUADRATIC_PYRAMID,
-        pv.CellType.QUADRATIC_WEDGE,
-        pv.CellType.QUADRATIC_HEXAHEDRON,
-    }
-)
+from psierra.mesher.io import extract_surface
 
 
 class TetWildMesher:
@@ -125,7 +111,7 @@ class TetWildMesher:
             If source is already a volume mesh. Use VolumetricMesh.to_quadratic() or to_linear()
             to change its element order, or pass VolumetricMesh.surface to mesh it again.
         """
-        surface = self._extract_surface(source)
+        surface = extract_surface(source)
 
         ugrid_tet4 = pytetwild.tetrahedralize_pv(
             surface,
@@ -156,35 +142,3 @@ class TetWildMesher:
             return vmesh.to_quadratic(reorder=self.reorder)
 
         return vmesh.reorder_nodes("rcm") if self.reorder else vmesh
-
-    def _extract_surface(self, source: Path | str | pv.PolyData | SurfaceMesh) -> pv.PolyData:
-        """Returns the source as a triangulated pv.PolyData surface and rejects volume meshes."""
-        if isinstance(source, (str, Path)):
-            path = Path(source)
-            # read_surface() would silently take the outer surface of a volume mesh file
-            if path.exists() and path.suffix.lower() in (".vtu", ".vtk", ".msh"):
-                self._reject_volume_mesh(import_mesh(path) if path.suffix.lower() == ".msh" else pv.read(str(path)))
-            return read_surface(path)
-
-        if isinstance(source, SurfaceMesh):
-            return source.polydata
-
-        if isinstance(source, pv.PolyData):
-            pdata = source.copy(deep=True)
-            if not pdata.is_all_triangles:
-                pdata = pdata.triangulate()
-            return pdata.clean()
-
-        self._reject_volume_mesh(source)
-        raise TypeError(f"Unsupported source type for tetrahedral generation: {type(source)}.")
-
-    @staticmethod
-    def _reject_volume_mesh(mesh: object) -> None:
-        """Raises TypeError if mesh contains volume cells."""
-        grid = mesh.ugrid if isinstance(mesh, VolumetricMesh) else mesh
-        if isinstance(grid, pv.UnstructuredGrid) and _VOLUME_CELL_TYPES & set(grid.cells_dict):
-            raise TypeError(
-                "TetWildMesher.generate() expects a surface, got a volume mesh. Use "
-                "VolumetricMesh.to_quadratic() or to_linear() to change the element order, or pass "
-                "VolumetricMesh.surface to mesh it again."
-            )

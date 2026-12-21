@@ -7,7 +7,23 @@ import meshio
 import numpy as np
 import pyvista as pv
 
+from psierra.mesh.surface import SurfaceMesh
+from psierra.mesh.volumetric import VolumetricMesh
 from psierra.mesher.cad import read_step
+
+_VOLUME_CELL_TYPES = frozenset(
+    {
+        pv.CellType.TETRA,
+        pv.CellType.PYRAMID,
+        pv.CellType.WEDGE,
+        pv.CellType.VOXEL,
+        pv.CellType.HEXAHEDRON,
+        pv.CellType.QUADRATIC_TETRA,
+        pv.CellType.QUADRATIC_PYRAMID,
+        pv.CellType.QUADRATIC_WEDGE,
+        pv.CellType.QUADRATIC_HEXAHEDRON,
+    }
+)
 
 
 def read_surface(
@@ -100,8 +116,6 @@ def export_mesh(
     Path
         Absolute path to the exported file.
     """
-    from psierra.mesh.volumetric import VolumetricMesh
-
     ugrid = mesh.ugrid if isinstance(mesh, VolumetricMesh) else mesh
     if not isinstance(ugrid, pv.UnstructuredGrid):
         raise TypeError(f"Expected pv.UnstructuredGrid or VolumetricMesh, got {type(mesh)}.")
@@ -194,3 +208,42 @@ def import_mesh(
     # Meshio backend
     m = meshio.read(str(path))
     return pv.from_meshio(m)
+
+
+def extract_surface(source: Path | str | pv.PolyData | SurfaceMesh) -> pv.PolyData:
+    """
+    Returns the input of a mesher as a triangulated surface.
+
+    Raises:
+    -------
+    TypeError
+        If source is a volume mesh (object or file) or another unsupported type.
+    """
+    if isinstance(source, (str, Path)):
+        path = Path(source)
+        # read_surface() would silently take the outer surface of a volume mesh file
+        if path.exists() and path.suffix.lower() in (".vtu", ".vtk", ".msh"):
+            _reject_volume_mesh(import_mesh(path) if path.suffix.lower() == ".msh" else pv.read(str(path)))
+        return read_surface(path)
+
+    if isinstance(source, SurfaceMesh):
+        return source.polydata
+
+    if isinstance(source, pv.PolyData):
+        pdata = source.copy(deep=True)
+        if not pdata.is_all_triangles:
+            pdata = pdata.triangulate()
+        return pdata.clean()
+
+    _reject_volume_mesh(source)
+    raise TypeError(f"Unsupported source type for tetrahedral generation: {type(source)}.")
+
+
+def _reject_volume_mesh(mesh: object) -> None:
+    """Raises TypeError if mesh contains volume cells."""
+    grid = mesh.ugrid if isinstance(mesh, VolumetricMesh) else mesh
+    if isinstance(grid, pv.UnstructuredGrid) and _VOLUME_CELL_TYPES & set(grid.cells_dict):
+        raise TypeError(
+            "The mesher expects a surface, got a volume mesh. Use VolumetricMesh.to_quadratic() or "
+            "to_linear() to change the element order, or pass VolumetricMesh.surface to mesh it again."
+        )

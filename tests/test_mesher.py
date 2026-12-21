@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+import gmsh
 import meshio
 import numpy as np
 import pytest
@@ -14,7 +15,6 @@ from psierra.mesher import (
     compute_tet10_connectivity_and_points,
     export_mesh,
     import_mesh,
-    is_gmsh_available,
     read_step,
     upgrade_tet4_to_tet10,
 )
@@ -204,15 +204,20 @@ class TestTetWildMesher:
             m = meshio.read(str(msh_path))
             assert any(cell_block.type == "tetra10" for cell_block in m.cells)
 
-    def test_step_reader_error_or_import(self) -> None:
-        # If gmsh is not installed, attempting to read a step file must raise an informative ImportError
-        with tempfile.TemporaryDirectory() as tmpdir:
-            dummy_step = Path(tmpdir) / "model.step"
-            dummy_step.write_text("ISO-10303-21; HEADER; ENDSEC; DATA; ENDSEC; END-ISO-10303-21;")
-
-            if not is_gmsh_available():
-                with pytest.raises(ImportError, match="requires the 'gmsh' library"):
-                    read_step(dummy_step)
+    def test_step_reader_meshes_a_box(self, tmp_path: Path) -> None:
+        step_path = tmp_path / "box.step"
+        gmsh.initialize(readConfigFiles=False, interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.model.occ.addBox(0.0, 0.0, 0.0, 10.0, 20.0, 30.0)
+            gmsh.model.occ.synchronize()
+            gmsh.write(str(step_path))
+        finally:
+            gmsh.finalize()
+        surface = read_step(step_path, mesh_size=5.0)
+        assert surface.n_open_edges == 0
+        assert np.isclose(surface.area, 2.0 * (10.0 * 20.0 + 20.0 * 30.0 + 30.0 * 10.0), rtol=1e-6)
+        assert np.allclose(surface.bounds, (0.0, 10.0, 0.0, 20.0, 0.0, 30.0), atol=1e-5)
 
     def test_pipeline_invalid_order_raises(self) -> None:
         with pytest.raises(ValueError, match="Order must be 1"):
