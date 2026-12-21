@@ -21,6 +21,7 @@ dependencies = [
     "trimesh",
     "pytetwild",
     "gmsh",
+    "pymeshlab",
 
     # Miscellaneous
     "pyyaml",
