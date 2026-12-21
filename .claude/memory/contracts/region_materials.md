@@ -43,10 +43,14 @@ J̄ then never couples two regions, and f_r and K_r can be assembled one region 
 mesh = GmshMesher(embedded_regions=True).generate(surface)   # cell_data["Region"]: 0 brain, 1 tumor
 brain = NeoHookean(brain_params)
 tumor = NeoHookean(tumor_params)
-domain = SolidDomain(mesh, material={0: brain, 1: tumor}, element=Tet4TotalLagrangian(brain))
+domain = SolidDomain(
+    mesh,
+    material={0: brain, 1: tumor},
+    element={0: Tet4TotalLagrangian(brain), 1: Tet4TotalLagrangian(tumor)},
+)
 ```
 
-`element` sets the formulation. For a mapping, the domain makes one shallow copy of it per region and gives each copy its region's material. The object passed in is not modified. With a single `Material` the behaviour is exactly as today.
+Same constructor as for one material, with a mapping (region tag → object) in place of each single object. The domain uses the given element objects as they are: no copies, no replaced materials. Each material appears twice, so the constructor checks that `element[tag].material is material[tag]` and raises otherwise (§4.3). With a single `Material` and `Element` the behaviour is exactly as today.
 
 ### 2.1 `VolumetricMesh`
 ```python
@@ -57,7 +61,8 @@ Tags already survive `copy`, `to_quadratic`, `to_linear`, `reorder_nodes` and `s
 
 ### 2.2 `SolidDomain`
 ```python
-def __init__(self, mesh: VolumetricMesh, material: Material | Mapping[int, Material], element: Element) -> None: ...
+def __init__(self, mesh: VolumetricMesh, material: Material | Mapping[int, Material],
+             element: Element | Mapping[int, Element]) -> None: ...
 
 @property
 def materials(self) -> dict[int, Material]: ...   # region tag -> material, also for a single material
@@ -124,6 +129,10 @@ Measured on a 48-element box on 2026-12-21. They affect single-material models t
 | A tag in the mesh has no material | `ValueError` listing the tags and their element counts |
 | A material is given for a tag not in the mesh | `ValueError` (usually a typo, or a mesh made without `embedded_regions`) |
 | Empty mapping, or non-integer tags | `ValueError` |
+| `material` and `element` have different tags, or only one of them is a mapping | `ValueError` |
+| `element[tag]` holds a different material object than `material[tag]` | `ValueError` naming the region |
+| Regions use different element classes | `ValueError` |
+| Two regions share one element object | `ValueError`: `Tet4Fbar` caches data per region. Sharing a material is allowed |
 | Single material on a tagged mesh | Allowed; `__repr__` shows that all regions share it |
 | `domain.material` or `domain.element` with several regions | `ValueError` pointing to `materials` / `element_at` |
 
@@ -163,7 +172,7 @@ Each phase ends with the full test suite. All single-material tests must pass un
 
 | # | Question | Proposal |
 |---|---|---|
-| D1 | Interface | `material={tag: material}`, one `element` for the formulation |
+| D1 | Interface | `material={tag: material}, element={tag: element}` in the normal constructor (chosen by the user, 2026-12-21) |
 | D2 | F-bar at the interface | Average inside each region only |
 | D3 | Single material on a tagged mesh | Allow it |
 | D4 | The three bugs | Fix them first, as phase 1 |
