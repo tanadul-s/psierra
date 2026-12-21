@@ -98,6 +98,8 @@ Contract: `.claude/memory/contracts/contact.md`. Theory: `docs/12`. The old stac
 - **Units**: mm–g–s everywhere (CLAUDE.md §2.3). The N–mm–MPa example 1102 once received a 2e4 force meant for µN–mm–Pa and zeroed every patch; F/E-based caches avoid such errors.
 - **Reaction Equilibrium**: Support reactions $R_p = K_{pf} u_f + K_{pp} u_p - F_p$ balance applied loads: $\sum R_p + \sum F_{ext} = 0$.
 - **gmsh settings that are easy to get wrong (2026-12-21, `mesher/gmsh.py`)**: HXT (`Mesh.Algorithm3D` = 10) gave better worst elements than the default Delaunay on the patient surfaces. HXT silently ignores `Mesh.OptimizeNetgen`; call `gmsh.model.mesh.optimize("Netgen")`. Set `Mesh.Renumber` = 0, or the surface nodes lose their input order.
+- **pymeshlab traps (measured in trial scripts, 2026-12-21; contract `surface_cleaning.md` §3.1)**: `selectedonly=True` in isotropic remeshing stays on for later calls in the same process, so the next call silently does nothing; pass every argument explicitly. A mesh from `current_mesh()` is invalid once its `MeshSet` is gone (Python crashes). `adaptive=True` had no effect.
+- **Repairing dirty surfaces (trials, same contract §3)**: deleting faulty triangles with one ring, closing the holes and remeshing fixed the CT skull and a damaged lesion without a rescue. Keeping feature edges (30°) also keeps slivers on segmented bone. Alpha wrapping and the TetWild boundary lose nested parts (the tumor); wrapping also enters holes wider than alpha. TriWild is a 2D mesher and cannot take a 3D surface.
 
 ---
 

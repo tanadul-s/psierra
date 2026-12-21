@@ -8,6 +8,7 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
 - **Loop 2** ([archive](archive/PLAN_LOOP2.md)): `Tet4Fbar`, viscoelasticity, HDF5 output and checkpoints, dynamic relaxation, hydrostatic CSF load; DEIM and contact-aware ECSW; Ogden and HGO materials; sensor fusion and interactive brain-shift examples. Its contact work was later replaced (see below).
 - **Loop 3, Phase 1 — contact rewrite** (signed off 2026-12-02; contract [`contracts/contact.md`](contracts/contact.md), theory `docs/12`): the old penalty/augmented-Lagrangian/mortar stack was deleted after an audit found its main claims false (OPINION §9). Replaced by IPC barrier and penalty obstacle potentials, CCD, `IncrementalPotentialSolver`, backward Euler dynamics, lagged smoothed friction, and `ReducedObstacleContact`. Reduced contact passes the 10 % full-order gate in 0905, 0906, 1102, 1104. Units unified to mm–g–s.
 - **Cleanup** (2026-12-05): "contact v2" naming removed; ruff formatting and linting adopted; agent rules unified in `CLAUDE.md`.
+- **Loop 3, Phase 2 — meshers and surface checks** (2026-12-21): `TetWildMesher` (dirty surfaces), `GmshMesher` (one clean closed surface; keeps its triangles, reproducible; `embedded_regions=True` turns nested parts such as a tumor into tagged regions with a shared interface), `SurfaceReport` (closed, oriented, self-intersections, smallest altitude / h̄; example 0106).
 
 ## 2. Phase 2 — real time, meshing, flagship
 
@@ -16,10 +17,16 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - The full-order assembly still loops over elements in Python; the same batched kernels would speed up snapshot generation and the gate runs.
   - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
   - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
-- [ ] **Meshing workflow** (discussion open, 2026-12-02): reproducible patient meshes (Slicer → MeshLab → gmsh), mesh manifests and multi-body booleans.
-  - `GmshMesher` done 2026-12-21: fills one clean closed surface, keeps its triangles, reproducible. `embedded_regions=True` turns nested parts (tumor) into tagged regions with a shared interface.
-  - Surface checks: `SurfaceReport` (closed, oriented, self-intersections, smallest altitude / h̄) done 2026-12-21, example 0106. Open: brain–skull clearance.
-  - `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
+- [ ] **Patient mesh pipeline**: Slicer STL → clean → `GmshMesher`, without manual MeshLab work.
+  - [ ] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](contracts/surface_cleaning.md), approved 2026-12-21, not started). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
+    - [ ] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature.
+    - [ ] 2. `SurfaceCleaner`: clean, remesh, check, local repair.
+    - [ ] 3. Refinement from curvature; rescue by wrapping or TetWild.
+    - [ ] 4. Example `0107_surface_cleaning.py` and docs.
+  - [ ] Brain–skull clearance check. `mrbraintumor1` overlaps by about 2 mm; this comes from the segmentation.
+  - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
+  - [ ] Booleans for several bodies (e.g. abdomen and aorta).
+  - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
 - [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, not started): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
   - [ ] 1. Fix three existing bugs, each with a regression test (contract §4.2): F-bar tangent in `CoupledSolidShellDomain`; viscoelastic stress output; stale geometry in `Tet4Fbar`.
   - [ ] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints.
