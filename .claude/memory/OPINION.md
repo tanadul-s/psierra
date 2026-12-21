@@ -29,6 +29,11 @@ Project rules (code style, roles, units, verification rules, example layout) are
 - **Symmetry**: Always exploit and preserve symmetry in $K$ and $M$ matrices.
 - **Element = energy + exact derivatives (2026-12-02).** Two 0401 failures that looked like solver problems were element tangents that were not the derivative of the force: `Tet4Corotational` used the warped $R K_0 R^T$ (2–11 % off; 7/20 steps), and `Tet4Fbar` had a force that was the gradient of nothing (0/20). Both are now potentials with FD-verified gradient and Hessian (CR: polar-decomposition derivative; F-bar: $\Pi = \sum V_e \Psi(\bar F_e)$ with nodal $\bar J$ coupling via sparse $M = CW$). Both converge 20/20 in 3–7 iterations. Before blaming Newton, FD-check the element at the failing state.
 - **SVK is not a large-compression material.** Its uniaxial stress peaks at stretch $1/\sqrt 3$; the 0401 beam has a genuine limit point near 74 % load (elements at the clamp corner reach stretch 0.20, $\lambda_{min}(K_{ff})$ falls toward 0; independent of step count). Report it, do not "fix" it in the solver.
+- **Several materials in one mesh (decided 2026-12-21, not implemented; contract `region_materials.md`)**: one element object per region, each with its own material. A composite material that selects by element index was rejected: the material methods for density, energy and small-strain stiffness take no index, so every element class would change. `Tet4Fbar` averages J inside each region only, because J may jump at a material interface.
+- **Three bugs the full suite does not catch (measured 2026-12-21, still open; contract `region_materials.md` §4.2)**, and what they teach:
+  - *Do not copy an assembly loop.* `CoupledSolidShellDomain` has its own solid tangent loop, which misses the F-bar coupling: tangent error 2.47 against finite differences. FD-check every domain and element combination, not only the element.
+  - *An optional index must not default to 0.* `Viscoelastic` uses the history of element 0 when `elem_index` is missing, so stress output is wrong (5 %) without an error.
+  - *Do not key a cache on object identity when the object can change.* `Tet4Fbar` checks `self._mesh is mesh`, so it keeps old geometry after `mesh.nodes` is replaced (stiffness 50 % wrong).
 
 ---
 
@@ -40,9 +45,9 @@ Contract: `.claude/memory/contracts/contact.md`. Theory: `docs/12`. The old stac
 - **Improved max approximator (Li et al. 2023)** needs every face altitude > d̂. A single sliver face breaks it (bunny: altitude 0.87 d̂ → example uses ρ_d = 0.08). Check the smallest altitude / h̄ of a surface before choosing ρ_d.
 - **Crossing tests need exact signs for coplanar pairs**: with plain float64 signs, `SurfaceContact` reported false crossings on 16 of 30 rotated boxes (fixed 2026-12-21, `contact/intersection.py`). Do not replace it with a tolerance-free float test.
 - **PSD projection per point, not per term**: per-term projection drops the negative improved-max terms (curvature 1.84× too large) and stalled Newton on the folding cuboid. `SurfaceContact._point_projected_hessian` projects the summed Hessian of each point (bucketed batched `eigh`).
-- **Dynamics**: backward Euler. Newmark β = 1/4 gains energy at stiff barrier impacts (up to 970 % drift); backward Euler is stable but dissipative (open: PLAN §2.5).
-- **Known open issues**: energy-only line-search acceptance can raise the residual (1.13×, 1.89× measured; documented exception); dynamic relaxation does not converge with barrier contact (PLAN §2.6); 0804 Hertz (Tet10 default): force from δ +4.9 %, contact radius +0.7 %; Tet4 (`--order 1`) is ~25 % stiff (+27 % force).
-- **Nondeterministic meshes break reproducibility**: fTetWild (pytetwild) gives different meshes run to run even with one thread; 0806 converged 5/11 or 11/11 depending on the run. Benchmarks use structured or stored meshes.
+- **Dynamics**: backward Euler. Newmark β = 1/4 gains energy at stiff barrier impacts (up to 970 % drift); backward Euler is stable but dissipative (open: PLAN §4.1).
+- **Known open issues**: energy-only line-search acceptance can raise the residual (1.13×, 1.89× measured; documented exception); dynamic relaxation does not converge with barrier contact (PLAN §4.2); 0804 Hertz (Tet10 default): force from δ +4.9 %, contact radius +0.7 %; Tet4 (`--order 1`) is ~25 % stiff (+27 % force).
+- **Nondeterministic meshes break reproducibility**: fTetWild (pytetwild) gives different meshes run to run even with one thread; 0806 converged 5/11 or 11/11 depending on the run. Benchmarks use structured or stored meshes. `GmshMesher` (one thread, fixed seed) gives the same mesh in repeated runs (tested), but needs a clean closed surface.
 
 ## 5. Model Order Reduction (MOR) Consensus
 
@@ -92,6 +97,7 @@ Contract: `.claude/memory/contracts/contact.md`. Theory: `docs/12`. The old stac
 - **Floating-point Rigid Modes**: For high stiffness ($E \sim 10^{11}$ Pa), unconstrained zero eigenvalues from `eigvalsh(K)` evaluate to $\sim 10^{-5}$, which is exact IEEE 754 float64 machine epsilon ($\sim 10^{-16}$) relative to $\|K\|$. Always check relative to $\|K\|$.
 - **Units**: mm–g–s everywhere (CLAUDE.md §2.3). The N–mm–MPa example 1102 once received a 2e4 force meant for µN–mm–Pa and zeroed every patch; F/E-based caches avoid such errors.
 - **Reaction Equilibrium**: Support reactions $R_p = K_{pf} u_f + K_{pp} u_p - F_p$ balance applied loads: $\sum R_p + \sum F_{ext} = 0$.
+- **gmsh settings that are easy to get wrong (2026-12-21, `mesher/gmsh.py`)**: HXT (`Mesh.Algorithm3D` = 10) gave better worst elements than the default Delaunay on the patient surfaces. HXT silently ignores `Mesh.OptimizeNetgen`; call `gmsh.model.mesh.optimize("Netgen")`. Set `Mesh.Renumber` = 0, or the surface nodes lose their input order.
 
 ---
 

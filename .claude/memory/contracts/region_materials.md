@@ -1,6 +1,6 @@
 # Contract: One Material per Region
 
-Status: **DRAFT, awaiting approval** (2026-12-21). Nothing is implemented.
+Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Nothing is implemented yet; the user starts each phase. D5 is open and is only needed for phase 4.
 Scope: `src/psierra/domain/`, `mesh/volumetric.py`, `element/tet4_fbar.py`, `hyperreduction/`, `inverse/stress_free.py`.
 
 ---
@@ -113,7 +113,7 @@ The buoyancy shortcut that takes `solid_density` is valid for a single density o
 - One material: checkpoint keys stay `Q`, `S0_prev`, so old files still load. Several: `region<tag>_Q`, and so on. A material shared by several regions is stored under its lowest tag. Missing or unknown region keys raise on load.
 
 ### 4.2 Existing bugs in the same code
-Measured on a 48-element box on 2026-12-21. They affect single-material models too.
+Measured on a 48-element box on 2026-12-21. They affect single-material models too. No test covers them yet: the full suite passed with all three present.
 
 | Bug | Evidence | Fix |
 |---|---|---|
@@ -159,7 +159,7 @@ Written by the `tester` role, not by the author of the code.
 
 ## 6. Phases
 
-1. **Fix the three bugs** (§4.2) with regression tests. Useful even if the rest is not approved.
+1. **Fix the three bugs** (§4.2) with regression tests.
 2. **Core**: `regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history. Tests 1–8, 10, 12.
 3. **Reduced and inverse models**: ECSW, DEIM, contact-aware ECSW, stress-free. Tests 9, 11.
 4. **Example and docs**: `0403_brain_tumor.py` (brain and tumor under gravity, compared with a homogeneous brain), `docs/05`.
@@ -168,12 +168,14 @@ Each phase ends with the full test suite. All single-material tests must pass un
 
 ---
 
-## 7. Decisions for approval
+## 7. Decisions
 
-| # | Question | Proposal |
+D1–D4 approved on 2026-12-21.
+
+| # | Question | Decision |
 |---|---|---|
-| D1 | Interface | `material={tag: material}, element={tag: element}` in the normal constructor (chosen by the user, 2026-12-21) |
+| D1 | Interface | `material={tag: material}, element={tag: element}` in the normal constructor. The user chose this over one placeholder element and over a separate `from_regions` constructor |
 | D2 | F-bar at the interface | Average inside each region only |
 | D3 | Single material on a tagged mesh | Allow it |
 | D4 | The three bugs | Fix them first, as phase 1 |
-| D5 | Tumor stiffness and density in example 0403 | Needed from the user, with a source; the library gets no default |
+| D5 | Tumor stiffness and density in example 0403 | **Open.** Needed from the user, with a source; the library gets no default |
