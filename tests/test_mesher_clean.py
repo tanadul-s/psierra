@@ -19,6 +19,7 @@ Distances to the true sphere are radial: d(x, sphere) = | |x| - R |.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import pyvista as pv
+from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
 from psierra.mesh import SurfaceMesh, VolumetricMesh
@@ -1304,3 +1306,202 @@ def test_valid_phase3_parameters_are_accepted() -> None:
     assert SurfaceCleaner(2.0).refined_edge_length is None
     for rescue in (None, "wrap", "tetwild"):
         assert SurfaceCleaner(2.0, rescue=rescue).rescue == rescue
+
+
+# --- after the fixes: refinement from the input, local repair, neck fallback, fragments ----------
+
+
+def test_unselected_regions_after_refinement_stay_on_the_input(
+    cylinder_input: SurfaceMesh, cylinder_plain: CleaningResult
+) -> None:
+    """
+    n = 12 refines only the rims of the capped cylinder (R = 5, L = 1). The lateral surface is
+    remeshed to L_r and coarsened back to L; the coarsening projects onto the L_r remesh, whose
+    nodes lie on the input (a 120-gon prism, nodes on the cylinder, depth delta_in = R (1 - cos(pi/120))).
+    So lateral nodes are within delta_in + (4 L_r / 3)^2 / (6R) of the cylinder (sagitta of an L_r
+    facet across the curvature), and cap nodes exactly on their planes. The plain run keeps delta_in.
+    """
+    radius, edge, L_r = 5.0, 1.0, 0.5
+    delta_in = radius * (1.0 - np.cos(np.pi / 120))
+    result = SurfaceCleaner(edge, feature_angle=30.0, elements_per_circle=12).clean(cylinder_input)
+    for surface, bound in (
+        (cylinder_plain.surface, delta_in + 1e-9),
+        (result.surface, delta_in + (4.0 * L_r / 3.0) ** 2 / (6.0 * radius)),
+    ):
+        x = surface.nodes
+        r = np.hypot(x[:, 0], x[:, 1])
+        lateral = (x[:, 2] > 2.0) & (x[:, 2] < 18.0)
+        cap = r < 4.0
+        assert np.abs(r[lateral] - radius).max() <= bound
+        assert np.all(np.isclose(x[cap, 2], 0.0, atol=1e-9) | np.isclose(x[cap, 2], 20.0, atol=1e-9))
+    # The unselected lateral surface is back at L
+    edges, length = edge_lengths(result.surface.nodes, result.surface.elements)
+    region = cylinder_regions(0.5 * (result.surface.nodes[edges[:, 0]] + result.surface.nodes[edges[:, 1]]))
+    assert abs(np.median(length[region["lateral"]]) / edge - 1.0) <= 0.15
+
+
+def pre_repair_state(source: SurfaceMesh, **kwargs: object) -> SurfaceCleaningError:
+    """
+    The surface just before the first local repair. With max_repairs = 0 the cleaner runs the same
+    deterministic steps 1-4 and raises with that surface and its report (§2), so this is exactly
+    the state the run with repairs starts its first repair from.
+    """
+    with pytest.raises(SurfaceCleaningError, match="after 0 local repair") as caught:
+        SurfaceCleaner(L, max_repairs=0, **kwargs).clean(source)
+    return caught.value
+
+
+@pytest.mark.parametrize("n", [None, 100])
+@pytest.mark.parametrize("seed", [7, 1, 2, 3])
+def test_local_repair_does_not_move_the_surface_away_from_the_faults(seed: int, n: int | None) -> None:
+    """
+    One repair deletes the faulty triangles and the triangles sharing a node with them (reach
+    <= 2 * 4L/3 from a faulty centroid), and remeshes the triangles with centroid within 2 L of a
+    deleted centroid; their nodes lie within another 4L/3. Nodes farther than 2 * 4L/3 + 2L + 4L/3 = 6 L
+    from every faulty triangle must be the nodes of the pre-repair surface, to round-off.
+    """
+    source = make_surface(*add_crossing_sheet(*make_sphere(seed)))
+    before = pre_repair_state(source, elements_per_circle=n)
+    cleaner = SurfaceCleaner(L, elements_per_circle=n)
+    result = cleaner.clean(source)
+    assert result.n_repairs == 1
+    bx, bf = before.surface.nodes, before.surface.elements
+    faulty = cleaner._faulty_triangles(bf, before.report)
+    assert len(faulty) > 0
+    fault_centres = bx[bf[faulty]].mean(axis=1)
+    reach = 6.0 * L
+    ax = result.surface.nodes
+    far_after = cKDTree(fault_centres).query(ax)[0] > reach
+    far_before = cKDTree(fault_centres).query(bx)[0] > reach
+    assert far_after.sum() > 0.5 * len(ax)
+    assert far_after.sum() == far_before.sum()
+    d_after, _ = cKDTree(bx).query(ax[far_after])
+    d_before, _ = cKDTree(ax).query(bx[far_before])
+    assert d_after.max() <= 1e-12 and d_before.max() <= 1e-12
+
+
+def prism_tube(n_rings: int) -> tuple[np.ndarray, np.ndarray]:
+    """Closed tube with a triangular cross-section (unit edges), rings 1 apart, one triangle per cap."""
+    angle = np.arange(3) * 2.0 * np.pi / 3.0
+    ring = np.column_stack([np.cos(angle), np.sin(angle)]) / np.sqrt(3.0)
+    nodes = np.vstack([np.column_stack([ring, np.full(3, float(z))]) for z in range(n_rings)])
+    faces = []
+    for j in range(n_rings - 1):
+        for i in range(3):
+            a, b = 3 * j + i, 3 * j + (i + 1) % 3
+            faces += [[a, b, b + 3], [a, b + 3, a + 3]]
+    faces += [[0, 2, 1], [3 * (n_rings - 1), 3 * (n_rings - 1) + 1, 3 * (n_rings - 1) + 2]]
+    faces = np.array(faces)
+    assert signed_volume(nodes, faces) > 0.0
+    return nodes, faces
+
+
+def test_delete_with_ring_falls_back_on_a_thin_neck() -> None:
+    """
+    On a tube of three triangles around, the ring of a lateral triangle cuts the tube in two (checked
+    here on the faces). Then only the faulty triangle may be deleted (§1 step 5 must not split a part).
+    An end-to-end case is not built: the faults are found after the remesh at L, and a fault that
+    survives that remesh on a neck of a few triangles cannot be placed deterministically.
+    """
+    nodes, faces = prism_tube(12)
+    faulty = 6 * 5 + 2  # a lateral triangle in the middle
+    report = SurfaceReport.from_surface(make_surface(nodes, faces))
+    report = dataclasses.replace(
+        report,
+        thin_triangles=np.array([faulty]),
+        intersecting_triangles=np.empty(0, dtype=np.int64),
+        open_edges=np.empty((0, 2), dtype=np.int64),
+        nonmanifold_edges=np.empty((0, 2), dtype=np.int64),
+        misoriented_edges=np.empty((0, 2), dtype=np.int64),
+    )
+    ring = np.isin(faces, faces[faulty]).any(axis=1)
+    assert SurfaceParts.compute_labels(faces[~ring])[0].max() + 1 == 2  # the ring would cut the tube
+
+    _, kept, deleted = SurfaceCleaner(0.5)._delete_with_ring(nodes, faces, report)
+
+    assert len(kept) == len(faces) - 1 and len(deleted) == 1
+    assert np.allclose(deleted[0], nodes[faces[faulty]].mean(axis=0))
+    assert SurfaceParts.compute_labels(kept)[0].max() == 0
+
+
+def test_delete_with_ring_deletes_the_ring_where_it_does_not_cut(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    nodes, faces = sphere
+    faulty = 100
+    report = dataclasses.replace(
+        SurfaceReport.from_surface(make_surface(nodes, faces)), thin_triangles=np.array([faulty])
+    )
+    ring = np.isin(faces, faces[faulty]).any(axis=1)
+    _, kept, deleted = SurfaceCleaner(L)._delete_with_ring(nodes, faces, report)
+    assert len(kept) == len(faces) - ring.sum() and len(deleted) == ring.sum() > 6
+
+
+def tetrahedron(edge: float, centre: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Regular outward tetrahedron, area sqrt(3) edge^2."""
+    nodes = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], dtype=float) * edge / (2 * np.sqrt(2.0))
+    faces = np.array([[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]])
+    if signed_volume(nodes, faces) < 0.0:
+        faces = faces[:, ::-1]
+    return nodes + centre, faces
+
+
+@pytest.mark.parametrize(("edge", "dropped"), [(0.5, True), (1.0, True), (1.2, False), (2.0, False)])
+def test_fragments_below_two_L_squared_are_dropped_after_repair(
+    sphere: tuple[np.ndarray, np.ndarray], edge: float, dropped: bool
+) -> None:
+    """
+    A repair pass drops parts of area < 2 L^2 (sqrt(3) e^2: 0.43, 1.73 | 2.49, 6.9 L^2) within 2 L of
+    the deleted triangles; the first pass, and a repair pass elsewhere, keep them.
+    """
+    nodes, faces = sphere
+    t_nodes, t_faces = tetrahedron(edge, np.array([3.0 * R, 0.0, 0.0]))
+    x, f = np.vstack([nodes, t_nodes]), np.vstack([faces, t_faces + len(nodes)])
+    cleaner = SurfaceCleaner(L)
+    _, kept_first = cleaner._clean(x, f, deleted=None)
+    _, kept_repair = cleaner._clean(x, f, deleted=t_nodes.mean(axis=0, keepdims=True))
+    _, kept_elsewhere = cleaner._clean(x, f, deleted=np.array([[-R, 0.0, 0.0]]))
+    assert len(kept_first) == len(f)
+    assert len(kept_repair) == len(f) - (4 if dropped else 0)
+    assert len(kept_elsewhere) == len(f)
+
+
+@pytest.mark.parametrize("edge", [0.05, 0.5])
+def test_small_input_part_still_raises_with_a_repair(sphere: tuple[np.ndarray, np.ndarray], edge: float) -> None:
+    """A tiny input part lost (here in a run that also needs a repair) is reported, not dropped silently."""
+    nodes, faces = add_crossing_sheet(*sphere)
+    t_nodes, t_faces = tetrahedron(edge, np.array([3.0 * R, 0.0, 0.0]))
+    source = make_surface(np.vstack([nodes, t_nodes]), np.vstack([faces, t_faces + len(nodes)]))
+    with pytest.raises(SurfaceCleaningError, match="disappeared, merged or split"):
+        SurfaceCleaner(L).clean(source)
+
+
+def test_a_repair_elsewhere_does_not_remove_a_part_the_plain_run_keeps(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    A tetrahedron of edge 2 L beside the sphere is kept by the run without damage. A crossing sheet
+    30 mm away needs a local repair; a local repair must not change parts far from the faults
+    (§1 step 5), so the result must still have both parts.
+    """
+    t_nodes, t_faces = tetrahedron(2.0 * L, np.array([3.0 * R, 0.0, 0.0]))
+    clean_nodes, clean_faces = sphere
+    plain = SurfaceCleaner(L).clean(
+        make_surface(np.vstack([clean_nodes, t_nodes]), np.vstack([clean_faces, t_faces + len(clean_nodes)]))
+    )
+    assert len(SurfaceParts.from_arrays(plain.surface.nodes, plain.surface.elements).volume) == 2
+    nodes, faces = add_crossing_sheet(*sphere)
+    result = SurfaceCleaner(L).clean(
+        make_surface(np.vstack([nodes, t_nodes]), np.vstack([faces, t_faces + len(nodes)]))
+    )
+    assert result.n_repairs >= 1
+    assert len(SurfaceParts.from_arrays(result.surface.nodes, result.surface.elements).volume) == 2
+
+
+@pytest.mark.parametrize(
+    ("hole_radius", "n_holes"), [(3.0, 3), (4.0, 1), (4.0, 3), (6.0, 1), (6.0, 3), (7.0, 1), (7.0, 3)]
+)
+def test_wrap_through_wide_holes_reports_the_thickness(
+    fine_sphere_mesh: tuple[np.ndarray, np.ndarray], hole_radius: float, n_holes: int
+) -> None:
+    """The thickness check runs on the wrap itself, before cleaning can fail on the shell first."""
+    nodes, faces = fine_sphere_mesh
+    source = make_surface(nodes, round_holes(nodes, faces, hole_radius, n_holes))
+    with pytest.raises(SurfaceCleaningError, match=r"mean thickness 3\|V\|/A = [0-9.]+, less than edge_length=2"):
+        SurfaceCleaner(2.0, max_hole_edges=20, rescue="wrap").clean(source)

@@ -18,18 +18,25 @@ Pipeline (contract `.claude/memory/contracts/surface_cleaning.md` §1):
 
        κ L > 2π / n,     κ = |H| + sqrt(max(H^2 - K, 0))      (`SurfaceCurvature`)
 
-   are remeshed to `refined_edge_length` L_r. On a sharp edge the discrete κ grows like 1/L, so
-   sharp edges are refined too.
+   are remeshed to `refined_edge_length` L_r. The selection is made on the remesh at L; then the
+   cleaned surface is remeshed to L_r and the triangles outside the selection are coarsened back
+   to L, so that refined nodes are projected onto the input and not onto the coarse facets. On a
+   sharp edge the discrete κ grows like 1/L, so sharp edges are refined too.
 4. Check with `SurfaceReport`.
-5. Local repair: the faulty triangles and every triangle sharing a node with them are deleted,
-   then steps 1-3 run again with 3 remeshing iterations. This is the manual "delete, close the
+5. Local repair: the faulty triangles and every triangle sharing a node with them are deleted
+   (only the faulty ones if the ring would cut a part in two), step 1 closes the hole and drops
+   parts of area below 2 L^2 within 2 L of the deleted triangles (fragments the repair broke
+   off), and the
+   patch within 2 L of the deleted triangles is remeshed with 3 iterations (to L_r where step 3
+   selects it). The rest of the surface does not move. This is the manual "delete, close the
    hole" step.
 6. Rescue (optional, only if steps 1-5 fail): the input is replaced by a new closed surface and
    steps 1-5 run on it. "wrap": alpha wrapping with alpha = L and offset 0.05 L (Portaneri et al.
    2022); holes wider than alpha let the wrap enter the body. "tetwild": the boundary of a
    `TetWildMesher` mesh with edge length L; slow and not repeatable. Both lose nested parts, so a
    rescue refuses an input with more than one part. A rescued body with mean thickness
-   3|V|/A < L is refused: it is the shell a wrap leaves when it enters the body.
+   3|V|/A < L, before or after steps 1-5, is refused: it is the shell a wrap leaves when it
+   enters the body.
 
 The surface moves. The result reports by how much, as the distance from each node of the input
 to the result and from each node of the result to the input:
@@ -78,6 +85,7 @@ _SURFACE_DISTANCE_RATIO = 0.25  # largest distance a remeshing step may move the
 _REMESH_ITERATIONS, _REPAIR_ITERATIONS = 10, 3
 _VOLUME_WARNING = 0.1  # relative volume change that gives a warning
 _WRAP_OFFSET_RATIO = 0.05  # alpha-wrap offset / L
+_FRAGMENT_AREA_RATIO = 2.0  # parts smaller than this x L^2 after a repair pass are dropped
 
 
 class SurfaceCleaningError(ValueError):
@@ -156,7 +164,7 @@ class SurfaceCleaner:
 
     Every length is derived from the target edge length L, so the result scales with the input:
     vertices closer than 0.01 L are merged, and a remeshing step may move the surface by at most
-    0.25 L from the cleaned input.
+    0.25 of its target length (L, or L_r where refined) from the surface it is given.
 
     Limitations:
     - A surface with several separate bodies stays one; `GmshMesher` refuses it. A separate open
@@ -297,8 +305,9 @@ class SurfaceCleaner:
             rescue = self.rescue
             try:
                 nodes, faces = self._compute_rescue(merged_nodes, merged_faces)
+                self._raise_if_shell(nodes, faces)  # before cleaning, which can fail on a shell first
                 nodes, faces, n_repairs, report = self._clean_and_repair(nodes, faces, reference)
-                self._raise_if_shell(nodes, faces, report)
+                self._raise_if_shell(nodes, faces)
             except SurfaceCleaningError as second:
                 raise SurfaceCleaningError(
                     f"Cleaning failed ({error}), and again after the {rescue!r} rescue: {second}",
@@ -361,10 +370,15 @@ class SurfaceCleaner:
     def _clean_and_repair(
         self, nodes: np.ndarray, faces: np.ndarray, reference: tuple[np.ndarray, np.ndarray, np.ndarray]
     ) -> tuple[np.ndarray, np.ndarray, int, SurfaceReport]:
-        """Steps 1-5 on (nodes, faces); parts are matched to `reference` (nodes, faces, part label)."""
-        nodes, faces = self._clean(nodes, faces, after_repair=False)
-        nodes, faces = self._remesh(nodes, faces, _REMESH_ITERATIONS)
-        nodes, faces = self._refine(nodes, faces, _REMESH_ITERATIONS)
+        """
+        Steps 1-5 on (nodes, faces); parts are matched to `reference` (nodes, faces, part label).
+
+        A local repair remeshes only the patch within 2 L of the deleted triangles: remeshing
+        projects onto the mesh it is given, so remeshing the whole surface again would move it
+        away from the input a little with every repair.
+        """
+        nodes, faces = self._clean(nodes, faces, deleted=None)
+        nodes, faces = self._refine(nodes, faces, self._remesh(nodes, faces, _REMESH_ITERATIONS))
         n_repairs = 0
         while True:
             nodes, faces = self._match_parts(nodes, faces, *reference)
@@ -372,13 +386,23 @@ class SurfaceCleaner:
             if report.passed:
                 return nodes, faces, n_repairs, report
             self._raise_if_unrepairable(nodes, faces, report, n_repairs)
-            nodes, faces = self._delete_with_ring(nodes, faces, report)
-            nodes, faces = self._clean(nodes, faces, after_repair=True)
-            nodes, faces = self._remesh(nodes, faces, _REPAIR_ITERATIONS)
-            nodes, faces = self._refine(nodes, faces, _REPAIR_ITERATIONS)
+            nodes, faces, deleted = self._delete_with_ring(nodes, faces, report)
+            nodes, faces = self._clean(nodes, faces, deleted=deleted)
+            nodes, faces = self._remesh(nodes, faces, _REPAIR_ITERATIONS, selected=self._near(nodes, faces, deleted))
+            if self.elements_per_circle is not None:
+                selected = self._select_refined(nodes, faces) & self._near(nodes, faces, deleted)
+                if selected.any():
+                    nodes, faces = self._remesh(
+                        nodes, faces, _REPAIR_ITERATIONS, target=self.refined_edge_length, selected=selected
+                    )
             n_repairs += 1
 
-    def _raise_if_shell(self, nodes: np.ndarray, faces: np.ndarray, report: SurfaceReport) -> None:
+    def _near(self, nodes: np.ndarray, faces: np.ndarray, points: np.ndarray) -> np.ndarray:
+        """Mask (F,) of the triangles whose centroid lies within 2 L of one of `points`."""
+        distance, _ = cKDTree(points).query(nodes[faces].mean(axis=1), distance_upper_bound=2.0 * self.edge_length)
+        return np.isfinite(distance)
+
+    def _raise_if_shell(self, nodes: np.ndarray, faces: np.ndarray) -> None:
         """
         Raises if the rescued body is thinner than L on average: mean thickness t = 3 |V| / A, which
         is R for a sphere and 1.5 r for a long tube. A wrap that entered through holes wider than
@@ -397,7 +421,7 @@ class SurfaceCleaner:
                     else ""
                 ),
                 _to_surface(nodes, faces),
-                report,
+                SurfaceReport.from_surface(_to_surface(nodes, faces), embedded_regions=self.embedded_regions),
             )
 
     def _compute_rescue(self, nodes: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -423,9 +447,10 @@ class SurfaceCleaner:
         ms.meshing_remove_unreferenced_vertices()
         return _arrays(ms)
 
-    def _clean(self, nodes: np.ndarray, faces: np.ndarray, after_repair: bool) -> tuple[np.ndarray, np.ndarray]:
+    def _clean(self, nodes: np.ndarray, faces: np.ndarray, deleted: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
         """
-        Step 1: topological cleaning, hole closing and orientation. Raises if a hole with more than
+        Step 1: topological cleaning, hole closing and orientation. In a repair pass, `deleted` holds
+        the centroids (D, 3) of the deleted triangles; None in the first pass. Raises if a hole with more than
         `max_hole_edges` edges is left. Holes are counted here, before remeshing changes their
         border: on the input at its own resolution, or after the deletion of a local repair.
         """
@@ -449,11 +474,22 @@ class SurfaceCleaner:
         ms.meshing_remove_unreferenced_vertices()
         ms.meshing_re_orient_faces_coherently()
         nodes, faces = _arrays(ms)
+        if deleted is not None:
+            # Fragments of a few triangles that this repair broke off: small parts with a triangle
+            # within 2 L of the deleted ones. Parts elsewhere are left alone, and an input part this
+            # small is still reported by _match_parts as disappeared
+            label = SurfaceParts.compute_labels(faces)[0]
+            tri = nodes[faces]
+            area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2.0
+            small = np.bincount(label, weights=area) < _FRAGMENT_AREA_RATIO * self.edge_length**2
+            touched = np.zeros(len(small), dtype=bool)
+            touched[label[self._near(nodes, faces, deleted)]] = True
+            faces = faces[~(small & touched)[label]]
         hole_size = _hole_sizes(_open_edges(faces))
         if np.any(hole_size > self.max_hole_edges):
             surface = _to_surface(nodes, faces)
             report = SurfaceReport.from_surface(surface, embedded_regions=self.embedded_regions)
-            where = "local repair opened" if after_repair else "the surface has"
+            where = "local repair opened" if deleted is not None else "the surface has"
             raise SurfaceCleaningError(
                 f"After hole closing, {where} a hole with {hole_size.max()} edges, more than max_hole_edges="
                 f"{self.max_hole_edges}; it stays open. Faults: " + "; ".join(report.issues) + ".",
@@ -495,12 +531,23 @@ class SurfaceCleaner:
         ms.meshing_remove_unreferenced_vertices()
         return _arrays(ms)
 
-    def _refine(self, nodes: np.ndarray, faces: np.ndarray, iterations: int) -> tuple[np.ndarray, np.ndarray]:
-        """Step 3: remeshes the triangles selected by curvature to L_r."""
-        selected = self._select_refined(nodes, faces)
+    def _refine(
+        self, nodes: np.ndarray, faces: np.ndarray, coarse: tuple[np.ndarray, np.ndarray]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Step 3. The triangles to refine are selected on the remesh at L (`coarse`): curvature at
+        the scale L, not the noise of the input. Then the cleaned input (nodes, faces) is remeshed
+        to L_r, so the refined nodes are projected onto the input and not onto the coarse facets,
+        and the triangles away from the selection are coarsened back to L. Returns `coarse` if
+        nothing is selected.
+        """
+        selected = self._select_refined(*coarse)
         if not selected.any():
-            return nodes, faces
-        return self._remesh(nodes, faces, iterations, target=self.refined_edge_length, selected=selected)
+            return coarse
+        fine_nodes, fine_faces = self._remesh(nodes, faces, _REMESH_ITERATIONS, target=self.refined_edge_length)
+        coarse_nodes, coarse_faces = coarse
+        _, nearest = cKDTree(coarse_nodes[coarse_faces].mean(axis=1)).query(fine_nodes[fine_faces].mean(axis=1))
+        return self._remesh(fine_nodes, fine_faces, _REMESH_ITERATIONS, selected=~selected[nearest])
 
     def _match_parts(
         self,
@@ -585,11 +632,19 @@ class SurfaceCleaner:
 
     def _delete_with_ring(
         self, nodes: np.ndarray, faces: np.ndarray, report: SurfaceReport
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Deletes the faulty triangles and every triangle sharing a node with them."""
-        faulty_nodes = np.unique(faces[self._faulty_triangles(faces, report)])
-        keep = ~np.isin(faces, faulty_nodes).any(axis=1)
-        return nodes, faces[keep]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Deletes the faulty triangles and every triangle sharing a node with them. If deleting the
+        ring would cut a part in two (a thin neck), only the faulty triangles are deleted. Returns
+        the nodes, the remaining faces and the centroids (D, 3) of the deleted triangles.
+        """
+        faulty = self._faulty_triangles(faces, report)
+        delete = np.isin(faces, np.unique(faces[faulty])).any(axis=1)
+        n_parts = SurfaceParts.compute_labels(faces)[0].max() + 1
+        if SurfaceParts.compute_labels(faces[~delete])[0].max() + 1 > n_parts:
+            delete = np.zeros(len(faces), dtype=bool)
+            delete[faulty] = True
+        return nodes, faces[~delete], nodes[faces[delete]].mean(axis=1)
 
 
 def _is_integer(value: object) -> bool:

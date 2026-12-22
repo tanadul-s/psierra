@@ -43,12 +43,17 @@ flowchart TD
         D12["12. Contact Mechanics<br/><i>IPC barrier, improved max approximator, CCD, obstacles, lagged friction, incremental-potential Newton, reduced penalty contact</i>"]
     end
 
+    subgraph Stage8["Stage VIII: Preprocessing"]
+        D13["13. Surface Cleaning before Volume Meshing<br/><i>Isotropic remeshing, discrete curvature, refinement from kappa L > 2 pi/n, local repair, alpha-wrap and TetWild rescue, GmshMesher</i>"]
+    end
+
     Stage1 --> Stage2
     Stage2 --> Stage3
     Stage3 --> Stage4
     Stage4 --> Stage5
     Stage5 --> Stage6
     Stage6 --> Stage7
+    Stage7 --> Stage8
 
     D01 --> D02
     D02 --> D03
@@ -61,6 +66,7 @@ flowchart TD
     D09 --> D10
     D10 --> D11
     D11 --> D12
+    D12 --> D13
 ```
 
 ---
@@ -207,6 +213,13 @@ flowchart TD
 - Verification against Hertz and analytical sliding/stick benchmarks (examples 0801–0806).
 - Implementation map: [`SurfaceContact`](../src/psierra/contact/model.py), [`ObstacleContact`](../src/psierra/contact/model.py), [`ContactSurface`](../src/psierra/contact/surface.py), [`BarrierPotential`](../src/psierra/contact/barrier.py), [`LaggedFriction`](../src/psierra/contact/friction.py), [`IncrementalPotentialSolver`](../src/psierra/analysis/newton.py), [`ReducedObstacleContact`](../src/psierra/hyperreduction/contact.py).
 
+### 13. [Surface Cleaning before Volume Meshing](13_surface_cleaning_and_volume_meshing.md)
+- Pipeline from a raw segmentation STL to a surface that passes `SurfaceReport`: clean, isotropic explicit remeshing (Botsch & Kobbelt 2004), curvature refinement, local repair, optional rescue.
+- Discrete curvature (Meyer et al. 2003): cotangent mean-curvature normal, mixed areas, angle-defect Gaussian curvature, $\kappa = |H| + \sqrt{\max(H^2 - K, 0)}$; refinement where $\kappa L > 2\pi/n$, the same $n$ as gmsh's `Mesh.MeshSizeFromCurvature`.
+- Rescue and limits: alpha wrapping (Portaneri et al. 2022), TetWild (Hu et al. 2020), the thin closed shell a wrap leaves when it enters through holes, detected by $t = 3|V|/A < L$.
+- Distance measures, measured results on patient surfaces, and an explicit list of what the tests check.
+- Implementation map: [`SurfaceCleaner`](../src/psierra/mesher/clean.py), [`SurfaceCurvature`](../src/psierra/mesher/curvature.py), [`GmshMesher`](../src/psierra/mesher/gmsh.py), [`read_step`](../src/psierra/mesher/cad.py).
+
 ---
 
 ## Theoretical Bibliography & Reference Literature
@@ -230,4 +243,8 @@ flowchart TD
 17. **T.J.R. Hughes & F. Brezzi**, *On Drilling Degrees of Freedom*, Computer Methods in Applied Mechanics and Engineering, 72:105-121, 1989.
 18. **D.A. Dunavant**, *High Degree Efficient Symmetrical Gaussian Quadrature Rules for the Triangle*, International Journal for Numerical Methods in Engineering, 21:1129-1148, 1985.
 19. **P.C. Hammer, O.J. Marlowe, & A.H. Stroud**, *Numerical Integration over Simplexes and Cones*, Mathematical Tables and Other Aids to Computation, 10:130-137, 1956.
-
+20. **M. Botsch & L. Kobbelt**, *A Remeshing Approach to Multiresolution Modeling*, Symposium on Geometry Processing, 2004.
+21. **M. Botsch, L. Kobbelt, M. Pauly, P. Alliez, & B. Lévy**, *Polygon Mesh Processing*, A K Peters, 2010.
+22. **M. Meyer, M. Desbrun, P. Schröder, & A.H. Barr**, *Discrete Differential-Geometry Operators for Triangulated 2-Manifolds*, Visualization and Mathematics III, 2003.
+23. **C. Portaneri et al.**, *Alpha Wrapping with an Offset*, ACM TOG 41(4), 2022; **Y. Hu et al.**, *Fast Tetrahedral Meshing in the Wild*, ACM TOG 39(4), 2020.
+24. **C. Geuzaine & J.-F. Remacle**, *Gmsh: a 3-D finite element mesh generator*, IJNME 79(11), 2009.

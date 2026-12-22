@@ -1,7 +1,7 @@
 # Contract: Surface Cleaning before Meshing
 
-Status: **APPROVED** by the user on 2026-12-21 (decisions S1–S4, §7). Not implemented yet, only the `pymeshlab` dependency is added; the user says when to start.
-Scope: new `src/psierra/mesher/clean.py`, changes to `mesher/gmsh.py` and `mesher/cad.py`.
+Status: **APPROVED** by the user on 2026-12-21 (decisions S1–S4, §7). All four phases implemented 2026-12-22/23 (example 0107, `docs/13`).
+Scope: new `src/psierra/mesher/clean.py` and `mesher/curvature.py`, changes to `mesher/gmsh.py` and `mesher/cad.py`.
 
 ---
 
@@ -33,7 +33,7 @@ raw STL ─ clean ─ remesh ─ (refine) ─ check ─┬─ passed ───�
 2. **Remesh**: isotropic explicit remeshing to edge length L (Botsch & Kobbelt 2004): split long edges, collapse short ones, swap, smooth, project back onto the input.
 3. **Refine** (optional, §1.1).
 4. **Check** with `SurfaceReport`.
-5. **Local repair**: delete the intersecting and thin triangles with one ring of neighbours, repeat steps 1–2 with 3 remeshing iterations, check again. This is the "delete by hand, close the hole" step.
+5. **Local repair**: delete the intersecting and thin triangles with one ring of neighbours (only the faulty ones if the ring would cut a part in two), repeat step 1 (dropping fragments below 2 L² it breaks off), remesh only the patch within 2 L of the deleted triangles with 3 iterations (to L_r where §1.1 selects it), check again. Remeshing the whole surface again would move it a little with every repair, because remeshing projects onto the mesh it is given (CT skull: p99 1.6 mm with whole-surface repair, 0.80 mm with patch repair). This is the "delete by hand, close the hole" step.
 6. Still faulty after `max_repairs`: raise `SurfaceCleaningError`. A rescue (§1.2) runs only if the caller asked for it.
 
 ### 1.1 Refinement from curvature
@@ -41,7 +41,7 @@ With n elements per full circle, an area of curvature κ needs edge length 2π /
 
 κ_max L > 2π / n,  κ_max = |H| + √(max(H² − K, 0))
 
-(H mean, K Gaussian curvature) are selected and remeshed with `refined_edge_length`, default L/2. On a sharp edge the discrete curvature grows like 1/L, so sharp edges are selected too. H alone is not enough: on a cylinder of radius R it is 1/(2R), half of the curvature that matters.
+(H mean, K Gaussian curvature) are selected on the remesh at L and remeshed with `refined_edge_length`, default L/2. The refined nodes must lie on the input, not on the coarse facets: the cleaned surface is remeshed to L_r and the unselected triangles are coarsened back to L (selected-only remeshing of the L mesh left the refined nodes exactly on its facets, median κR = 1.40 on a sphere). On a sharp edge the discrete curvature grows like 1/L, so sharp edges are selected too. H alone is not enough: on a cylinder of radius R it is 1/(2R), half of the curvature that matters.
 
 n has the same meaning as gmsh's `Mesh.MeshSizeFromCurvature`, which `read_step` will expose for CAD files. gmsh uses the exact CAD curvature, so it does not refine sharp edges between flat faces.
 

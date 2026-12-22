@@ -103,6 +103,7 @@ Comprehensive mathematical derivations, algorithmic notes, and 1:1 code implemen
 10. [**10. Inverse FEM & Parameter Identification**](docs/10_inverse_fem_and_parameter_identification.md)
 11. [**11. Biomechanical Continua & Dynamic Relaxation**](docs/11_biomechanical_continua_and_dynamic_relaxation.md)
 12. [**12. Contact Mechanics**](docs/12_contact_mechanics_contracts_and_baselines.md): IPC barrier with the improved max approximator for deformable and self-contact, rigid obstacles with barrier or penalty potentials, additive CCD, lagged smoothed-Coulomb friction, the incremental-potential Newton solver, reduced penalty contact, and Hertz/friction verification.
+13. [**13. Surface Cleaning before Volume Meshing**](docs/13_surface_cleaning_and_volume_meshing.md): isotropic remeshing, discrete curvature refinement, local repair, alpha-wrap and TetWild rescue, and `GmshMesher`.
 
 ---
 

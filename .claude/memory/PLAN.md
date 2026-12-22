@@ -18,11 +18,11 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
   - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
 - [ ] **Patient mesh pipeline**: Slicer STL → clean → `GmshMesher`, without manual MeshLab work.
-  - [ ] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](contracts/surface_cleaning.md), approved 2026-12-21, phases 1–2 done). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
+  - [x] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](contracts/surface_cleaning.md), approved 2026-12-21, done 2026-12-23). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
     - [x] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature (`elements_per_circle`), options restored in an open gmsh session. Implemented 2026-12-22.
-    - [x] 2. `SurfaceCleaner`: clean, remesh, check, local repair. Done 2026-12-22 (`mesher/clean.py`, 55 tests in `test_mesher_clean.py`). Raw MR brain (L 3.5, features 30°): 0 repairs, p99 0.29 mm, 6.5 s; CT skull (L 3): 2 repairs, p99 1.6 mm; MR skull: 0 repairs, p99 0.33 mm.
-    - [ ] 3. Refinement from curvature; rescue by wrapping or TetWild. Implemented 2026-12-23 (`mesher/curvature.py`, `mesher/clean.py`), tests by tester pending. Refinement lowers quality at the L→L/2 transition (MR brain n=12: gmsh worst 0.114 vs 0.235).
-    - [ ] 4. Example `0107_surface_cleaning.py` and docs.
+    - [x] 2. `SurfaceCleaner`: clean, remesh, check, local repair. Done 2026-12-22 (`mesher/clean.py`, 55 tests in `test_mesher_clean.py`). Raw MR brain (L 3.5, features 30°): 0 repairs, p99 0.29 mm, 6.5 s; CT skull (L 3): 2 repairs, p99 0.80 mm (1.6 mm before patch-only repair); MR skull: 0 repairs, p99 0.33 mm.
+    - [x] 3. Refinement from curvature; rescue by wrapping or TetWild. Done 2026-12-23 (`mesher/curvature.py`, `mesher/clean.py`; `test_mesher_curvature.py`, `test_mesher_clean.py`). MR brain n=12: p99 0.255 mm, gmsh worst 0.138 (0.235 without refinement).
+    - [x] 4. Example `0107_surface_cleaning.py` and `docs/13`. Done 2026-12-23. Example: brain 0 repairs p99 0.29 mm, CT skull 2 repairs p99 0.80 mm, both to positive tets, 31 s. Open: `test_tetwild_rescues_wide_holes` fails ~1 in 24 under heavy parallel load (TetWild output varies; local repair does not always converge in 4 repairs).
   - [ ] Brain–skull clearance check. `mrbraintumor1` overlaps by about 2 mm; this comes from the segmentation.
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).

@@ -3,9 +3,9 @@
 With θ_j^f the angle of triangle f at node j, and α_ij, β_ij the two angles opposite edge ij
 (Meyer, Desbrun, Schröder & Barr 2003):
 
-    mean curvature normal    K_i = 1/(2 A_i) sum_j (cot α_ij + cot β_ij) (x_i - x_j) = 2 H_i n_i
-    mean curvature           H_i = |K_i| / 2                                       [1/L]
-    Gaussian curvature       K_i = (2π - sum_f θ_i^f) / A_i                          [1/L^2]
+    mean curvature normal    **K**_i = 1/(2 A_i) sum_j (cot α_ij + cot β_ij) (x_i - x_j) = 2 H_i n_i
+    mean curvature           H_i = |**K**_i| / 2                                   [1/L]
+    Gaussian curvature       K_i = (2π - sum_f θ_i^f) / A_i   (scalar; **K**_i is the vector)   [1/L^2]
     largest |curvature|      κ_i = |H_i| + sqrt(max(H_i^2 - K_i, 0))                 [1/L]
 
 A_i is the mixed area: the Voronoi area of node i in each non-obtuse triangle,

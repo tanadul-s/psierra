@@ -19,6 +19,7 @@
 0104    # 0104_sparse_assembly.py (COO triplet to CSC global stiffness assembly)
 0105    # 0105_solid_domain.py (SolidDomain 6-stage lifecycle execution & boundary management)
 0106    # 0106_surface_check.py (Closed, orientation, self-intersection and thin-triangle checks on surfaces)
+0107    # 0107_surface_cleaning.py (Raw STL → SurfaceCleaner → GmshMesher: MR brain with tumor region, CT skull with local repairs)
 
 # ------------------------------------------------------------------------------
 # 02_linear_static: Linear Static Solvers & Coupled Shells
