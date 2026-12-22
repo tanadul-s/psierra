@@ -99,7 +99,13 @@ class SurfaceCleaningError(ValueError):
     report: SurfaceReport
 ```
 
-Lengths that depend on units are not library defaults: the merge distance is 0.01 L, and for wrapping `alpha` = L and `offset` = 0.05 L.
+Lengths that depend on units are not library defaults: the merge distance is 0.01 L, a remeshing step may move the surface by at most 0.25 L, and for wrapping `alpha` = L and `offset` = 0.05 L.
+
+Phase 2 (implemented 2026-12-22, `mesher/clean.py`) has the constructor without `elements_per_circle`, `refined_edge_length` and `rescue`; phase 3 adds them. Decisions made while implementing:
+- Outer closed parts wound inward are flipped outward; nested parts keep their winding. `volume_change` compares |V|.
+- Parts of the result are matched to the parts of the merged input by nearest nodes and keep the input order, so `GmshMesher` region numbers do not change.
+- `max_hole_edges` is inclusive and counted right after hole closing, before remeshing changes the border (on the input, or after a repair deletion). A larger hole raises at once.
+- Local repair also deletes triangles at non-manifold, misoriented and open edges (a hole within the limit that hole closing declined, e.g. because the fill would intersect).
 
 ### 2.1 `GmshMesher`
 `optimize_netgen` changes its default from `False` to `True`. If Netgen raises, or no longer keeps the surface triangles, the HXT mesh copied before the optimization is returned (the mesh `optimize_netgen=False` gives), and a `UserWarning` says so. The check after Netgen covers the surface only, not inverted interior elements. If that fails too, `RuntimeError` as today.
@@ -136,6 +142,7 @@ Rescue:
 - `read_step` option on a block with a hole: 24 nodes around the hole at n = 24, 7 without.
 
 ### 3.1 pymeshlab pitfalls (measured)
+- `meshing_close_holes(maxholesize=n)` closes holes with fewer than n edges, not at most n.
 - **`selectedonly=True` stays on** for later remeshing calls in the same process, even on a new `MeshSet`: the next call with default arguments did nothing (5120 triangles kept instead of 680). Pass every remeshing argument explicitly, every time.
 - A mesh from `current_mesh()` is only valid while its `MeshSet` exists. Using it later crashed Python. Copy the arrays out first.
 - `adaptive=True` changed nothing in the trials. Do not use it for refinement.
@@ -153,7 +160,8 @@ Rescue:
 | Nested parts without `embedded_regions` | `SurfaceCleaningError`, saying which option to set |
 | Rescue asked for, more than one connected part | `ValueError`: clean each part on its own |
 | Connected parts disappear or merge during cleaning | `SurfaceCleaningError` |
-| Closed input whose volume changes by more than 10 % | `UserWarning` |
+| Closed input, or one of its closed parts, whose volume |V| changes by more than 10 % | `UserWarning` |
+| A separate open sheet (debris) | counts as a part; if cleaning removes or splits it, `SurfaceCleaningError` |
 
 ---
 
@@ -162,7 +170,7 @@ Rescue:
 Written by the `tester` role.
 
 1. **Clean input stays correct**: a sphere keeps its volume and radius within the error expected for L; the median edge length is within 10 % of L.
-2. **Known damage** on a sphere, each alone and combined: hole, duplicate triangles, unmerged nodes, T-vertex, spike, crossing sheet. The result passes `SurfaceReport`, and the distance to the undamaged sphere is bounded.
+2. **Known damage** on a sphere, each alone and combined: hole, duplicate triangles, unmerged nodes, T-vertex, spike, crossing sheet (a flap connected to the sphere; a separate sheet is a part, §4). The result passes `SurfaceReport`, and the distance to the undamaged sphere is bounded.
 3. **Failure is reported**: a hole larger than `max_hole_edges` raises with the last surface attached.
 4. **Repeatable**: identical nodes in repeated runs and in a new process.
 5. **No state between calls**: a run with refinement followed by a run without gives the same result as the second run alone (§3.1).

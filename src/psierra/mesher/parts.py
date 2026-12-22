@@ -40,7 +40,7 @@ class SurfaceParts:
     @classmethod
     def from_arrays(cls, nodes: np.ndarray, faces: np.ndarray) -> SurfaceParts:
         """Finds the parts of the triangles `faces` (F, 3) on `nodes` (N, 3)."""
-        label, first_face = cls._compute_labels(faces)
+        label, first_face = cls.compute_labels(faces)
         n_parts = len(first_face)
         tri = nodes[faces]
         face_volume = np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6.0
@@ -67,8 +67,11 @@ class SurfaceParts:
         return cls(label=label, volume=volume, parent=parent, depth=depth)
 
     @staticmethod
-    def _compute_labels(faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Part index of each triangle and the first triangle of each part."""
+    def compute_labels(faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Part index of each triangle (F,) and the first triangle of each part (C,), for any
+        triangles (F, 3), closed or not. Parts are edge-connected and numbered by first triangle.
+        """
         edges = np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1)
         _, edge_of = np.unique(edges, axis=0, return_inverse=True)
         rows = np.tile(np.arange(len(faces)), 3)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from psierra.mesher.cad import read_step
 from psierra.mesher.check import SurfaceReport
+from psierra.mesher.clean import CleaningResult, SurfaceCleaner, SurfaceCleaningError
 from psierra.mesher.gmsh import GmshMesher
 from psierra.mesher.intersection import SelfIntersectionDetector
 from psierra.mesher.io import export_mesh, extract_surface, import_mesh, read_surface
@@ -18,6 +19,9 @@ __all__ = [
     "GmshMesher",
     "TetWildMesher",
     "SurfaceReport",
+    "SurfaceCleaner",
+    "CleaningResult",
+    "SurfaceCleaningError",
     "SurfaceParts",
     "SelfIntersectionDetector",
     "upgrade_tet4_to_tet10",

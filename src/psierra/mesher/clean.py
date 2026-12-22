@@ -1,0 +1,544 @@
+"""Cleaning and isotropic remeshing of raw segmentation surfaces before volume meshing.
+
+Pipeline (contract `.claude/memory/contracts/surface_cleaning.md` §1):
+
+    raw surface ─ clean ─ remesh ─ check ─┬─ passed ─────────────────> result
+                            ▲             └─ faults ─ local repair ─┐
+                            └───────────────────────────────────────┘   at most max_repairs times
+
+1. Clean: merge vertices closer than 0.01 L; remove duplicate, zero-area and folded triangles and
+   T-vertices; repair non-manifold edges and vertices; close holes of at most `max_hole_edges`
+   edges; orient each part coherently, outer parts outward.
+2. Remesh: isotropic explicit remeshing to edge length L (Botsch & Kobbelt 2004). Edges longer
+   than 4L/3 are split, edges shorter than 4L/5 collapsed, edges swapped toward valence 6, nodes
+   smoothed tangentially and projected back onto the cleaned surface.
+3. Check with `SurfaceReport`.
+4. Local repair: the faulty triangles and every triangle sharing a node with them are deleted,
+   then steps 1-2 run again with 3 remeshing iterations. This is the manual "delete, close the
+   hole" step.
+
+The surface moves. The result reports by how much, as the distance from each node of the input
+to the result and from each node of the result to the input:
+
+    d(x, S) = min_{y in S} |x - y|      [L]
+
+Acceleration: pymeshlab (VCGlib, C++) runs the cleaning and remeshing; each step starts from
+numpy arrays in a new `MeshSet`, so no filter state carries over (§3.1). Distances use VTK's
+cell locator (`vtkImplicitPolyDataDistance`). Parts are matched by a k-d tree on the nodes.
+
+References:
+- Botsch & Kobbelt (2004), A Remeshing Approach to Multiresolution Modeling, Symposium on
+  Geometry Processing (isotropic explicit remeshing).
+- Botsch et al. (2010), Polygon Mesh Processing, ch. 6 (remeshing) and ch. 8 (repair).
+- Cignoni et al. (2008), MeshLab: an Open-Source Mesh Processing Tool, Eurographics Italian
+  Chapter Conference.
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pymeshlab
+import pyvista as pv
+from scipy.sparse import coo_matrix, csgraph
+from scipy.spatial import cKDTree
+
+from psierra.mesh.surface import SurfaceMesh
+from psierra.mesher.check import SurfaceReport
+from psierra.mesher.io import extract_surface
+from psierra.mesher.parts import SurfaceParts
+
+_MERGE_RATIO = 0.01  # merge distance / L
+_SURFACE_DISTANCE_RATIO = 0.25  # largest distance a remeshing step may move the surface / L
+_REMESH_ITERATIONS, _REPAIR_ITERATIONS = 10, 3
+_VOLUME_WARNING = 0.1  # relative volume change that gives a warning
+
+
+class SurfaceCleaningError(ValueError):
+    """
+    Raised when the cleaned surface still fails `SurfaceReport`.
+
+    Attributes:
+    -----------
+    surface : SurfaceMesh
+        Last state of the surface, to inspect (e.g. in ParaView).
+    report : SurfaceReport
+        Check of that surface.
+    """
+
+    def __init__(self, message: str, surface: SurfaceMesh, report: SurfaceReport) -> None:
+        super().__init__(message)
+        self.surface = surface
+        self.report = report
+
+
+@dataclass(frozen=True)
+class CleaningResult:
+    """
+    Cleaned surface and how far it is from the input.
+
+    Attributes:
+    -----------
+    surface : SurfaceMesh
+        Cleaned, remeshed surface. Its parts appear in the order of the input parts.
+    report : SurfaceReport
+        Check of `surface`; always passed.
+    n_repairs : int
+        Local repairs needed.
+    rescue : str or None
+        Rescue used; always None until rescues exist (contract §1.2).
+    distance_median, distance_p99, distance_max : float
+        Median, 99th percentile and largest distance [L] between input and result, over the nodes
+        of both, each measured to the other surface.
+    volume_change : float or None
+        (|V_result| - |V_input|) / |V_input| [-], with V = (1/6) sum_f x0 . (x1 x x2) the signed
+        volume of all parts; |V| makes an input wound inward comparable. None if the input was not
+        closed and consistently wound.
+    """
+
+    surface: SurfaceMesh
+    report: SurfaceReport
+    n_repairs: int
+    rescue: str | None
+    distance_median: float
+    distance_p99: float
+    distance_max: float
+    volume_change: float | None
+
+    def __str__(self) -> str:
+        volume = "not defined (input not closed)" if self.volume_change is None else f"{self.volume_change:+.2%}"
+        return (
+            f"Cleaned surface: {self.surface.n_nodes} nodes, {self.surface.n_elements} triangles, "
+            f"passed all checks (smallest altitude {self.report.min_altitude_ratio:.3g} h̄)\n"
+            f"  local repairs: {self.n_repairs}; rescue: {self.rescue or 'none'}\n"
+            f"  moved: median {self.distance_median:.3g}, p99 {self.distance_p99:.3g}, "
+            f"max {self.distance_max:.3g} (input length units)\n"
+            f"  volume change: {volume}"
+        )
+
+
+class SurfaceCleaner:
+    """
+    Turns a raw segmentation surface into one that passes `SurfaceReport`, for `GmshMesher`.
+
+        result = SurfaceCleaner(edge_length=3.5).clean("brain.stl")
+        mesh = GmshMesher(embedded_regions=True).generate(result.surface)
+
+    The same input and pymeshlab version give the same nodes on one machine. The cleaner never
+    returns a faulty surface: if faults remain it raises `SurfaceCleaningError` with the last
+    surface attached.
+
+    Every length is derived from the target edge length L, so the result scales with the input:
+    vertices closer than 0.01 L are merged, and a remeshing step may move the surface by at most
+    0.25 L from the cleaned input.
+
+    Limitations:
+    - A surface with several separate bodies stays one; `GmshMesher` refuses it. A separate open
+      sheet (debris) counts as a part, and its loss raises an error.
+    - Sharp edges are rounded unless `feature_angle` is set.
+    - Not done yet (contract phase 3): refinement from curvature, rescue by wrapping or TetWild.
+    """
+
+    def __init__(
+        self,
+        edge_length: float,
+        embedded_regions: bool = False,
+        feature_angle: float | None = None,
+        max_hole_edges: int = 100,
+        max_repairs: int = 4,
+    ) -> None:
+        """
+        Parameters:
+        -----------
+        edge_length : float
+            Target edge length L [L].
+        embedded_regions : bool, default=False
+            Accept nested parts wound outward (a tumor inside the brain), as in `GmshMesher`.
+        feature_angle : float, optional
+            Edges whose faces meet at more than this angle [deg] are kept sharp. None keeps none:
+            on segmented bone, kept edges also kept slivers (contract decision S1).
+        max_hole_edges : int, default=100
+            Holes with more boundary edges stay open, and the cleaning fails.
+        max_repairs : int, default=4
+            Local repairs before giving up.
+
+        Raises:
+        -------
+        ValueError
+            If a parameter is out of range.
+        """
+        if isinstance(edge_length, bool) or not (np.isfinite(edge_length) and edge_length > 0.0):
+            raise ValueError(f"edge_length must be finite and positive, got {edge_length}.")
+        if feature_angle is not None and not (0.0 < feature_angle < 180.0):
+            raise ValueError(f"feature_angle must lie in (0, 180) degrees, got {feature_angle}.")
+        if not (_is_integer(max_hole_edges) and max_hole_edges >= 3):
+            raise ValueError(f"max_hole_edges must be an integer of at least 3, got {max_hole_edges}.")
+        if not (_is_integer(max_repairs) and max_repairs >= 0):
+            raise ValueError(f"max_repairs must be a non-negative integer, got {max_repairs}.")
+        self.edge_length = float(edge_length)
+        self.embedded_regions = embedded_regions
+        self.feature_angle = feature_angle
+        self.max_hole_edges = int(max_hole_edges)
+        self.max_repairs = int(max_repairs)
+
+    def clean(self, source: Path | str | pv.PolyData | SurfaceMesh) -> CleaningResult:
+        """
+        Cleans, remeshes, checks and locally repairs a surface.
+
+        Parameters:
+        -----------
+        source : Path, str, pv.PolyData, or SurfaceMesh
+            Surface, as an object or a file (*.stl, *.ply, *.obj, *.vtp, ...).
+
+        Returns:
+        --------
+        CleaningResult
+
+        Raises:
+        -------
+        TypeError
+            If source is a volume mesh.
+        ValueError
+            If no triangle has three distinct corners.
+        SurfaceCleaningError
+            If faults remain after `max_repairs` local repairs, nested parts are found without
+            `embedded_regions`, or parts disappear or merge.
+
+        Warns:
+        ------
+        UserWarning
+            If the enclosed volume |V| of the input, or of one of its closed parts, changes by more
+            than 10 %.
+        """
+        surface = SurfaceMesh(extract_surface(source))
+        input_nodes = np.asarray(surface.nodes, dtype=np.float64)
+        input_faces = _drop_collapsed(input_nodes, np.asarray(surface.elements[:, :3], dtype=np.int64))
+        if len(input_faces) == 0:
+            raise ValueError("The surface has no triangles with three distinct corners.")
+        input_volume = _closed_volume(input_nodes, input_faces)
+
+        merged_nodes, merged_faces = self._merge(input_nodes, input_faces)
+        reference_label = SurfaceParts.compute_labels(merged_faces)[0]
+        reference_volume = [
+            _closed_volume(merged_nodes, merged_faces[reference_label == k]) for k in range(reference_label.max() + 1)
+        ]
+
+        nodes, faces = self._clean(merged_nodes, merged_faces, after_repair=False)
+        nodes, faces = self._remesh(nodes, faces, _REMESH_ITERATIONS)
+        n_repairs = 0
+        while True:
+            nodes, faces = self._match_parts(nodes, faces, merged_nodes, merged_faces, reference_label)
+            report = SurfaceReport.from_surface(_to_surface(nodes, faces), embedded_regions=self.embedded_regions)
+            if report.passed:
+                break
+            self._raise_if_unrepairable(nodes, faces, report, n_repairs)
+            nodes, faces = self._delete_with_ring(nodes, faces, report)
+            nodes, faces = self._clean(nodes, faces, after_repair=True)
+            nodes, faces = self._remesh(nodes, faces, _REPAIR_ITERATIONS)
+            n_repairs += 1
+
+        distances = np.concatenate(
+            [
+                _distance_to(input_nodes[np.unique(input_faces)], nodes, faces),
+                _distance_to(nodes, input_nodes, input_faces),
+            ]
+        )
+        volume_change = None
+        changes = []
+        if input_volume is not None:
+            volume_change = (abs(_signed_volume(nodes, faces)) - abs(input_volume)) / abs(input_volume)
+            if abs(volume_change) > _VOLUME_WARNING:
+                changes.append(f"enclosed volume {volume_change:+.1%}")
+        # After _match_parts, part k of the result is part k of the input
+        label = SurfaceParts.compute_labels(faces)[0]
+        for k, before in enumerate(reference_volume):
+            if before is not None and len(reference_volume) > 1:
+                change = (abs(_signed_volume(nodes, faces[label == k])) - abs(before)) / abs(before)
+                if abs(change) > _VOLUME_WARNING:
+                    changes.append(f"part {k} {change:+.1%}")
+        if changes:
+            warnings.warn(
+                "The volume changed during cleaning (" + ", ".join(changes) + "); check the result.",
+                UserWarning,
+                stacklevel=2,
+            )
+        return CleaningResult(
+            surface=_to_surface(nodes, faces),
+            report=report,
+            n_repairs=n_repairs,
+            rescue=None,
+            distance_median=float(np.median(distances)),
+            distance_p99=float(np.percentile(distances, 99.0)),
+            distance_max=float(distances.max()),
+            volume_change=volume_change,
+        )
+
+    def _merge(self, nodes: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Merges vertices closer than 0.01 L and removes duplicate and collapsed triangles."""
+        ms = _mesh_set(nodes, faces)
+        ms.meshing_merge_close_vertices(threshold=pymeshlab.PureValue(_MERGE_RATIO * self.edge_length))
+        ms.meshing_remove_duplicate_faces()
+        ms.meshing_remove_null_faces()
+        ms.meshing_remove_unreferenced_vertices()
+        return _arrays(ms)
+
+    def _clean(self, nodes: np.ndarray, faces: np.ndarray, after_repair: bool) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Step 1: topological cleaning, hole closing and orientation. Raises if a hole with more than
+        `max_hole_edges` edges is left. Holes are counted here, before remeshing changes their
+        border: on the input at its own resolution, or after the deletion of a local repair.
+        """
+        ms = _mesh_set(nodes, faces)
+        ms.meshing_merge_close_vertices(threshold=pymeshlab.PureValue(_MERGE_RATIO * self.edge_length))
+        ms.meshing_remove_duplicate_faces()
+        ms.meshing_remove_null_faces()
+        ms.meshing_remove_folded_faces()
+        ms.meshing_remove_t_vertices(method="Edge Collapse", threshold=40.0, repeat=True)
+        ms.meshing_repair_non_manifold_edges(method="Remove Faces")
+        ms.meshing_repair_non_manifold_vertices(vertdispratio=0.0)
+        ms.meshing_remove_unreferenced_vertices()
+        ms.meshing_close_holes(
+            maxholesize=self.max_hole_edges + 1,  # pymeshlab closes holes with fewer edges than this
+            selected=False,
+            newfaceselected=False,
+            selfintersection=True,
+            refinehole=False,
+        )
+        ms.meshing_repair_non_manifold_edges(method="Remove Faces")
+        ms.meshing_remove_unreferenced_vertices()
+        ms.meshing_re_orient_faces_coherently()
+        nodes, faces = _arrays(ms)
+        hole_size = _hole_sizes(_open_edges(faces))
+        if np.any(hole_size > self.max_hole_edges):
+            surface = _to_surface(nodes, faces)
+            report = SurfaceReport.from_surface(surface, embedded_regions=self.embedded_regions)
+            where = "local repair opened" if after_repair else "the surface has"
+            raise SurfaceCleaningError(
+                f"After hole closing, {where} a hole with {hole_size.max()} edges, more than max_hole_edges="
+                f"{self.max_hole_edges}; it stays open. Faults: " + "; ".join(report.issues) + ".",
+                surface,
+                report,
+            )
+        return nodes, _orient_outer_parts(nodes, faces)
+
+    def _remesh(self, nodes: np.ndarray, faces: np.ndarray, iterations: int) -> tuple[np.ndarray, np.ndarray]:
+        """Step 2: isotropic explicit remeshing to L. Every argument is passed (§3.1)."""
+        ms = _mesh_set(nodes, faces)
+        ms.meshing_isotropic_explicit_remeshing(
+            iterations=iterations,
+            adaptive=False,
+            selectedonly=False,
+            targetlen=pymeshlab.PureValue(self.edge_length),
+            featuredeg=self.feature_angle if self.feature_angle is not None else 180.0,
+            checksurfdist=True,
+            maxsurfdist=pymeshlab.PureValue(_SURFACE_DISTANCE_RATIO * self.edge_length),
+            splitflag=True,
+            collapseflag=True,
+            swapflag=True,
+            smoothflag=True,
+            reprojectflag=True,
+        )
+        ms.meshing_remove_unreferenced_vertices()
+        return _arrays(ms)
+
+    def _match_parts(
+        self,
+        nodes: np.ndarray,
+        faces: np.ndarray,
+        reference_nodes: np.ndarray,
+        reference_faces: np.ndarray,
+        reference_label: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Matches each part to the input part that owns most of its nearest input nodes, and orders
+        faces and nodes by input part. Raises if a part disappeared, two parts merged or a part split.
+        """
+        label = SurfaceParts.compute_labels(faces)[0]
+        node_part = np.full(len(reference_nodes), -1)
+        node_part[reference_faces.ravel()] = np.repeat(reference_label, 3)
+        _, nearest = cKDTree(reference_nodes).query(nodes)
+        n_parts, n_reference = label.max() + 1, reference_label.max() + 1
+        votes = np.zeros((n_parts, n_reference), dtype=np.int64)
+        face_votes = node_part[nearest[faces]]  # (F, 3) input part nearest to each corner
+        np.add.at(votes, (np.repeat(label, 3), face_votes.ravel()), 1)
+        match = votes.argmax(axis=1)
+        if n_parts != n_reference or len(np.unique(match)) != n_parts:
+            report = SurfaceReport.from_surface(_to_surface(nodes, faces), embedded_regions=self.embedded_regions)
+            raise SurfaceCleaningError(
+                f"The input has {n_reference} connected part(s), the cleaned surface {n_parts}, matching "
+                f"{len(np.unique(match))} of them: parts disappeared, merged or split. A part much thinner than "
+                "edge_length, or two parts closer than edge_length, need a smaller edge_length.",
+                _to_surface(nodes, faces),
+                report,
+            )
+        face_order = np.argsort(match[label], kind="stable")
+        faces = faces[face_order]
+        used, first = np.unique(faces.ravel(), return_index=True)
+        node_order = used[np.argsort(first)]
+        renumber = np.empty(len(nodes), dtype=np.int64)
+        renumber[node_order] = np.arange(len(node_order))
+        return nodes[node_order], renumber[faces]
+
+    def _raise_if_unrepairable(
+        self, nodes: np.ndarray, faces: np.ndarray, report: SurfaceReport, n_repairs: int
+    ) -> None:
+        """Raises SurfaceCleaningError if local repair is used up or cannot change the faults."""
+        surface = _to_surface(nodes, faces)
+        if not self.embedded_regions and len(report.nested_triangles) and _only_nested(report):
+            raise SurfaceCleaningError(
+                "The surface contains nested parts wound like outer surfaces (an embedded region such as a "
+                "tumor, or a cavity with flipped normals). Set embedded_regions=True if they are regions.",
+                surface,
+                report,
+            )
+        if n_repairs >= self.max_repairs:
+            raise SurfaceCleaningError(
+                f"The surface still fails after {n_repairs} local repair(s): " + "; ".join(report.issues) + ".",
+                surface,
+                report,
+            )
+        if len(self._faulty_triangles(faces, report)) == 0:
+            raise SurfaceCleaningError(
+                "Local repair cannot fix the remaining faults: " + "; ".join(report.issues) + ".",
+                surface,
+                report,
+            )
+
+    def _faulty_triangles(self, faces: np.ndarray, report: SurfaceReport) -> np.ndarray:
+        """
+        Intersecting and thin triangles, and triangles at non-manifold, misoriented or open edges.
+        An open edge borders a hole that hole closing declined; `_clean` has already refused holes
+        larger than `max_hole_edges`.
+        """
+        bad_edges = np.concatenate([report.nonmanifold_edges, report.misoriented_edges, report.open_edges])
+        bad_edges = bad_edges.reshape(-1, 2)
+        at_bad_edge = np.empty(0, dtype=np.int64)
+        if len(bad_edges):
+            # Edge (a, b), a < b, as the key a * N + b
+            n = max(int(faces.max()), int(bad_edges.max())) + 1
+            edges = np.sort(np.stack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]], axis=1), axis=2)
+            bad = np.sort(bad_edges, axis=1)
+            hits = np.isin(edges[..., 0] * n + edges[..., 1], bad[:, 0] * n + bad[:, 1])
+            at_bad_edge = np.flatnonzero(hits.any(axis=1))
+        return np.unique(np.concatenate([report.intersecting_triangles, report.thin_triangles, at_bad_edge]))
+
+    def _delete_with_ring(
+        self, nodes: np.ndarray, faces: np.ndarray, report: SurfaceReport
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Deletes the faulty triangles and every triangle sharing a node with them."""
+        faulty_nodes = np.unique(faces[self._faulty_triangles(faces, report)])
+        keep = ~np.isin(faces, faulty_nodes).any(axis=1)
+        return nodes, faces[keep]
+
+
+def _is_integer(value: object) -> bool:
+    return isinstance(value, int | np.integer) and not isinstance(value, bool)
+
+
+def _hole_of_edge(open_edges: np.ndarray) -> np.ndarray:
+    """Index of the hole (connected border loop) of each open edge (E, 2)."""
+    if len(open_edges) == 0:
+        return np.empty(0, dtype=np.int64)
+    nodes, local = np.unique(open_edges, return_inverse=True)
+    local = local.reshape(-1, 2)
+    graph = coo_matrix((np.ones(len(local)), (local[:, 0], local[:, 1])), shape=(len(nodes), len(nodes)))
+    return csgraph.connected_components(graph, directed=False)[1][local[:, 0]]
+
+
+def _open_edges(faces: np.ndarray) -> np.ndarray:
+    """Edges (E, 2) used by exactly one triangle."""
+    edges = np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1)
+    unique, count = np.unique(edges, axis=0, return_counts=True)
+    return unique[count == 1]
+
+
+def _hole_sizes(open_edges: np.ndarray) -> np.ndarray:
+    """Number of edges of each hole."""
+    return np.bincount(_hole_of_edge(open_edges.reshape(-1, 2)))
+
+
+def _only_nested(report: SurfaceReport) -> bool:
+    """True if nested parts are the only fault, so that repair cannot help."""
+    return (
+        report.is_closed
+        and len(report.misoriented_edges) == 0
+        and len(report.inward_triangles) == 0
+        and len(report.intersecting_triangles) == 0
+        and len(report.thin_triangles) == 0
+    )
+
+
+def _mesh_set(nodes: np.ndarray, faces: np.ndarray) -> pymeshlab.MeshSet:
+    ms = pymeshlab.MeshSet()
+    ms.add_mesh(pymeshlab.Mesh(vertex_matrix=np.ascontiguousarray(nodes), face_matrix=np.ascontiguousarray(faces)))
+    return ms
+
+
+def _arrays(ms: pymeshlab.MeshSet) -> tuple[np.ndarray, np.ndarray]:
+    """Copies of the current mesh's arrays; the mesh is invalid once its MeshSet is gone (§3.1)."""
+    mesh = ms.current_mesh()
+    return np.array(mesh.vertex_matrix(), dtype=np.float64), np.array(mesh.face_matrix(), dtype=np.int64)
+
+
+def _to_surface(nodes: np.ndarray, faces: np.ndarray) -> SurfaceMesh:
+    return SurfaceMesh(pv.PolyData.from_regular_faces(nodes, faces))
+
+
+def _drop_collapsed(nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """Faces whose three corners are at distinct positions."""
+    _, merged = np.unique(nodes, axis=0, return_inverse=True)
+    f = merged.ravel()[faces]
+    return faces[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+
+
+def _signed_volume(nodes: np.ndarray, faces: np.ndarray) -> float:
+    """V = (1/6) sum_f x0 . (x1 x x2) [L^3]."""
+    tri = nodes[faces]
+    return float(np.einsum("ij,ij->", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6.0)
+
+
+def _closed_volume(nodes: np.ndarray, faces: np.ndarray) -> float | None:
+    """Signed enclosed volume, or None if some edge does not have exactly two oppositely wound faces."""
+    _, merged = np.unique(nodes, axis=0, return_inverse=True)
+    f = merged.ravel()[faces]
+    directed = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    _, edge_of = np.unique(np.sort(directed, axis=1), axis=0, return_inverse=True)
+    edge_of = edge_of.ravel()
+    n_faces = np.bincount(edge_of)
+    n_forward = np.bincount(edge_of[directed[:, 0] < directed[:, 1]], minlength=len(n_faces))
+    if np.any(n_faces != 2) or np.any(n_forward != 1):
+        return None
+    return _signed_volume(nodes, faces)
+
+
+def _orient_outer_parts(nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """
+    Flips closed parts that lie in no other part and enclose a negative volume. Nested parts keep
+    their winding: the geometry cannot tell a flipped cavity from an embedded region.
+    """
+    label = SurfaceParts.compute_labels(faces)[0]
+    flip = np.zeros(label.max() + 1, dtype=bool)
+    for part in range(len(flip)):
+        part_faces = faces[label == part]
+        if _closed_volume(nodes, part_faces) is not None:
+            flip[part] = True
+    if not flip.any():
+        return faces
+    closed = faces[flip[label]]
+    parts = SurfaceParts.from_arrays(nodes, closed)
+    closed_ids = np.flatnonzero(flip)
+    flip[:] = False
+    flip[closed_ids[(parts.volume < 0.0) & (parts.depth == 0)]] = True
+    faces = faces.copy()
+    faces[flip[label]] = faces[flip[label]][:, ::-1]
+    return faces
+
+
+def _distance_to(points: np.ndarray, nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """Unsigned distance [L] from each point to the triangles (nodes, faces)."""
+    target = pv.PolyData.from_regular_faces(nodes, faces)
+    distance = pv.PolyData(points).compute_implicit_distance(target)["implicit_distance"]
+    return np.abs(np.asarray(distance, dtype=np.float64))
