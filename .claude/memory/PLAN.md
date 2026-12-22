@@ -18,8 +18,8 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
   - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
 - [ ] **Patient mesh pipeline**: Slicer STL → clean → `GmshMesher`, without manual MeshLab work.
-  - [ ] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](contracts/surface_cleaning.md), approved 2026-12-21, not started). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
-    - [ ] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature.
+  - [ ] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](contracts/surface_cleaning.md), approved 2026-12-21, phase 1 in progress). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
+    - [x] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature (`elements_per_circle`), options restored in an open gmsh session. Implemented 2026-12-22.
     - [ ] 2. `SurfaceCleaner`: clean, remesh, check, local repair.
     - [ ] 3. Refinement from curvature; rescue by wrapping or TetWild.
     - [ ] 4. Example `0107_surface_cleaning.py` and docs.

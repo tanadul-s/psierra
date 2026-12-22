@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import gmsh
@@ -168,7 +169,7 @@ def test_max_edge_length_refines_the_interior_only(sphere: tuple[np.ndarray, np.
 
 
 def test_netgen_improves_mean_quality() -> None:
-    plain, optimized = GmshMesher().generate(LESION), GmshMesher(optimize_netgen=True).generate(LESION)
+    plain, optimized = GmshMesher(optimize_netgen=False).generate(LESION), GmshMesher().generate(LESION)
     assert optimized.compute_qualities().mean() > plain.compute_qualities().mean()
 
 
@@ -243,3 +244,169 @@ def test_invalid_parameters_raise() -> None:
     for length in (0.0, -1.0, np.inf):
         with pytest.raises(ValueError, match="max_edge_length"):
             GmshMesher(max_edge_length=length)
+
+
+# --- Netgen default and fallback (contract surface_cleaning.md §2.1, §5 item 11) ---
+
+REAL_OPTIMIZE = gmsh.model.mesh.optimize
+REAL_GENERATE = gmsh.model.mesh.generate
+
+
+def replace_netgen(monkeypatch: pytest.MonkeyPatch, after_netgen: Callable[[], None] | None) -> list[str]:
+    """
+    Replaces gmsh.model.mesh.optimize: "Netgen" raises if after_netgen is None, else runs and then calls
+    after_netgen to corrupt the model. Other methods run unchanged. Returns the list of called methods.
+    """
+    calls: list[str] = []
+
+    def optimize(method: str = "", *args: object, **kwargs: object) -> None:
+        calls.append(method)
+        if method == "Netgen" and after_netgen is None:
+            raise Exception("forced Netgen failure")
+        REAL_OPTIMIZE(method, *args, **kwargs)
+        if method == "Netgen" and after_netgen is not None:
+            after_netgen()
+
+    monkeypatch.setattr(gmsh.model.mesh, "optimize", optimize)
+    return calls
+
+
+def move_first_surface_node() -> None:
+    gmsh.model.mesh.setNode(1, [0.0, 0.0, 0.0], [])
+
+
+def remove_one_tetrahedron() -> None:
+    _, tags, _ = gmsh.model.mesh.getElements(3, gmsh.model.getEntities(3)[0][1])
+    gmsh.model.mesh.removeElements(3, gmsh.model.getEntities(3)[0][1], [tags[0][0]])
+    gmsh.model.mesh.reclassifyNodes()
+
+
+def generate_with_fallback_warning(mesher: GmshMesher, source: SurfaceMesh | Path, reason: str) -> VolumetricMesh:
+    with pytest.warns(UserWarning, match=f"{reason}.*regular gmsh optimization only") as record:
+        vmesh = mesher.generate(source)
+    fallback = [w for w in record if "regular gmsh optimization only" in str(w.message)]
+    assert len(fallback) == 1
+    assert fallback[0].filename == __file__  # the warning points at the caller
+    return vmesh
+
+
+def assert_same_mesh(first: VolumetricMesh, second: VolumetricMesh) -> None:
+    assert np.array_equal(first.nodes, second.nodes)
+    assert np.array_equal(first.elements, second.elements)
+
+
+def test_netgen_failure_gives_the_mesh_without_netgen(
+    monkeypatch: pytest.MonkeyPatch, sphere: tuple[np.ndarray, np.ndarray]
+) -> None:
+    surface = make_surface(*sphere)
+    plain = GmshMesher(optimize_netgen=False).generate(surface)
+    calls = replace_netgen(monkeypatch, None)
+    vmesh = generate_with_fallback_warning(GmshMesher(), surface, "Netgen optimizer failed")
+    assert calls.count("Netgen") == 1
+    assert_same_mesh(vmesh, plain)
+    assert np.array_equal(vmesh.nodes[: len(sphere[0])], sphere[0])
+    assert not gmsh.isInitialized()
+
+
+def test_netgen_failure_on_a_patient_surface(monkeypatch: pytest.MonkeyPatch) -> None:
+    plain = GmshMesher(optimize_netgen=False).generate(LESION)
+    replace_netgen(monkeypatch, None)
+    assert_same_mesh(generate_with_fallback_warning(GmshMesher(), LESION, "Netgen optimizer failed"), plain)
+
+
+@pytest.mark.parametrize("corrupt", [move_first_surface_node, remove_one_tetrahedron])
+def test_netgen_that_changes_the_surface_gives_the_mesh_without_netgen(
+    monkeypatch: pytest.MonkeyPatch, sphere: tuple[np.ndarray, np.ndarray], corrupt: Callable[[], None]
+) -> None:
+    surface = make_surface(*sphere)
+    plain = GmshMesher(optimize_netgen=False).generate(surface)
+    calls = replace_netgen(monkeypatch, corrupt)
+    vmesh = generate_with_fallback_warning(GmshMesher(), surface, "changed the surface triangles")
+    assert calls.count("Netgen") == 1
+    assert_same_mesh(vmesh, plain)
+
+
+@pytest.mark.parametrize("corrupt", [None, move_first_surface_node])
+def test_fallback_keeps_the_region_tags(
+    monkeypatch: pytest.MonkeyPatch, sphere: tuple[np.ndarray, np.ndarray], corrupt: Callable[[], None] | None
+) -> None:
+    surface = nest(sphere, [(1.0, 0.0, 1), (0.5, 0.0, 1)])
+    plain = GmshMesher(embedded_regions=True, optimize_netgen=False).generate(surface)
+    replace_netgen(monkeypatch, corrupt)
+    reason = "Netgen optimizer failed" if corrupt is None else "changed the surface triangles"
+    vmesh = generate_with_fallback_warning(GmshMesher(embedded_regions=True), surface, reason)
+    assert_same_mesh(vmesh, plain)
+    assert np.array_equal(vmesh["Region"], plain["Region"])
+    unit = compute_enclosed_volume(*sphere)
+    assert compute_region_volumes(vmesh) == pytest.approx([unit * (1.0 - 0.5**3), unit * 0.5**3], rel=1e-9)
+
+
+def test_open_gmsh_session_is_left_as_it_was_after_a_fallback(
+    monkeypatch: pytest.MonkeyPatch, sphere: tuple[np.ndarray, np.ndarray]
+) -> None:
+    surface = make_surface(*sphere)
+    plain = GmshMesher(optimize_netgen=False, max_edge_length=3.0).generate(surface)
+    user_options = {"Mesh.MeshSizeMax": 7.0, "Mesh.Algorithm3D": 1.0, "Mesh.Optimize": 0.0, "Mesh.RandomSeed": 5.0}
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        for name, value in user_options.items():
+            gmsh.option.setNumber(name, value)
+        gmsh.model.add("user_model")
+        gmsh.model.occ.addBox(100.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+        gmsh.model.occ.synchronize()
+        models, entities = gmsh.model.list(), gmsh.model.getEntities()
+        for corrupt in (None, move_first_surface_node):
+            replace_netgen(monkeypatch, corrupt)
+            reason = "Netgen optimizer failed" if corrupt is None else "changed the surface triangles"
+            vmesh = generate_with_fallback_warning(GmshMesher(max_edge_length=3.0), surface, reason)
+            assert_same_mesh(vmesh, plain)  # the session options did not leak into the mesh
+            assert gmsh.isInitialized()
+            assert gmsh.model.getCurrent() == "user_model"
+            assert gmsh.model.list() == models
+            assert gmsh.model.getEntities() == entities
+            for name, value in user_options.items():
+                assert gmsh.option.getNumber(name) == value, name
+    finally:
+        gmsh.finalize()
+
+
+def test_runtime_error_when_the_mesh_without_netgen_also_changes_the_surface(
+    monkeypatch: pytest.MonkeyPatch, sphere: tuple[np.ndarray, np.ndarray]
+) -> None:
+    def generate(dim: int = 3) -> None:
+        REAL_GENERATE(dim)
+        move_first_surface_node()
+
+    monkeypatch.setattr(gmsh.model.mesh, "generate", generate)
+    for optimize_netgen, corrupt in ((False, None), (True, None), (True, move_first_surface_node)):
+        replace_netgen(monkeypatch, corrupt)
+        with pytest.raises(RuntimeError, match="did not keep the surface triangles"):
+            GmshMesher(optimize_netgen=optimize_netgen).generate(make_surface(*sphere))
+        assert not gmsh.isInitialized()
+
+
+def test_netgen_runs_by_default_without_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def optimize(method: str = "", *args: object, **kwargs: object) -> None:
+        calls.append(method)
+        REAL_OPTIMIZE(method, *args, **kwargs)
+
+    monkeypatch.setattr(gmsh.model.mesh, "optimize", optimize)
+    surface = SurfaceMesh(LESION)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        optimized = GmshMesher().generate(LESION)
+    assert calls == ["Netgen"]
+    plain = GmshMesher(optimize_netgen=False).generate(LESION)
+    assert calls == ["Netgen"]  # optimize_netgen=False does not call it
+    # Netgen changed the interior but kept the surface nodes first and the surface triangles
+    assert not (np.array_equal(optimized.nodes, plain.nodes) and np.array_equal(optimized.elements, plain.elements))
+    assert np.array_equal(optimized.nodes[: surface.n_nodes], surface.nodes)
+    assert position_set(optimized.surface.nodes, optimized.surface.elements) == position_set(
+        surface.nodes, surface.elements
+    )
+    assert optimized.volume == pytest.approx(compute_enclosed_volume(surface.nodes, surface.elements), rel=1e-9)
+    x = optimized.nodes[optimized.elements]
+    assert np.all(np.linalg.det(x[:, 1:] - x[:, :1]) > 0.0)

@@ -102,7 +102,7 @@ class SurfaceCleaningError(ValueError):
 Lengths that depend on units are not library defaults: the merge distance is 0.01 L, and for wrapping `alpha` = L and `offset` = 0.05 L.
 
 ### 2.1 `GmshMesher`
-`optimize_netgen` changes its default from `False` to `True`. If Netgen raises, or no longer keeps the surface triangles, the volume is generated again with the regular gmsh optimization only, and a `UserWarning` says so. If that fails too, `RuntimeError` as today.
+`optimize_netgen` changes its default from `False` to `True`. If Netgen raises, or no longer keeps the surface triangles, the HXT mesh copied before the optimization is returned (the mesh `optimize_netgen=False` gives), and a `UserWarning` says so. The check after Netgen covers the surface only, not inverted interior elements. If that fails too, `RuntimeError` as today.
 
 ### 2.2 `read_step`
 New parameter `elements_per_circle: int | None = None`, passed to `Mesh.MeshSizeFromCurvature`.

@@ -31,6 +31,12 @@ class GmshMesher:
     gmsh runs on one thread with a fixed random seed. The same input and gmsh version then give the
     same mesh on one machine; other gmsh versions may give a different one.
 
+    By default the Netgen optimizer runs after HXT, which raises the mean element quality at a few
+    times the run time (trials on patient surfaces: `contracts/surface_cleaning.md` §3). Its result
+    is checked like the HXT mesh. If Netgen raises, or the optimized mesh no longer has the surface
+    triangles as its boundary, the HXT mesh from before the optimization is returned instead, with a
+    `UserWarning`. That mesh is the one `optimize_netgen=False` gives.
+
     Limitations:
     - The surface must pass `SurfaceReport`, except that thin triangles only give a warning. They
       stay in the mesh, so they limit its quality. Use `TetWildMesher` for surfaces that cannot
@@ -50,7 +56,7 @@ class GmshMesher:
         order: Literal[1, 2] = 1,
         max_edge_length: float | None = None,
         embedded_regions: bool = False,
-        optimize_netgen: bool = False,
+        optimize_netgen: bool = True,
         reorder: bool = False,
     ) -> None:
         """
@@ -67,8 +73,9 @@ class GmshMesher:
             "Region" is 0 in the body and 1, 2, ... in the embedded regions, in the order in which
             they appear in the surface. If False, such parts are refused, because they could also
             be cavities wound the wrong way.
-        optimize_netgen : bool, default=False
-            Also run the Netgen optimizer. It improves element quality but is much slower.
+        optimize_netgen : bool, default=True
+            Also run the Netgen optimizer. It improves element quality but is slower. If it fails,
+            the mesh without it is returned, with a warning.
         reorder : bool, default=False
             If True, applies Reverse Cuthill-McKee (RCM) node renumbering to reduce the matrix
             bandwidth. The surface nodes then no longer come first.
@@ -104,7 +111,12 @@ class GmshMesher:
         ValueError
             If the surface fails a check or contains more than one body.
         RuntimeError
-            If gmsh fails or does not keep the surface triangles.
+            If gmsh fails or does not keep the surface triangles, also without Netgen.
+
+        Warns:
+        ------
+        UserWarning
+            If the Netgen optimizer fails and the mesh without it is returned.
         """
         surface = SurfaceMesh(extract_surface(source))
         self._check_surface(surface)
@@ -151,6 +163,7 @@ class GmshMesher:
             raise ValueError(f"The surface contains {len(bodies)} separate bodies. Mesh each one on its own.")
         # Region 0 is the body; embedded regions follow in the order of their first triangle
         regions = np.concatenate([bodies, np.flatnonzero((parts.volume > 0.0) & in_solid)])
+        is_interface = np.isin(parts.label, regions[1:])
         node_part = np.unique(np.column_stack([faces.ravel(), np.repeat(parts.label, 3)]), axis=0)[:, 0]
         if len(np.unique(node_part)) != len(node_part):
             raise ValueError("Two parts of the surface touch at a common node. Separate them before meshing.")
@@ -192,13 +205,23 @@ class GmshMesher:
             gmsh.model.geo.synchronize()
             try:
                 gmsh.model.mesh.generate(3)
-                if self.optimize_netgen:
-                    # HXT ignores the option Mesh.OptimizeNetgen, so the optimizer is called directly
-                    gmsh.model.mesh.optimize("Netgen")
             except Exception as error:
                 raise RuntimeError(f"gmsh could not fill the surface: {error}") from error
-            node_tags, coordinates, _ = gmsh.model.mesh.getNodes()
-            element_nodes = [gmsh.model.mesh.getElementsByType(_TETRAHEDRON, v)[1] for v in volumes]
+            # The HXT mesh is copied out first, so it stays available if Netgen fails
+            points, tets, region = self._read_mesh(volumes)
+            checked, netgen_failure = False, None
+            if self.optimize_netgen:
+                try:
+                    # HXT ignores the option Mesh.OptimizeNetgen, so the optimizer is called directly
+                    gmsh.model.mesh.optimize("Netgen")
+                except Exception as error:
+                    netgen_failure = f"the Netgen optimizer failed ({error})"
+                else:
+                    optimized = self._read_mesh(volumes)
+                    if self._keeps_surface(nodes, faces, is_interface, *optimized):
+                        (points, tets, region), checked = optimized, True
+                    else:
+                        netgen_failure = "the Netgen optimizer changed the surface triangles"
         finally:
             if was_initialized:
                 if gmsh.model.getCurrent() == "psierra_surface_fill":
@@ -209,20 +232,43 @@ class GmshMesher:
             else:
                 gmsh.finalize()
 
-        # gmsh node tags start at 1; sorting them puts the surface nodes first, in input order
-        order = np.argsort(node_tags)
-        points = coordinates.reshape(-1, 3)[order]
-        tets = np.searchsorted(node_tags[order], np.concatenate(element_nodes)).reshape(-1, 4).astype(np.int64)
-        region = np.repeat(np.arange(len(regions)), [len(tags) // 4 for tags in element_nodes])
-        is_interface = np.isin(parts.label, regions[1:])
-        if not np.array_equal(points[: len(nodes)], nodes) or not self._keeps_triangles(
-            faces, is_interface, tets, region
-        ):
+        if not checked and not self._keeps_surface(nodes, faces, is_interface, points, tets, region):
             raise RuntimeError("gmsh did not keep the surface triangles as the boundaries of the regions.")
+        if netgen_failure is not None:
+            warnings.warn(
+                f"{netgen_failure}; the mesh uses the regular gmsh optimization only",
+                UserWarning,
+                stacklevel=3,
+            )
         grid = pv.UnstructuredGrid({pv.CellType.TETRA: tets}, points)
         if self.embedded_regions:
             grid.cell_data["Region"] = region
         return VolumetricMesh(grid)
+
+    @staticmethod
+    def _read_mesh(volumes: list[int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Nodes, tetrahedra and region index of each tetrahedron in the current gmsh model."""
+        node_tags, coordinates, _ = gmsh.model.mesh.getNodes()
+        element_nodes = [gmsh.model.mesh.getElementsByType(_TETRAHEDRON, v)[1] for v in volumes]
+        # gmsh node tags start at 1; sorting them puts the surface nodes first, in input order
+        order = np.argsort(node_tags)
+        points = coordinates.reshape(-1, 3)[order]
+        tets = np.searchsorted(node_tags[order], np.concatenate(element_nodes)).reshape(-1, 4).astype(np.int64)
+        region = np.repeat(np.arange(len(volumes)), [len(tags) // 4 for tags in element_nodes])
+        return points, tets, region
+
+    @classmethod
+    def _keeps_surface(
+        cls,
+        nodes: np.ndarray,
+        faces: np.ndarray,
+        is_interface: np.ndarray,
+        points: np.ndarray,
+        tets: np.ndarray,
+        region: np.ndarray,
+    ) -> bool:
+        """True if the surface nodes come first, unchanged, and the triangles bound the regions."""
+        return np.array_equal(points[: len(nodes)], nodes) and cls._keeps_triangles(faces, is_interface, tets, region)
 
     @staticmethod
     def _keeps_triangles(faces: np.ndarray, is_interface: np.ndarray, tets: np.ndarray, region: np.ndarray) -> bool:
