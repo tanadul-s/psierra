@@ -107,6 +107,8 @@ Phase 2 (implemented 2026-12-22, `mesher/clean.py`) has the constructor without 
 - `max_hole_edges` is inclusive and counted right after hole closing, before remeshing changes the border (on the input, or after a repair deletion). A larger hole raises at once.
 - Local repair also deletes triangles at non-manifold, misoriented and open edges (a hole within the limit that hole closing declined, e.g. because the fill would intersect).
 
+Phase 3 (implemented 2026-12-23): curvature in `mesher/curvature.py` (`SurfaceCurvature`, Meyer et al. 2003 cotangent and angle-defect operators; open-edge nodes get 0). A triangle is refined if any of its nodes passes §1.1. Refinement runs after the uniform remesh and again after each repair remesh (the repair remesh at L coarsens refined areas). `SurfaceCleaner.compute_refined_triangles(surface)` exposes the selection. `refined_edge_length` without `elements_per_circle` is a `ValueError`. A rescue runs only after the normal path raises `SurfaceCleaningError`; distances are measured to the original input. A rescued body with mean thickness 3|V|/A < L is refused (§4).
+
 ### 2.1 `GmshMesher`
 `optimize_netgen` changes its default from `False` to `True`. If Netgen raises, or no longer keeps the surface triangles, the HXT mesh copied before the optimization is returned (the mesh `optimize_netgen=False` gives), and a `UserWarning` says so. The check after Netgen covers the surface only, not inverted interior elements. If that fails too, `RuntimeError` as today.
 
@@ -159,6 +161,7 @@ Rescue:
 | Faults left after `max_repairs`, no rescue | `SurfaceCleaningError` with the last surface and report |
 | Nested parts without `embedded_regions` | `SurfaceCleaningError`, saying which option to set |
 | Rescue asked for, more than one connected part | `ValueError`: clean each part on its own |
+| Rescued body with mean thickness 3\|V\|/A < L (a wrap that entered through holes leaves a shell) | `SurfaceCleaningError`; both failures in the message |
 | Connected parts disappear or merge during cleaning | `SurfaceCleaningError` |
 | Closed input, or one of its closed parts, whose volume |V| changes by more than 10 % | `UserWarning` |
 | A separate open sheet (debris) | counts as a part; if cleaning removes or splits it, `SurfaceCleaningError` |

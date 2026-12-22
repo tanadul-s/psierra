@@ -21,7 +21,7 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - [ ] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](contracts/surface_cleaning.md), approved 2026-12-21, phases 1–2 done). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
     - [x] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature (`elements_per_circle`), options restored in an open gmsh session. Implemented 2026-12-22.
     - [x] 2. `SurfaceCleaner`: clean, remesh, check, local repair. Done 2026-12-22 (`mesher/clean.py`, 55 tests in `test_mesher_clean.py`). Raw MR brain (L 3.5, features 30°): 0 repairs, p99 0.29 mm, 6.5 s; CT skull (L 3): 2 repairs, p99 1.6 mm; MR skull: 0 repairs, p99 0.33 mm.
-    - [ ] 3. Refinement from curvature; rescue by wrapping or TetWild.
+    - [ ] 3. Refinement from curvature; rescue by wrapping or TetWild. Implemented 2026-12-23 (`mesher/curvature.py`, `mesher/clean.py`), tests by tester pending. Refinement lowers quality at the L→L/2 transition (MR brain n=12: gmsh worst 0.114 vs 0.235).
     - [ ] 4. Example `0107_surface_cleaning.py` and docs.
   - [ ] Brain–skull clearance check. `mrbraintumor1` overlaps by about 2 mm; this comes from the segmentation.
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.

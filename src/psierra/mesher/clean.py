@@ -2,9 +2,10 @@
 
 Pipeline (contract `.claude/memory/contracts/surface_cleaning.md` §1):
 
-    raw surface ─ clean ─ remesh ─ check ─┬─ passed ─────────────────> result
-                            ▲             └─ faults ─ local repair ─┐
-                            └───────────────────────────────────────┘   at most max_repairs times
+    raw surface ─ clean ─ remesh ─ (refine) ─ check ─┬─ passed ─────────────────> result
+                                       ▲             └─ faults ─ local repair ─┐
+                                       └───────────────────────────────────────┘  at most max_repairs
+                                                                                   times
 
 1. Clean: merge vertices closer than 0.01 L; remove duplicate, zero-area and folded triangles and
    T-vertices; repair non-manifold edges and vertices; close holes of at most `max_hole_edges`
@@ -12,10 +13,23 @@ Pipeline (contract `.claude/memory/contracts/surface_cleaning.md` §1):
 2. Remesh: isotropic explicit remeshing to edge length L (Botsch & Kobbelt 2004). Edges longer
    than 4L/3 are split, edges shorter than 4L/5 collapsed, edges swapped toward valence 6, nodes
    smoothed tangentially and projected back onto the cleaned surface.
-3. Check with `SurfaceReport`.
-4. Local repair: the faulty triangles and every triangle sharing a node with them are deleted,
-   then steps 1-2 run again with 3 remeshing iterations. This is the manual "delete, close the
+3. Refine (optional): with n = `elements_per_circle`, an area of largest curvature κ needs edge
+   length 2π / (n κ). Triangles with a node where
+
+       κ L > 2π / n,     κ = |H| + sqrt(max(H^2 - K, 0))      (`SurfaceCurvature`)
+
+   are remeshed to `refined_edge_length` L_r. On a sharp edge the discrete κ grows like 1/L, so
+   sharp edges are refined too.
+4. Check with `SurfaceReport`.
+5. Local repair: the faulty triangles and every triangle sharing a node with them are deleted,
+   then steps 1-3 run again with 3 remeshing iterations. This is the manual "delete, close the
    hole" step.
+6. Rescue (optional, only if steps 1-5 fail): the input is replaced by a new closed surface and
+   steps 1-5 run on it. "wrap": alpha wrapping with alpha = L and offset 0.05 L (Portaneri et al.
+   2022); holes wider than alpha let the wrap enter the body. "tetwild": the boundary of a
+   `TetWildMesher` mesh with edge length L; slow and not repeatable. Both lose nested parts, so a
+   rescue refuses an input with more than one part. A rescued body with mean thickness
+   3|V|/A < L is refused: it is the shell a wrap leaves when it enters the body.
 
 The surface moves. The result reports by how much, as the distance from each node of the input
 to the result and from each node of the result to the input:
@@ -32,6 +46,12 @@ References:
 - Botsch et al. (2010), Polygon Mesh Processing, ch. 6 (remeshing) and ch. 8 (repair).
 - Cignoni et al. (2008), MeshLab: an Open-Source Mesh Processing Tool, Eurographics Italian
   Chapter Conference.
+- Meyer, Desbrun, Schröder & Barr (2003), Discrete Differential-Geometry Operators for
+  Triangulated 2-Manifolds (curvature for refinement).
+- Portaneri, Rouxel-Labbé, Hemmer, Cohen-Steiner & Alliez (2022), Alpha Wrapping with an Offset,
+  ACM Transactions on Graphics 41(4).
+- Hu, Schneider, Wang, Zorin & Panozzo (2020), Fast Tetrahedral Meshing in the Wild, ACM
+  Transactions on Graphics 39(4).
 """
 
 from __future__ import annotations
@@ -39,6 +59,7 @@ from __future__ import annotations
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pymeshlab
@@ -48,6 +69,7 @@ from scipy.spatial import cKDTree
 
 from psierra.mesh.surface import SurfaceMesh
 from psierra.mesher.check import SurfaceReport
+from psierra.mesher.curvature import SurfaceCurvature
 from psierra.mesher.io import extract_surface
 from psierra.mesher.parts import SurfaceParts
 
@@ -55,6 +77,7 @@ _MERGE_RATIO = 0.01  # merge distance / L
 _SURFACE_DISTANCE_RATIO = 0.25  # largest distance a remeshing step may move the surface / L
 _REMESH_ITERATIONS, _REPAIR_ITERATIONS = 10, 3
 _VOLUME_WARNING = 0.1  # relative volume change that gives a warning
+_WRAP_OFFSET_RATIO = 0.05  # alpha-wrap offset / L
 
 
 class SurfaceCleaningError(ValueError):
@@ -89,7 +112,7 @@ class CleaningResult:
     n_repairs : int
         Local repairs needed.
     rescue : str or None
-        Rescue used; always None until rescues exist (contract §1.2).
+        Rescue that produced the result ("wrap" or "tetwild"), or None if none was needed.
     distance_median, distance_p99, distance_max : float
         Median, 99th percentile and largest distance [L] between input and result, over the nodes
         of both, each measured to the other surface.
@@ -139,7 +162,7 @@ class SurfaceCleaner:
     - A surface with several separate bodies stays one; `GmshMesher` refuses it. A separate open
       sheet (debris) counts as a part, and its loss raises an error.
     - Sharp edges are rounded unless `feature_angle` is set.
-    - Not done yet (contract phase 3): refinement from curvature, rescue by wrapping or TetWild.
+    - The "tetwild" rescue is not repeatable.
     """
 
     def __init__(
@@ -147,8 +170,11 @@ class SurfaceCleaner:
         edge_length: float,
         embedded_regions: bool = False,
         feature_angle: float | None = None,
+        elements_per_circle: int | None = None,
+        refined_edge_length: float | None = None,
         max_hole_edges: int = 100,
         max_repairs: int = 4,
+        rescue: Literal["wrap", "tetwild"] | None = None,
     ) -> None:
         """
         Parameters:
@@ -160,10 +186,19 @@ class SurfaceCleaner:
         feature_angle : float, optional
             Edges whose faces meet at more than this angle [deg] are kept sharp. None keeps none:
             on segmented bone, kept edges also kept slivers (contract decision S1).
+        elements_per_circle : int, optional
+            n: refine where κ L > 2π / n, as gmsh's `Mesh.MeshSizeFromCurvature` and `read_step`
+            (at least 3). None: no refinement.
+        refined_edge_length : float, optional
+            L_r [L] in refined areas, below `edge_length`; default L / 2. Needs
+            `elements_per_circle`.
         max_hole_edges : int, default=100
             Holes with more boundary edges stay open, and the cleaning fails.
         max_repairs : int, default=4
             Local repairs before giving up.
+        rescue : {"wrap", "tetwild"}, optional
+            Replace the surface by a new closed one if cleaning fails (contract §1.2). Only for an
+            input with one connected part.
 
         Raises:
         -------
@@ -174,6 +209,20 @@ class SurfaceCleaner:
             raise ValueError(f"edge_length must be finite and positive, got {edge_length}.")
         if feature_angle is not None and not (0.0 < feature_angle < 180.0):
             raise ValueError(f"feature_angle must lie in (0, 180) degrees, got {feature_angle}.")
+        if elements_per_circle is not None and not (_is_integer(elements_per_circle) and elements_per_circle >= 3):
+            raise ValueError(f"elements_per_circle must be an integer of at least 3, got {elements_per_circle}.")
+        if refined_edge_length is not None:
+            if elements_per_circle is None:
+                raise ValueError("refined_edge_length needs elements_per_circle.")
+            if isinstance(refined_edge_length, bool) or not (
+                np.isfinite(refined_edge_length) and 0.0 < refined_edge_length < edge_length
+            ):
+                raise ValueError(
+                    f"refined_edge_length must be positive and below edge_length={edge_length}, "
+                    f"got {refined_edge_length}."
+                )
+        if rescue not in (None, "wrap", "tetwild"):
+            raise ValueError(f"rescue must be 'wrap', 'tetwild' or None, got {rescue!r}.")
         if not (_is_integer(max_hole_edges) and max_hole_edges >= 3):
             raise ValueError(f"max_hole_edges must be an integer of at least 3, got {max_hole_edges}.")
         if not (_is_integer(max_repairs) and max_repairs >= 0):
@@ -181,8 +230,13 @@ class SurfaceCleaner:
         self.edge_length = float(edge_length)
         self.embedded_regions = embedded_regions
         self.feature_angle = feature_angle
+        self.elements_per_circle = None if elements_per_circle is None else int(elements_per_circle)
+        if refined_edge_length is None and elements_per_circle is not None:
+            refined_edge_length = edge_length / 2.0
+        self.refined_edge_length = None if refined_edge_length is None else float(refined_edge_length)
         self.max_hole_edges = int(max_hole_edges)
         self.max_repairs = int(max_repairs)
+        self.rescue = rescue
 
     def clean(self, source: Path | str | pv.PolyData | SurfaceMesh) -> CleaningResult:
         """
@@ -202,10 +256,11 @@ class SurfaceCleaner:
         TypeError
             If source is a volume mesh.
         ValueError
-            If no triangle has three distinct corners.
+            If no triangle has three distinct corners, or a rescue is set and the input has more
+            than one connected part.
         SurfaceCleaningError
-            If faults remain after `max_repairs` local repairs, nested parts are found without
-            `embedded_regions`, or parts disappear or merge.
+            If faults remain after `max_repairs` local repairs (and after the rescue, if set),
+            nested parts are found without `embedded_regions`, or parts disappear, merge or split.
 
         Warns:
         ------
@@ -226,19 +281,30 @@ class SurfaceCleaner:
             _closed_volume(merged_nodes, merged_faces[reference_label == k]) for k in range(reference_label.max() + 1)
         ]
 
-        nodes, faces = self._clean(merged_nodes, merged_faces, after_repair=False)
-        nodes, faces = self._remesh(nodes, faces, _REMESH_ITERATIONS)
-        n_repairs = 0
-        while True:
-            nodes, faces = self._match_parts(nodes, faces, merged_nodes, merged_faces, reference_label)
-            report = SurfaceReport.from_surface(_to_surface(nodes, faces), embedded_regions=self.embedded_regions)
-            if report.passed:
-                break
-            self._raise_if_unrepairable(nodes, faces, report, n_repairs)
-            nodes, faces = self._delete_with_ring(nodes, faces, report)
-            nodes, faces = self._clean(nodes, faces, after_repair=True)
-            nodes, faces = self._remesh(nodes, faces, _REPAIR_ITERATIONS)
-            n_repairs += 1
+        if self.rescue is not None and len(reference_volume) > 1:
+            raise ValueError(
+                f"A rescue loses nested parts, so it needs one connected part; the input has {len(reference_volume)}. "
+                "Clean each part on its own."
+            )
+
+        reference = (merged_nodes, merged_faces, reference_label)
+        rescue = None
+        try:
+            nodes, faces, n_repairs, report = self._clean_and_repair(merged_nodes, merged_faces, reference)
+        except SurfaceCleaningError as error:
+            if self.rescue is None:
+                raise
+            rescue = self.rescue
+            try:
+                nodes, faces = self._compute_rescue(merged_nodes, merged_faces)
+                nodes, faces, n_repairs, report = self._clean_and_repair(nodes, faces, reference)
+                self._raise_if_shell(nodes, faces, report)
+            except SurfaceCleaningError as second:
+                raise SurfaceCleaningError(
+                    f"Cleaning failed ({error}), and again after the {rescue!r} rescue: {second}",
+                    second.surface,
+                    second.report,
+                ) from error
 
         distances = np.concatenate(
             [
@@ -269,12 +335,84 @@ class SurfaceCleaner:
             surface=_to_surface(nodes, faces),
             report=report,
             n_repairs=n_repairs,
-            rescue=None,
+            rescue=rescue,
             distance_median=float(np.median(distances)),
             distance_p99=float(np.percentile(distances, 99.0)),
             distance_max=float(distances.max()),
             volume_change=volume_change,
         )
+
+    def compute_refined_triangles(self, surface: SurfaceMesh) -> np.ndarray:
+        """
+        Indices of the triangles that refinement would remesh to L_r: those with a node where
+        κ L > 2π / n (step 3). Empty without `elements_per_circle`.
+        """
+        nodes = np.asarray(surface.nodes, dtype=np.float64)
+        faces = np.asarray(surface.elements[:, :3], dtype=np.int64)
+        return np.flatnonzero(self._select_refined(nodes, faces))
+
+    def _select_refined(self, nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
+        """Boolean mask (F,) of the triangles to refine."""
+        if self.elements_per_circle is None:
+            return np.zeros(len(faces), dtype=bool)
+        kappa = SurfaceCurvature.from_arrays(nodes, faces).largest
+        return np.any(kappa[faces] * self.edge_length > 2.0 * np.pi / self.elements_per_circle, axis=1)
+
+    def _clean_and_repair(
+        self, nodes: np.ndarray, faces: np.ndarray, reference: tuple[np.ndarray, np.ndarray, np.ndarray]
+    ) -> tuple[np.ndarray, np.ndarray, int, SurfaceReport]:
+        """Steps 1-5 on (nodes, faces); parts are matched to `reference` (nodes, faces, part label)."""
+        nodes, faces = self._clean(nodes, faces, after_repair=False)
+        nodes, faces = self._remesh(nodes, faces, _REMESH_ITERATIONS)
+        nodes, faces = self._refine(nodes, faces, _REMESH_ITERATIONS)
+        n_repairs = 0
+        while True:
+            nodes, faces = self._match_parts(nodes, faces, *reference)
+            report = SurfaceReport.from_surface(_to_surface(nodes, faces), embedded_regions=self.embedded_regions)
+            if report.passed:
+                return nodes, faces, n_repairs, report
+            self._raise_if_unrepairable(nodes, faces, report, n_repairs)
+            nodes, faces = self._delete_with_ring(nodes, faces, report)
+            nodes, faces = self._clean(nodes, faces, after_repair=True)
+            nodes, faces = self._remesh(nodes, faces, _REPAIR_ITERATIONS)
+            nodes, faces = self._refine(nodes, faces, _REPAIR_ITERATIONS)
+            n_repairs += 1
+
+    def _raise_if_shell(self, nodes: np.ndarray, faces: np.ndarray, report: SurfaceReport) -> None:
+        """
+        Raises if the rescued body is thinner than L on average: mean thickness t = 3 |V| / A, which
+        is R for a sphere and 1.5 r for a long tube. A wrap that entered through holes wider than
+        alpha encloses only a thin shell around the input.
+        """
+        tri = nodes[faces]
+        area = float(np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1).sum() / 2.0)
+        thickness = 3.0 * abs(_signed_volume(nodes, faces)) / area
+        if thickness < self.edge_length:
+            raise SurfaceCleaningError(
+                f"The rescued surface encloses a body of mean thickness 3|V|/A = {thickness:.3g}, less than "
+                f"edge_length={self.edge_length:g}: it is a thin shell around the input, not the body. "
+                + (
+                    "The wrap entered through holes wider than alpha = edge_length; try rescue='tetwild'."
+                    if self.rescue == "wrap"
+                    else ""
+                ),
+                _to_surface(nodes, faces),
+                report,
+            )
+
+    def _compute_rescue(self, nodes: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Step 6: a new closed surface around the input, by alpha wrapping or TetWild."""
+        if self.rescue == "wrap":
+            ms = _mesh_set(nodes, faces)
+            ms.generate_alpha_wrap(
+                alpha=pymeshlab.PureValue(self.edge_length),
+                offset=pymeshlab.PureValue(_WRAP_OFFSET_RATIO * self.edge_length),
+            )
+            return _arrays(ms)
+        from psierra.mesher.tetwild import TetWildMesher  # imported here: loading pytetwild is slow
+
+        boundary = TetWildMesher(edge_length_abs=self.edge_length).generate(_to_surface(nodes, faces)).surface
+        return np.asarray(boundary.nodes, dtype=np.float64), np.asarray(boundary.elements[:, :3], dtype=np.int64)
 
     def _merge(self, nodes: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Merges vertices closer than 0.01 L and removes duplicate and collapsed triangles."""
@@ -324,17 +462,30 @@ class SurfaceCleaner:
             )
         return nodes, _orient_outer_parts(nodes, faces)
 
-    def _remesh(self, nodes: np.ndarray, faces: np.ndarray, iterations: int) -> tuple[np.ndarray, np.ndarray]:
-        """Step 2: isotropic explicit remeshing to L. Every argument is passed (§3.1)."""
-        ms = _mesh_set(nodes, faces)
+    def _remesh(
+        self,
+        nodes: np.ndarray,
+        faces: np.ndarray,
+        iterations: int,
+        target: float | None = None,
+        selected: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Step 2: isotropic explicit remeshing to `target` (default L), of the `selected` triangles
+        only if given. Every argument is passed, every time (§3.1: `selectedonly` stays on).
+        """
+        target = self.edge_length if target is None else target
+        ms = _mesh_set(nodes, faces, selected)
+        if selected is not None:
+            ms.compute_selection_by_condition_per_face(condselect="(fq > 0.5)")
         ms.meshing_isotropic_explicit_remeshing(
             iterations=iterations,
             adaptive=False,
-            selectedonly=False,
-            targetlen=pymeshlab.PureValue(self.edge_length),
+            selectedonly=selected is not None,
+            targetlen=pymeshlab.PureValue(target),
             featuredeg=self.feature_angle if self.feature_angle is not None else 180.0,
             checksurfdist=True,
-            maxsurfdist=pymeshlab.PureValue(_SURFACE_DISTANCE_RATIO * self.edge_length),
+            maxsurfdist=pymeshlab.PureValue(_SURFACE_DISTANCE_RATIO * target),
             splitflag=True,
             collapseflag=True,
             swapflag=True,
@@ -343,6 +494,13 @@ class SurfaceCleaner:
         )
         ms.meshing_remove_unreferenced_vertices()
         return _arrays(ms)
+
+    def _refine(self, nodes: np.ndarray, faces: np.ndarray, iterations: int) -> tuple[np.ndarray, np.ndarray]:
+        """Step 3: remeshes the triangles selected by curvature to L_r."""
+        selected = self._select_refined(nodes, faces)
+        if not selected.any():
+            return nodes, faces
+        return self._remesh(nodes, faces, iterations, target=self.refined_edge_length, selected=selected)
 
     def _match_parts(
         self,
@@ -471,9 +629,18 @@ def _only_nested(report: SurfaceReport) -> bool:
     )
 
 
-def _mesh_set(nodes: np.ndarray, faces: np.ndarray) -> pymeshlab.MeshSet:
+def _mesh_set(nodes: np.ndarray, faces: np.ndarray, selected: np.ndarray | None = None) -> pymeshlab.MeshSet:
+    """A new MeshSet with one mesh; `selected` (F,) is stored as face quality 1 or 0."""
     ms = pymeshlab.MeshSet()
-    ms.add_mesh(pymeshlab.Mesh(vertex_matrix=np.ascontiguousarray(nodes), face_matrix=np.ascontiguousarray(faces)))
+    if selected is None:
+        mesh = pymeshlab.Mesh(vertex_matrix=np.ascontiguousarray(nodes), face_matrix=np.ascontiguousarray(faces))
+    else:
+        mesh = pymeshlab.Mesh(
+            vertex_matrix=np.ascontiguousarray(nodes),
+            face_matrix=np.ascontiguousarray(faces),
+            f_scalar_array=np.asarray(selected, dtype=np.float64),
+        )
+    ms.add_mesh(mesh)
     return ms
 
 

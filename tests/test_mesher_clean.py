@@ -1,4 +1,4 @@
-"""SurfaceCleaner, phase 2 (contract `.claude/memory/contracts/surface_cleaning.md` §5 targets 1-6, 8, 9, 12, §4).
+"""SurfaceCleaner, phases 2 and 3 (contract `.claude/memory/contracts/surface_cleaning.md` §5 targets 1-10, 12, §4).
 
 Expected values come from the geometry of the test surfaces, not from runs of the cleaner:
 
@@ -36,6 +36,7 @@ from psierra.mesher import (
     GmshMesher,
     SurfaceCleaner,
     SurfaceCleaningError,
+    SurfaceCurvature,
     SurfaceParts,
     SurfaceReport,
     export_mesh,
@@ -768,3 +769,538 @@ def test_raw_brain_with_tumor_to_two_regions(raw_brain_result: CleaningResult) -
     assert compute_region_volumes(vmesh) == pytest.approx(
         [parts.volume[brain] - parts.volume[tumor], parts.volume[tumor]], rel=1e-9
     )
+
+
+# =================================================================================================
+# Phase 3: refinement from curvature (§1.1, §5.7) and rescue (§1.2, §5.10)
+#
+# Expected values:
+# - Refinement selects triangles with a node where kappa L > 2 pi / n, kappa the largest principal
+#   curvature (contract §1.1): 1/R on a sphere and on a cylinder (where H = 1/(2R) is half of it),
+#   0 on flat faces, and ~ sqrt(2)/h on a 90-degree edge discretised with spacing h
+#   (tests/test_mesher_curvature.py). The discrete kappa of a remeshed surface is noisy (+- ~10 %),
+#   so n is chosen with a margin of at least ~30 % on each side of the threshold.
+# - The remesher keeps edges in [4/5, 4/3] of its target (Botsch & Kobbelt 2004); median edge
+#   lengths of plain runs are ~1.03-1.07 x the target, so "reaches about L_r" is |median/L_r - 1| <= 0.15.
+# - Alpha wrapping with offset d = 0.05 L (contract §2) puts the wrap on the offset surface of the
+#   input: a node of the wrap is at distance d from the input, so on a sphere of radius R its radius
+#   is at most R + d.
+# =================================================================================================
+
+
+def edge_lengths(nodes: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Unique edges (E, 2) and their lengths."""
+    edges = unique_edges(faces)
+    return edges, np.linalg.norm(nodes[edges[:, 0]] - nodes[edges[:, 1]], axis=1)
+
+
+def fine_sphere(radius: float = R, resolution: int = 120) -> tuple[np.ndarray, np.ndarray]:
+    """UV sphere with every node exactly on the sphere (float64), edges ~0.5 mm for R = 10."""
+    mesh = pv.Sphere(radius=radius, theta_resolution=resolution, phi_resolution=resolution).clean()
+    nodes = np.asarray(mesh.points, dtype=np.float64)
+    nodes *= radius / np.linalg.norm(nodes, axis=1, keepdims=True)
+    return nodes, np.asarray(mesh.regular_faces, dtype=np.int64)
+
+
+def capped_cylinder(radius: float, height: float, m: int, nz: int, n_rings: int) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Closed outward cylinder: structured lateral grid (m around, nz rings, nodes exactly on the
+    cylinder) and flat caps made of n_rings concentric rings. Sharp 90-degree rims.
+    """
+    u = np.arange(m) * 2.0 * np.pi / m
+    ring = np.column_stack([np.cos(u), np.sin(u)])
+    nodes = [np.column_stack([radius * ring, np.full(m, z)]) for z in np.linspace(0.0, height, nz)]
+    faces = []
+    i = np.arange(m)
+    for j in range(nz - 1):
+        a, b = j * m + i, j * m + (i + 1) % m
+        faces += [np.stack([a, b, b + m], 1), np.stack([a, b + m, a + m], 1)]
+    count = nz * m
+    for z, flip, previous in ((0.0, True, i.copy()), (height, False, (nz - 1) * m + i)):
+        for k in range(1, n_rings):
+            nodes.append(np.column_stack([radius * (1.0 - k / n_rings) * ring, np.full(m, z)]))
+            current = count + i
+            count += m
+            quad = [np.stack([previous, previous[(i + 1) % m], current[(i + 1) % m]], 1)]
+            quad.append(np.stack([previous, current[(i + 1) % m], current], 1))
+            faces += [q[:, ::-1] if flip else q for q in quad]
+            previous = current
+        nodes.append(np.array([[0.0, 0.0, z]]))
+        fan = np.stack([previous, previous[(i + 1) % m], np.full(m, count)], 1)
+        count += 1
+        faces.append(fan[:, ::-1] if flip else fan)
+    nodes, faces = np.vstack(nodes), np.vstack(faces)
+    assert signed_volume(nodes, faces) > 0.0
+    return nodes, faces
+
+
+def cube_surface(half: float, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Cube [-half, half]^3, k x k squares per face, float64 grid nodes."""
+    box = pv.Box(bounds=(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0), level=k - 1, quads=True).triangulate().clean()
+    nodes = np.round(np.asarray(box.points, dtype=np.float64) * k / 2.0) * 2.0 / k * half
+    faces = np.asarray(box.regular_faces, dtype=np.int64)
+    if signed_volume(nodes, faces) < 0.0:
+        faces = faces[:, ::-1]
+    return nodes, faces
+
+
+def distance_to_cube_edges(points: np.ndarray, half: float) -> np.ndarray:
+    """Distance of points on the cube surface to the nearest of its 12 edges."""
+    s = np.sort(np.abs(points), axis=1)
+    return np.hypot(half - s[:, 2], half - s[:, 1])
+
+
+@pytest.fixture(scope="module")
+def fine_sphere_mesh() -> tuple[np.ndarray, np.ndarray]:
+    return fine_sphere()
+
+
+@pytest.fixture(scope="module")
+def sphere_plain_L2(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> CleaningResult:
+    return SurfaceCleaner(2.0).clean(make_surface(*fine_sphere_mesh))
+
+
+# --- §5.7 refinement: selection --------------------------------------------------------------------
+
+
+def test_no_elements_per_circle_selects_nothing(sphere_plain_L2: CleaningResult) -> None:
+    assert len(SurfaceCleaner(2.0).compute_refined_triangles(sphere_plain_L2.surface)) == 0
+
+
+@pytest.mark.parametrize(
+    ("n", "refined"),
+    [(12, False), (16, False), (48, True), (64, True)],  # 2 pi / n = 0.52, 0.39 | 0.131, 0.098; kappa L = 0.2
+)
+def test_sphere_selection_matches_kappa_L_threshold(sphere_plain_L2: CleaningResult, n: int, refined: bool) -> None:
+    surface = sphere_plain_L2.surface
+    selected = SurfaceCleaner(2.0, elements_per_circle=n).compute_refined_triangles(surface)
+    expected = np.arange(surface.n_elements) if refined else np.empty(0, dtype=np.int64)
+    assert np.array_equal(np.sort(selected), expected)
+
+
+@pytest.mark.parametrize("n", [12, 16])
+def test_sphere_below_threshold_is_not_refined(
+    fine_sphere_mesh: tuple[np.ndarray, np.ndarray], sphere_plain_L2: CleaningResult, n: int
+) -> None:
+    """kappa L = 0.2 < 2 pi / n: the result is the plain result, node for node."""
+    result = SurfaceCleaner(2.0, elements_per_circle=n).clean(make_surface(*fine_sphere_mesh))
+    assert surface_hash(result.surface) == surface_hash(sphere_plain_L2.surface)
+
+
+@pytest.mark.parametrize(("refined_edge_length", "n"), [(None, 48), (0.7, 48), (1.4, 64)])
+def test_sphere_above_threshold_is_refined_to_L_r(
+    fine_sphere_mesh: tuple[np.ndarray, np.ndarray], refined_edge_length: float | None, n: int
+) -> None:
+    edge = 2.0
+    L_r = edge / 2.0 if refined_edge_length is None else refined_edge_length
+    cleaner = SurfaceCleaner(edge, elements_per_circle=n, refined_edge_length=refined_edge_length)
+    assert cleaner.refined_edge_length == pytest.approx(L_r)
+    result = cleaner.clean(make_surface(*fine_sphere_mesh))
+    assert_clean_and_closed(result)
+    x, f = result.surface.nodes, result.surface.elements
+    _, length = edge_lengths(x, f)
+    assert abs(np.median(length) / L_r - 1.0) <= 0.15
+    assert np.percentile(length, 99) <= 4.0 / 3.0 * L_r * 1.1
+
+
+def test_refined_sphere_stays_on_the_input_surface(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    Refinement exists to resolve curvature: the refined nodes must lie on the input surface
+    (contract §1 step 2: "project back onto the input"), i.e. within delta_in of the true sphere,
+    and the refined polyhedron dips at most (4 L_r / 3)^2 / (6R) inside. The discrete kappa of a
+    surface sampled on the sphere at spacing L_r is 1/R to a few per cent (test_mesher_curvature).
+    """
+    nodes, faces = fine_sphere_mesh
+    edge, L_r = 2.0, 1.0
+    delta_in = plane_depth(nodes, faces, R)
+    result = SurfaceCleaner(edge, elements_per_circle=48).clean(make_surface(nodes, faces))
+    x, f = result.surface.nodes, result.surface.elements
+    radial = np.abs(np.linalg.norm(x, axis=1) - R)
+    assert radial.max() <= delta_in + (4.0 * L_r / 3.0) ** 2 / (6.0 * R), (
+        f"refined nodes up to {radial.max():.4f} mm off the sphere; the unrefined run at L=2 keeps "
+        f"{np.abs(np.linalg.norm(SurfaceCleaner(edge).clean(make_surface(nodes, faces)).surface.nodes, axis=1) - R).max():.4f}"
+    )
+    kappa = SurfaceCurvature.from_arrays(x, f).largest
+    assert np.median(kappa * R) == pytest.approx(1.0, abs=0.05)
+
+
+@pytest.fixture(scope="module")
+def cylinder_input() -> SurfaceMesh:
+    return make_surface(*capped_cylinder(5.0, 20.0, 120, 81, 20))
+
+
+@pytest.fixture(scope="module")
+def cylinder_plain(cylinder_input: SurfaceMesh) -> CleaningResult:
+    return SurfaceCleaner(1.0, feature_angle=30.0).clean(cylinder_input)
+
+
+def cylinder_regions(points: np.ndarray) -> dict[str, np.ndarray]:
+    """Masks on a capped cylinder R = 5, height 20: lateral middle, cap middle, rims."""
+    radius = np.hypot(points[:, 0], points[:, 1])
+    return {
+        "lateral": (np.abs(radius - 5.0) < 0.2) & (points[:, 2] > 3.0) & (points[:, 2] < 17.0),
+        "cap": radius < 3.0,
+        "rim": ((points[:, 2] < 0.6) | (points[:, 2] > 19.4)) & (radius > 4.4),
+    }
+
+
+def test_cylinder_selection_uses_largest_not_mean_curvature(cylinder_plain: CleaningResult) -> None:
+    """
+    L = 1, R = 5: kappa L = 0.2, H L = 0.1. With n = 44 (2 pi / n = 0.143) the lateral surface is
+    selected; H alone would not select it. Flat caps (kappa = 0) are not selected.
+    """
+    x, f = cylinder_plain.surface.nodes, cylinder_plain.surface.elements
+    curvature = SurfaceCurvature.from_arrays(x, f)
+    region = cylinder_regions(x[f].mean(axis=1))
+    threshold = 2.0 * np.pi / 44
+    lateral_nodes = np.unique(f[region["lateral"]])
+    assert np.median(curvature.mean[lateral_nodes]) * 1.0 < threshold < np.median(curvature.largest[lateral_nodes])
+
+    selected = np.zeros(len(f), dtype=bool)
+    selected[SurfaceCleaner(1.0, elements_per_circle=44).compute_refined_triangles(cylinder_plain.surface)] = True
+    assert selected[region["lateral"]].mean() >= 0.99
+    assert not selected[region["cap"]].any()
+    assert selected[region["rim"]].all()
+
+    # n = 12 (2 pi / n = 0.52 > 0.2): only the sharp rims
+    selected[:] = False
+    selected[SurfaceCleaner(1.0, elements_per_circle=12).compute_refined_triangles(cylinder_plain.surface)] = True
+    assert selected[region["lateral"]].mean() <= 0.01
+    assert not selected[region["cap"]].any()
+    assert selected[region["rim"]].all()
+
+
+@pytest.mark.parametrize(("n", "lateral_refined"), [(44, True), (12, False)])
+def test_cylinder_is_refined_where_selected(
+    cylinder_input: SurfaceMesh, cylinder_plain: CleaningResult, n: int, lateral_refined: bool
+) -> None:
+    L_r = 0.5
+    result = SurfaceCleaner(1.0, feature_angle=30.0, elements_per_circle=n).clean(cylinder_input)
+    assert_clean_and_closed(result)
+    edges, length = edge_lengths(result.surface.nodes, result.surface.elements)
+    region = cylinder_regions(0.5 * (result.surface.nodes[edges[:, 0]] + result.surface.nodes[edges[:, 1]]))
+    p_edges, p_length = edge_lengths(cylinder_plain.surface.nodes, cylinder_plain.surface.elements)
+    p_region = cylinder_regions(
+        0.5 * (cylinder_plain.surface.nodes[p_edges[:, 0]] + cylinder_plain.surface.nodes[p_edges[:, 1]])
+    )
+    median = {k: float(np.median(length[v])) for k, v in region.items()}
+    plain = {k: float(np.median(p_length[v])) for k, v in p_region.items()}
+    assert abs(median["rim"] / L_r - 1.0) <= 0.15
+    assert median["cap"] == pytest.approx(plain["cap"], rel=0.05)
+    assert abs(median["cap"] / 1.0 - 1.0) <= 0.15
+    if lateral_refined:
+        assert abs(median["lateral"] / L_r - 1.0) <= 0.15
+    else:
+        assert median["lateral"] == pytest.approx(plain["lateral"], rel=0.05)
+
+
+def test_box_is_refined_at_its_edges_and_not_in_its_faces() -> None:
+    """
+    Cube of edge 20 mm, L = 2, feature_angle = 30, n = 8 (2 pi / n = 0.79): flat faces have
+    kappa = 0, the edges kappa L ~ sqrt(2) L / h > 1.4. Edges reach L_r = 1, face middles keep L.
+    """
+    half, edge, L_r = 10.0, 2.0, 1.0
+    source = make_surface(*cube_surface(half, 20))
+    plain = SurfaceCleaner(edge, feature_angle=30.0).clean(source)
+    cleaner = SurfaceCleaner(edge, feature_angle=30.0, elements_per_circle=8)
+
+    # Selection on the plain result: every triangle touching a box edge, none far from the edges
+    x, f = plain.surface.nodes, plain.surface.elements
+    selected = np.zeros(len(f), dtype=bool)
+    selected[cleaner.compute_refined_triangles(plain.surface)] = True
+    node_d = distance_to_cube_edges(x, half)
+    touches_edge = (node_d[f] < 1e-6).any(axis=1)
+    assert touches_edge.sum() > 100 and selected[touches_edge].all()
+    assert not selected[node_d[f].min(axis=1) > 4.0 / 3.0 * edge + 1e-6].any()
+
+    result = cleaner.clean(source)
+    assert_clean_and_closed(result)
+    x, f = result.surface.nodes, result.surface.elements
+    assert np.abs(np.abs(x).max(axis=1) - half).max() < 1e-6  # still on the cube
+    edges, length = edge_lengths(x, f)
+    d = distance_to_cube_edges(0.5 * (x[edges[:, 0]] + x[edges[:, 1]]), half)
+    p_edges, p_length = edge_lengths(plain.surface.nodes, plain.surface.elements)
+    p_d = distance_to_cube_edges(0.5 * (plain.surface.nodes[p_edges[:, 0]] + plain.surface.nodes[p_edges[:, 1]]), half)
+    assert abs(np.median(length[d < 1.0]) / L_r - 1.0) <= 0.15
+    assert abs(np.median(p_length[p_d < 1.0]) / edge - 1.0) <= 0.15  # without n the edges keep L
+    assert np.median(length[d > 4.0]) == pytest.approx(np.median(p_length[p_d > 4.0]), rel=0.05)
+    assert abs(np.median(length[d > 4.0]) / edge - 1.0) <= 0.15
+
+
+def test_refinement_runs_after_local_repairs(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    The crossing sheet needs a local repair; the repair remeshes the whole surface to L, so without
+    refinement after it the result would be back at L. R = 10, L = 1: kappa L = 0.1 > 2 pi / 100.
+    """
+    damaged = add_crossing_sheet(*sphere)
+    plain = SurfaceCleaner(L).clean(make_surface(*damaged))
+    result = SurfaceCleaner(L, elements_per_circle=100).clean(make_surface(*damaged))
+    assert plain.n_repairs >= 1 and result.n_repairs >= 1
+    assert_clean_and_closed(result)
+    x, f = result.surface.nodes, result.surface.elements
+    edges, length = edge_lengths(x, f)
+    mid = 0.5 * (x[edges[:, 0]] + x[edges[:, 1]])
+    near = np.linalg.norm(mid - SITE["sheet"], axis=1) < 3.0
+    assert abs(np.median(length) / (L / 2.0) - 1.0) <= 0.15
+    assert abs(np.median(length[near]) / (L / 2.0) - 1.0) <= 0.15
+
+
+def test_refinement_after_local_repairs_stays_on_the_input_surface(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    The phase-2 bound of test_damaged_sphere_is_repaired_close_to_the_undamaged_one, away from the
+    damage: nodes within delta_in + delta_L of the sphere. Refining to L_r = L/2 can only tighten it.
+    """
+    result = SurfaceCleaner(L, elements_per_circle=100).clean(make_surface(*add_crossing_sheet(*sphere)))
+    assert result.n_repairs >= 1
+    x = result.surface.nodes
+    radial = np.abs(np.linalg.norm(x, axis=1) - R)
+    far = np.linalg.norm(x - SITE["sheet"], axis=1) > 5.0
+    assert radial[far].max() <= plane_depth(*sphere, R) + DELTA_L
+
+
+def test_refinement_is_repeatable(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> None:
+    cleaner = SurfaceCleaner(2.0, elements_per_circle=48)
+    first, second = cleaner.clean(make_surface(*fine_sphere_mesh)), cleaner.clean(make_surface(*fine_sphere_mesh))
+    assert surface_hash(first.surface) == surface_hash(second.surface)
+
+
+def test_refinement_leaves_no_state(process_hashes: dict[str, list[str]]) -> None:
+    """§5.5 / §3.1: selectedonly=True must not leak into the next plain run (compare with a fresh process)."""
+    refined = SurfaceCleaner(2.0, elements_per_circle=16).clean(RAW_LESION)
+    plain = SurfaceCleaner(2.0).clean(RAW_LESION)
+    assert refined.surface.n_nodes > plain.surface.n_nodes  # the refined run did refine
+    assert surface_hash(plain.surface) == process_hashes["plain"][0]
+
+
+def test_raw_lesion_with_refinement_to_tetrahedra() -> None:
+    edge = 2.0
+    result = SurfaceCleaner(edge, elements_per_circle=16).clean(RAW_LESION)
+    assert_clean_and_closed(result)
+    selected = SurfaceCleaner(edge, elements_per_circle=16).compute_refined_triangles(result.surface)
+    assert len(selected) > 0
+    vmesh = GmshMesher().generate(result.surface)
+    assert_positive_tets(vmesh)
+
+
+# --- §5.10 rescue --------------------------------------------------------------------------------
+
+
+def slit_sphere(nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """Three slits along meridians, ~0.8 mm wide (< alpha = L = 2) and 12 mm long (~100 border edges)."""
+    centre = nodes[faces].mean(axis=1)
+    slit = np.zeros(len(faces), dtype=bool)
+    for azimuth in (0.0, 2.0 * np.pi / 3.0, 4.0 * np.pi / 3.0):
+        direction = np.array([np.cos(azimuth), np.sin(azimuth), 0.0])
+        normal = np.array([-np.sin(azimuth), np.cos(azimuth), 0.0])
+        slit |= (np.abs(centre @ normal) < 0.4) & (centre @ direction > 0.0) & (np.abs(centre[:, 2]) < 6.0)
+    return faces[~slit]
+
+
+def round_holes(nodes: np.ndarray, faces: np.ndarray, radius: float, n_holes: int) -> np.ndarray:
+    """Holes of the given radius (triangle centroids within it removed) at +x, +y, +z."""
+    centre = nodes[faces].mean(axis=1)
+    hole = np.zeros(len(faces), dtype=bool)
+    for site in (np.eye(3) * R)[:n_holes]:
+        hole |= np.linalg.norm(centre - site, axis=1) < radius
+    return faces[~hole]
+
+
+def max_distance_near(
+    result: CleaningResult, nodes: np.ndarray, faces: np.ndarray, sites: np.ndarray, radius: float
+) -> float:
+    """
+    Exact largest distance from the result nodes within `radius` of a site to the input triangles.
+    Only input triangles within radius + 6 mm of the site are used; the assert below checks that
+    the nearest one is well inside that window, so the filter does not change the minimum.
+    """
+    worst = 0.0
+    centre = nodes[faces].mean(axis=1)
+    for site in sites:
+        x = result.surface.nodes[np.linalg.norm(result.surface.nodes - site, axis=1) < radius]
+        if len(x) == 0:
+            continue
+        window = faces[np.linalg.norm(centre - site, axis=1) < radius + 6.0]
+        d = point_triangle_distance(x, nodes, window)
+        assert d.max() < 6.0 - 1.0
+        worst = max(worst, float(d.max()))
+    return worst
+
+
+def test_wrap_rescues_narrow_slits(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> None:
+    nodes, faces = fine_sphere_mesh
+    slit_faces = slit_sphere(nodes, faces)
+    edge = 2.0
+    offset = 0.05 * edge
+    source = make_surface(nodes, slit_faces)
+    with pytest.raises(SurfaceCleaningError, match="max_hole_edges=20"):
+        SurfaceCleaner(edge, max_hole_edges=20).clean(source)
+
+    result = SurfaceCleaner(edge, max_hole_edges=20, rescue="wrap").clean(source)
+
+    assert result.rescue == "wrap"
+    report = SurfaceReport.from_surface(result.surface)
+    assert report.passed, report.issues
+    x, f = result.surface.nodes, result.surface.elements
+    parts = SurfaceParts.from_arrays(x, f)
+    assert len(parts.volume) == 1 and parts.volume[0] > 0.0
+    # Nodes on the wrap: at most R + offset; moved outward by about the offset
+    radial = np.linalg.norm(x, axis=1) - R
+    delta_in, delta_L = plane_depth(nodes, faces, R), (4.0 * edge / 3.0) ** 2 / (6.0 * R)
+    assert radial.max() <= offset + 1e-3
+    assert radial.min() >= -(delta_in + delta_L)
+    assert np.median(radial) >= 0.5 * offset
+    V_sphere = 4.0 / 3.0 * np.pi * R**3
+    assert ((R - delta_in - delta_L) / R) ** 3 <= parts.volume[0] / V_sphere <= ((R + offset) / R) ** 3
+    assert result.volume_change is None  # the input is open
+    # Distances are measured to the original (slit) input, not to the wrap
+    sites = np.array([[np.cos(a), np.sin(a), 0.0] for a in (0.0, 2.0 * np.pi / 3.0, 4.0 * np.pi / 3.0)]) * R
+    independent = max_distance_near(result, nodes, slit_faces, sites, 6.0)
+    assert result.distance_max >= independent - 1e-6
+    assert result.distance_max == pytest.approx(independent, rel=1e-3)
+    assert independent > 0.3  # over a slit of half-width ~0.4 mm
+
+
+def test_wrap_entering_a_wide_hole_raises_with_the_thickness(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    One hole of radius 4 mm (8 mm >> alpha = 2): the wrap goes inside and wraps both sides of the
+    shell. Its mean thickness 3|V|/A is ~2 offsets, far below L. It must not be returned as the body.
+    """
+    nodes, faces = fine_sphere_mesh
+    edge = 2.0
+    source = make_surface(nodes, round_holes(nodes, faces, 4.0, 1))
+    with pytest.raises(SurfaceCleaningError) as error:
+        SurfaceCleaner(edge, max_hole_edges=20, rescue="wrap").clean(source)
+    message = str(error.value)
+    assert "Cleaning failed (" in message and "again after the 'wrap' rescue" in message
+    assert "max_hole_edges=20" in message  # the first failure
+    assert "mean thickness 3|V|/A" in message and "try rescue='tetwild'" in message
+    shell = error.value.surface
+    x, f = shell.nodes, shell.elements
+    thickness = 3.0 * abs(signed_volume(x, f)) / surface_area(x, f)
+    assert thickness < edge
+    assert f"{thickness:.3g}" in message
+    assert abs(signed_volume(x, f)) < 0.2 * 4.0 / 3.0 * np.pi * R**3
+
+
+@pytest.mark.parametrize(("hole_radius", "n_holes"), [(3.0, 3), (4.0, 3), (6.0, 1), (6.0, 3), (7.0, 1), (7.0, 3)])
+def test_wrap_entering_wide_holes_never_returns(
+    fine_sphere_mesh: tuple[np.ndarray, np.ndarray], hole_radius: float, n_holes: int
+) -> None:
+    """Whatever check catches it, a wrap through holes wider than alpha is not returned as clean."""
+    nodes, faces = fine_sphere_mesh
+    source = make_surface(nodes, round_holes(nodes, faces, hole_radius, n_holes))
+    with pytest.raises(SurfaceCleaningError) as error:
+        SurfaceCleaner(2.0, max_hole_edges=20, rescue="wrap").clean(source)
+    assert "again after the 'wrap' rescue" in str(error.value)
+
+
+def test_tetwild_rescues_wide_holes(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    Three holes of radius 5 mm (120-132 border edges > max_hole_edges = 100) at +x, +y, +z.
+    A flat fill of each hole removes a cap of height h = R (1 - cos a), a = 2 asin(5 / 2R), so the
+    filled sphere has at least V_sphere - 3 pi h^2 (3R - h) / 3 (-3.4 %). TetWild's winding-number fill
+    may dip below the flat plane; the bound used is the 10 % volume tolerance of contract §4.
+    Slow (TetWild, ~6 s) and not repeatable: one test only.
+    """
+    nodes, faces = fine_sphere_mesh
+    edge = 2.0
+    holed = round_holes(nodes, faces, 5.0, 3)
+    source = make_surface(nodes, holed)
+    with pytest.raises(SurfaceCleaningError, match="max_hole_edges=100"):
+        SurfaceCleaner(edge).clean(source)
+
+    result = SurfaceCleaner(edge, rescue="tetwild").clean(source)
+
+    assert result.rescue == "tetwild"
+    report = SurfaceReport.from_surface(result.surface)
+    assert report.passed, report.issues
+    x, f = result.surface.nodes, result.surface.elements
+    parts = SurfaceParts.from_arrays(x, f)
+    assert len(parts.volume) == 1 and parts.volume[0] > 0.0
+    V_sphere = 4.0 / 3.0 * np.pi * R**3
+    assert 0.9 <= parts.volume[0] / V_sphere <= 1.0 + 3.0 * 0.25 * edge / R
+    # Away from the holes the surface is the sphere, to two sagittas (TetWild's boundary at L, then the remesh)
+    sites = np.eye(3) * R
+    far = np.linalg.norm(x[:, None, :] - sites[None], axis=2).min(axis=1) > 7.0
+    radial = np.abs(np.linalg.norm(x, axis=1) - R)
+    assert radial[far].max() <= plane_depth(nodes, faces, R) + 2.0 * (4.0 * edge / 3.0) ** 2 / (6.0 * R)
+    # Distances are measured to the holed input: the fills are ~4-5 mm from the hole rims
+    independent = max_distance_near(result, nodes, holed, sites, 5.0)
+    assert independent > 2.0
+    assert result.distance_max == pytest.approx(independent, rel=1e-3)
+
+
+@pytest.mark.parametrize("rescue", ["wrap", "tetwild"])
+def test_rescue_refuses_nested_parts(sphere: tuple[np.ndarray, np.ndarray], rescue: str) -> None:
+    """Up front, even though the normal path would succeed (the nested parts are clean)."""
+    source = nest(sphere, ["outer", "region"])
+    SurfaceCleaner(L, embedded_regions=True).clean(source)  # the normal path passes
+    with pytest.raises(ValueError, match="Clean each part on its own"):
+        SurfaceCleaner(L, embedded_regions=True, rescue=rescue).clean(source)
+
+
+@pytest.mark.parametrize("rescue", ["wrap", "tetwild"])
+def test_rescue_refuses_two_separate_bodies(sphere: tuple[np.ndarray, np.ndarray], rescue: str) -> None:
+    nodes, faces = sphere
+    two = make_surface(np.vstack([nodes, nodes + [3.0 * R, 0.0, 0.0]]), np.vstack([faces, faces + len(nodes)]))
+    with pytest.raises(ValueError, match="Clean each part on its own") as error:
+        SurfaceCleaner(L, rescue=rescue).clean(two)
+    assert not isinstance(error.value, SurfaceCleaningError)
+
+
+def test_rescue_refuses_raw_brain_with_tumor() -> None:
+    with pytest.raises(ValueError, match="Clean each part on its own"):
+        SurfaceCleaner(3.5, embedded_regions=True, rescue="wrap").clean(RAW_BRAIN)
+
+
+@pytest.mark.parametrize("rescue", ["wrap", "tetwild"])
+def test_rescue_is_not_used_when_cleaning_succeeds(sphere: tuple[np.ndarray, np.ndarray], rescue: str) -> None:
+    plain = SurfaceCleaner(L).clean(make_surface(*sphere))
+    result = SurfaceCleaner(L, rescue=rescue).clean(make_surface(*sphere))
+    assert result.rescue is None
+    assert surface_hash(result.surface) == surface_hash(plain.surface)
+    assert result.distance_max == plain.distance_max and result.n_repairs == plain.n_repairs
+
+
+# --- phase 3 parameters ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"elements_per_circle": 2},
+        {"elements_per_circle": 0},
+        {"elements_per_circle": -8},
+        {"elements_per_circle": 8.0},
+        {"elements_per_circle": 8.5},
+        {"elements_per_circle": True},
+        {"elements_per_circle": np.nan},
+        {"refined_edge_length": 0.5},  # needs elements_per_circle
+        {"elements_per_circle": 8, "refined_edge_length": 2.0},  # = L
+        {"elements_per_circle": 8, "refined_edge_length": 3.0},  # > L
+        {"elements_per_circle": 8, "refined_edge_length": 0.0},
+        {"elements_per_circle": 8, "refined_edge_length": -0.5},
+        {"elements_per_circle": 8, "refined_edge_length": np.nan},
+        {"elements_per_circle": 8, "refined_edge_length": np.inf},
+        {"elements_per_circle": 8, "refined_edge_length": True},
+        {"rescue": "Wrap"},
+        {"rescue": "alpha"},
+        {"rescue": ""},
+        {"rescue": "triwild"},
+        {"rescue": True},
+        {"rescue": 1},
+    ],
+)
+def test_invalid_phase3_parameters_raise(kwargs: dict) -> None:
+    with pytest.raises(ValueError):
+        SurfaceCleaner(2.0, **kwargs)
+
+
+def test_valid_phase3_parameters_are_accepted() -> None:
+    assert SurfaceCleaner(2.0, elements_per_circle=3).refined_edge_length == 1.0
+    assert SurfaceCleaner(2.0, elements_per_circle=np.int64(24)).elements_per_circle == 24
+    assert SurfaceCleaner(2.0, elements_per_circle=8, refined_edge_length=1.999).refined_edge_length == 1.999
+    assert SurfaceCleaner(2.0, elements_per_circle=8, refined_edge_length=np.float32(0.5)).refined_edge_length == 0.5
+    assert SurfaceCleaner(2.0).refined_edge_length is None
+    for rescue in (None, "wrap", "tetwild"):
+        assert SurfaceCleaner(2.0, rescue=rescue).rescue == rescue
