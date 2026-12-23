@@ -43,6 +43,7 @@ from psierra.mesher import (
     SurfaceReport,
     export_mesh,
 )
+from psierra.mesher.clean import _orient_outer_parts
 
 RAW_LESION = Path("data/mrbraintumor1/scan/segmented/lesion.stl")
 RAW_BRAIN = Path("data/mrbraintumor1/scan/segmented/brain.stl")  # the lesion is a nested outward part
@@ -1230,6 +1231,68 @@ def test_tetwild_rescues_wide_holes(fine_sphere_mesh: tuple[np.ndarray, np.ndarr
     independent = max_distance_near(result, nodes, holed, sites, 5.0)
     assert independent > 2.0
     assert result.distance_max == pytest.approx(independent, rel=1e-3)
+
+
+def test_orientation_step_accepts_a_part_folded_flat(sphere: tuple[np.ndarray, np.ndarray]) -> None:
+    """
+    Two back-to-back triangles are closed but have no inside, so nesting is undefined for a sphere in
+    their bounding box. A repair of a TetWild surface left such a part once in 64 runs, and the cleaner
+    crashed instead of reporting it. The winding must stay as it is, and the report must fail.
+    """
+    nodes, faces = sphere
+    fold = np.array([[-40.0, -40.0, -40.0], [40.0, 40.0, -40.0], [40.0, -40.0, 40.0]])
+    x = np.vstack([nodes, fold])
+    f = np.vstack([faces, np.array([[0, 1, 2], [0, 2, 1]]) + len(nodes)])
+    with pytest.raises(ValueError, match="opposite normals"):
+        SurfaceParts.from_arrays(x, f)  # precondition
+    assert np.array_equal(_orient_outer_parts(x, f), f)
+    assert not SurfaceReport.from_surface(make_surface(x, f)).passed
+
+
+def replace_rescue(
+    monkeypatch: pytest.MonkeyPatch, outputs: list[tuple[np.ndarray, np.ndarray]]
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Makes the rescue return `outputs` in turn instead of running; the returned list keeps the unused ones."""
+    remaining = list(outputs)
+    monkeypatch.setattr(SurfaceCleaner, "_compute_rescue", lambda self, nodes, faces: remaining.pop(0))
+    return remaining
+
+
+@pytest.mark.parametrize("n_bad", [0, 1, 2])
+def test_tetwild_runs_again_after_a_bad_surface(
+    fine_sphere_mesh: tuple[np.ndarray, np.ndarray], monkeypatch: pytest.MonkeyPatch, n_bad: int
+) -> None:
+    """Bad outputs (the holed sphere again) are rejected with one warning each; the first good one is used."""
+    nodes, faces = fine_sphere_mesh
+    holed = round_holes(nodes, faces, 5.0, 3)
+    remaining = replace_rescue(monkeypatch, [(nodes, holed)] * n_bad + [(nodes, faces)] * (3 - n_bad))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = SurfaceCleaner(2.0, rescue="tetwild").clean(make_surface(nodes, holed))
+    retries = [w for w in caught if "running TetWild again" in str(w.message)]
+    assert [f"attempt {k} of 3" in str(w.message) for k, w in enumerate(retries, start=1)] == [True] * n_bad
+    assert all(w.filename == __file__ for w in retries)
+    assert len(remaining) == 3 - n_bad - 1  # stops at the first good surface
+    assert result.rescue == "tetwild"
+    assert SurfaceReport.from_surface(result.surface).passed
+
+
+@pytest.mark.parametrize(("rescue", "attempts"), [("tetwild", 3), ("wrap", 1)])
+def test_rescue_raises_when_every_attempt_is_bad(
+    fine_sphere_mesh: tuple[np.ndarray, np.ndarray], monkeypatch: pytest.MonkeyPatch, rescue: str, attempts: int
+) -> None:
+    """TetWild gets three attempts, wrapping (repeatable) one; then the last bad surface is attached to the error."""
+    nodes, faces = fine_sphere_mesh
+    holed = round_holes(nodes, faces, 5.0, 3)
+    remaining = replace_rescue(monkeypatch, [(nodes, holed)] * 5)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(SurfaceCleaningError, match=f"again after the '{rescue}' rescue") as error:
+            SurfaceCleaner(2.0, rescue=rescue).clean(make_surface(nodes, holed))
+    assert len(remaining) == 5 - attempts
+    assert sum("running TetWild again" in str(w.message) for w in caught) == attempts - 1
+    assert ("(3 attempts)" in str(error.value)) == (rescue == "tetwild")
+    assert not error.value.report.passed
 
 
 @pytest.mark.parametrize("rescue", ["wrap", "tetwild"])

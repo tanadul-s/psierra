@@ -26,14 +26,14 @@ Pipeline (contract `.claude/memory/contracts/surface_cleaning.md` §1):
 5. Local repair: the faulty triangles and every triangle sharing a node with them are deleted
    (only the faulty ones if the ring would cut a part in two), step 1 closes the hole and drops
    parts of area below 2 L^2 within 2 L of the deleted triangles (fragments the repair broke
-   off), and the
-   patch within 2 L of the deleted triangles is remeshed with 3 iterations (to L_r where step 3
-   selects it). The rest of the surface does not move. This is the manual "delete, close the
-   hole" step.
+   off), and the patch within 2 L of the deleted triangles is remeshed with 3 iterations (to L_r
+   where step 3 selects it). The rest of the surface does not move. This is the manual "delete,
+   close the hole" step.
 6. Rescue (optional, only if steps 1-5 fail): the input is replaced by a new closed surface and
    steps 1-5 run on it. "wrap": alpha wrapping with alpha = L and offset 0.05 L (Portaneri et al.
    2022); holes wider than alpha let the wrap enter the body. "tetwild": the boundary of a
-   `TetWildMesher` mesh with edge length L; slow and not repeatable. Both lose nested parts, so a
+   `TetWildMesher` mesh with edge length L; slow and not repeatable, so it runs up to 3 times
+   until steps 1-5 succeed. Both lose nested parts, so a
    rescue refuses an input with more than one part. A rescued body with mean thickness
    3|V|/A < L, before or after steps 1-5, is refused: it is the shell a wrap leaves when it
    enters the body.
@@ -85,6 +85,7 @@ _SURFACE_DISTANCE_RATIO = 0.25  # largest distance a remeshing step may move the
 _REMESH_ITERATIONS, _REPAIR_ITERATIONS = 10, 3
 _VOLUME_WARNING = 0.1  # relative volume change that gives a warning
 _WRAP_OFFSET_RATIO = 0.05  # alpha-wrap offset / L
+_TETWILD_ATTEMPTS = 3  # TetWild runs per rescue; its output differs from run to run
 _FRAGMENT_AREA_RATIO = 2.0  # parts smaller than this x L^2 after a repair pass are dropped
 
 
@@ -170,7 +171,8 @@ class SurfaceCleaner:
     - A surface with several separate bodies stays one; `GmshMesher` refuses it. A separate open
       sheet (debris) counts as a part, and its loss raises an error.
     - Sharp edges are rounded unless `feature_angle` is set.
-    - The "tetwild" rescue is not repeatable.
+    - The "tetwild" rescue is not repeatable. If its surface cannot be cleaned, TetWild runs again,
+      up to 3 times in total, with a warning each time. Every attempt passes the same checks.
     """
 
     def __init__(
@@ -274,7 +276,7 @@ class SurfaceCleaner:
         ------
         UserWarning
             If the enclosed volume |V| of the input, or of one of its closed parts, changes by more
-            than 10 %.
+            than 10 %, or if a "tetwild" rescue has to be repeated.
         """
         surface = SurfaceMesh(extract_surface(source))
         input_nodes = np.asarray(surface.nodes, dtype=np.float64)
@@ -303,17 +305,28 @@ class SurfaceCleaner:
             if self.rescue is None:
                 raise
             rescue = self.rescue
-            try:
-                nodes, faces = self._compute_rescue(merged_nodes, merged_faces)
-                self._raise_if_shell(nodes, faces)  # before cleaning, which can fail on a shell first
-                nodes, faces, n_repairs, report = self._clean_and_repair(nodes, faces, reference)
-                self._raise_if_shell(nodes, faces)
-            except SurfaceCleaningError as second:
-                raise SurfaceCleaningError(
-                    f"Cleaning failed ({error}), and again after the {rescue!r} rescue: {second}",
-                    second.surface,
-                    second.report,
-                ) from error
+            attempts = _TETWILD_ATTEMPTS if rescue == "tetwild" else 1  # wrapping would only repeat itself
+            for attempt in range(1, attempts + 1):
+                try:
+                    nodes, faces = self._compute_rescue(merged_nodes, merged_faces)
+                    self._raise_if_shell(nodes, faces)  # before cleaning, which can fail on a shell first
+                    nodes, faces, n_repairs, report = self._clean_and_repair(nodes, faces, reference)
+                    self._raise_if_shell(nodes, faces)
+                    break
+                except SurfaceCleaningError as second:
+                    if attempt == attempts:
+                        tried = f" ({attempts} attempts)" if attempts > 1 else ""
+                        raise SurfaceCleaningError(
+                            f"Cleaning failed ({error}), and again after the {rescue!r} rescue{tried}: {second}",
+                            second.surface,
+                            second.report,
+                        ) from error
+                    warnings.warn(
+                        f"TetWild rescue attempt {attempt} of {attempts} gave a surface that could not be "
+                        f"cleaned; running TetWild again. Reason: {second}",
+                        UserWarning,
+                        stacklevel=2,
+                    )
 
         distances = np.concatenate(
             [
@@ -739,7 +752,8 @@ def _closed_volume(nodes: np.ndarray, faces: np.ndarray) -> float | None:
 def _orient_outer_parts(nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
     """
     Flips closed parts that lie in no other part and enclose a negative volume. Nested parts keep
-    their winding: the geometry cannot tell a flipped cavity from an embedded region.
+    their winding: the geometry cannot tell a flipped cavity from an embedded region. If nesting is
+    undefined because a part is folded flat, all parts keep their winding; `SurfaceReport` reports it.
     """
     label = SurfaceParts.compute_labels(faces)[0]
     flip = np.zeros(label.max() + 1, dtype=bool)
@@ -750,7 +764,10 @@ def _orient_outer_parts(nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
     if not flip.any():
         return faces
     closed = faces[flip[label]]
-    parts = SurfaceParts.from_arrays(nodes, closed)
+    try:
+        parts = SurfaceParts.from_arrays(nodes, closed)
+    except ValueError:
+        return faces
     closed_ids = np.flatnonzero(flip)
     flip[:] = False
     flip[closed_ids[(parts.volume < 0.0) & (parts.depth == 0)]] = True
