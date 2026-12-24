@@ -23,6 +23,8 @@ class Tet10UpdatedLagrangian(Tet10Base):
     using 4-point Hammer numerical quadrature.
     """
 
+    supports_element_indexing: bool = True
+
     def __init__(self, material: Material, default_quadrature_order: int = 4) -> None:
         super().__init__(material, default_quadrature_order=default_quadrature_order)
 
@@ -31,6 +33,7 @@ class Tet10UpdatedLagrangian(Tet10Base):
         node_coords: np.ndarray,
         u_nodes: np.ndarray,
         quadrature_order: int | None = None,
+        elem_index: int | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Computes the Updated Lagrangian tangent stiffness matrix k_tan (30x30)
@@ -44,6 +47,8 @@ class Tet10UpdatedLagrangian(Tet10Base):
             Current nodal displacements u.
         quadrature_order : int, optional
             Number of Gauss integration points (default: 4).
+        elem_index : int, optional
+            Element index for materials with history, which is kept per quadrature point.
 
         Returns:
         --------
@@ -88,7 +93,7 @@ class Tet10UpdatedLagrangian(Tet10Base):
             g = self.compute_geometric_matrix(h)
 
             # Material response
-            C, S = self._material.compute_stress_and_tangent(F)
+            C, S = self._compute_material_response(F, elem_index, q, order)
 
             # Cauchy stress: sigma = (1 / detF) * F @ S @ F^T
             sigma = (1.0 / detF) * (F @ S @ F.T)

@@ -710,6 +710,8 @@ class NonlinearDynamicAnalysis(Analysis):
             # Steady-state equilibrium check (dynamic relaxation / steady state)
             if steady_state_tol is not None:
                 f_int_static = self.domain.assemble_internal_force_vector()
+                if hasattr(self.domain, "revert_state"):
+                    self.domain.revert_state()  # drop the trial history this evaluation wrote after the commit
                 f_contact_static = -self._contact_gradient(contact_list)
                 r_static = f_ext_f + f_contact_static[free_dofs] - f_int_static[free_dofs]
                 rel_res_static = float(np.linalg.norm(r_static) / f_ref_norm)

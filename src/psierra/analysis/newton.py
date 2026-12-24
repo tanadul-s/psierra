@@ -127,6 +127,9 @@ class NewtonResult:
         friction_lag_converged: change below the lagging tolerance (True without friction).
         hessian_history: Newton matrix used per solved iteration: 'exact' or
             'projected' contact Hessian ('projected' also without contact).
+        internal_force: f_int(u) (n_dofs,) of the last evaluation; at ``u`` when converged.
+            Use it for reactions: with a history-dependent material, evaluating the
+            force again after ``commit_state`` would start another time step.
     """
 
     u: np.ndarray
@@ -140,6 +143,7 @@ class NewtonResult:
     friction_lag_change: float = 0.0
     friction_lag_converged: bool = True
     hessian_history: list[str] = field(default_factory=list)
+    internal_force: np.ndarray | None = None
 
 
 class IncrementalPotential:
@@ -312,6 +316,7 @@ class IncrementalPotentialSolver:
             except (ValueError, FloatingPointError) as error:
                 result.reason = f"evaluation failed: {error}"
                 break
+            result.internal_force = parts["internal"]
             g_f = g[free]
             r_norm = float(np.linalg.norm(g_f))
             result.residual_history.append(r_norm)
@@ -449,6 +454,7 @@ class IncrementalPotentialSolver:
             total.hessian_history += result.hessian_history
             total.u, total.converged, total.reason = result.u, result.converged, result.reason
             total.energy_line_search = result.energy_line_search
+            total.internal_force = result.internal_force
             if not result.converged or not frictional:
                 break
             u = result.u

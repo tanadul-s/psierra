@@ -545,6 +545,8 @@ class InteractiveDynamicSimulation(Analysis):
         else:
             try:
                 f_int = self.domain.assemble_internal_force_vector()
+                if hasattr(self.domain, "revert_state"):
+                    self.domain.revert_state()  # reading the energy must not change the trial history
                 return 0.5 * float(self.u_f @ f_int[self.free_dofs])
             except ValueError:
                 return 0.0

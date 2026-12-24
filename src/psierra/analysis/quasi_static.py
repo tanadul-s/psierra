@@ -246,6 +246,8 @@ class QuasiStaticAnalysis(Analysis):
 
         step_idx = 0
         all_converged = True
+        f_int_accepted: np.ndarray | None = None  # internal force and load of the last accepted step
+        f_ext_accepted: np.ndarray | None = None
 
         while current_time < total_duration - 1e-12 and step_idx < len(target_dts):
             dt_step = target_dts[step_idx]
@@ -310,6 +312,7 @@ class QuasiStaticAnalysis(Analysis):
                 total_nr_iters = result.iterations
                 if result.converged:
                     u_current = result.u.copy()
+                    f_int_accepted, f_ext_accepted = result.internal_force, f_step
                     iteration_history.append(total_nr_iters)
                     if hasattr(self.domain, "commit_state"):
                         self.domain.commit_state()
@@ -364,15 +367,19 @@ class QuasiStaticAnalysis(Analysis):
             if not all_converged:
                 break
 
-        # Calculate final reactions
+        # Reactions of the last accepted step, with the force of its Newton solve: evaluating
+        # it again after commit_state would start another step of a history-dependent material.
         self.domain.update_state(u=u_current)
-        f_int_final = self.domain.assemble_internal_force_vector()
+        if f_int_accepted is None:  # no accepted step: force of the start state
+            f_int_accepted, f_ext_accepted = self.domain.assemble_internal_force_vector(), f_step
+            if hasattr(self.domain, "revert_state"):
+                self.domain.revert_state()
         x_final = np.asarray(self.domain.current_nodes, dtype=np.float64)
         contact_gradient = np.zeros(self.domain.n_dofs, dtype=np.float64)
         for c in contact_list:
             c.update_candidates(x_final)
             contact_gradient += c.compute_gradient(x_final)
-        reactions = f_int_final + contact_gradient - f_step
+        reactions = f_int_accepted + contact_gradient - f_ext_accepted
 
         saved_file = None
         exported_files: list[Path] = []

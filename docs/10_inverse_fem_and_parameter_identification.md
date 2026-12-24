@@ -186,6 +186,8 @@ $$\boldsymbol{X}_0^{(k+1)} = \boldsymbol{X}_0^{(k)} + \omega_k \boldsymbol{R}^{(
 
 where $\boldsymbol{R}^{(k)}$ is the spatial discrepancy residual, and $\omega_k \in (0, 1]$ is the relaxation parameter.
 
+The solver works on copies of the mesh, material and element, so the state of the given domain does not change. With a viscoelastic material every forward solve starts from zero history and uses the time step set on the material for each load step; without a time step the response is the instantaneous elastic one.
+
 ---
 
 ### 3.3 Adaptive Aitken $\Delta^2$ Dynamic Under-Relaxation

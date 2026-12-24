@@ -80,8 +80,9 @@ flowchart TD
   - Linear isotropic elasticity (Hooke's law in 6x6 Voigt notation).
   - Compressible Neo-Hookean hyperelasticity with logarithmic volume penalty $K \ln(J)^2$.
   - 4th-order material tangent elasticity tensor $\mathbb{C} = 2 \frac{\partial \boldsymbol{S}}{\partial \boldsymbol{C}}$.
+  - Finite-strain viscoelasticity (Prony series), optionally of the isochoric stress only, and history per material point.
 - Principle of Virtual Displacements (weak form).
-- Implementation map: [`Hookean`](../src/psierra/material/hookean.py) and [`NeoHookean`](../src/psierra/material/neohookean.py).
+- Implementation map: [`Hookean`](../src/psierra/material/hookean.py), [`NeoHookean`](../src/psierra/material/neohookean.py) and [`Viscoelastic`](../src/psierra/material/viscoelastic.py).
 
 ### 2. [Solid Continua I: Linear Tetrahedral Elements (`Tet4`, `Tet4Corotational`)](02_solid_continua_linear_tet4.md)
 - Variational principle of virtual work and isoparametric mapping.

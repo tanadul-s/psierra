@@ -219,6 +219,9 @@ class NonlinearStaticAnalysis(Analysis):
             )
 
         newton_history: list[NewtonResult] = []
+        # Internal force of the last accepted step. Evaluating it again after commit_state
+        # would start another step of a history-dependent material.
+        f_int: np.ndarray | None = None
         for step in range(1, n_steps + 1):
             load_factor = step / n_steps
             accepted_u = self.domain.u.copy()
@@ -277,11 +280,11 @@ class NonlinearStaticAnalysis(Analysis):
                     writer.close()
                 elif writer is not None and hasattr(writer, "write"):
                     writer.write()
-                reactions = (
-                    self.domain.assemble_internal_force_vector()
-                    - ((step - 1) / n_steps) * f_ext
-                    + self._contact_gradient(contact_list)
-                )
+                if f_int is None:  # no accepted step: force of the start state
+                    f_int = self.domain.assemble_internal_force_vector()
+                    if hasattr(self.domain, "revert_state"):
+                        self.domain.revert_state()
+                reactions = f_int - ((step - 1) / n_steps) * f_ext + self._contact_gradient(contact_list)
                 return NonlinearStaticResult(
                     displacement=u_current,
                     reactions=reactions,
@@ -294,6 +297,7 @@ class NonlinearStaticAnalysis(Analysis):
                 )
 
             u_current = result.u.copy()
+            f_int = result.internal_force
             iteration_history.append(result.iterations)
             if hasattr(self.domain, "commit_state"):
                 self.domain.commit_state()
@@ -316,7 +320,9 @@ class NonlinearStaticAnalysis(Analysis):
 
         # Simulation successfully completed all steps
         self.domain.update_state(u=u_current)
-        reactions = self.domain.assemble_internal_force_vector() - f_ext + self._contact_gradient(contact_list)
+        if f_int is None:  # n_steps = 0
+            f_int = self.domain.assemble_internal_force_vector()
+        reactions = f_int - f_ext + self._contact_gradient(contact_list)
 
         # Finalize writer output
         if not record_history:

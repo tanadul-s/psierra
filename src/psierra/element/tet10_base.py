@@ -80,6 +80,24 @@ class Tet10Base(Element):
     def default_quadrature_order(self) -> int:
         return self._default_quadrature_order
 
+    @property
+    def n_material_points(self) -> int:
+        """One material history per quadrature point."""
+        return self._default_quadrature_order
+
+    def _compute_material_response(
+        self, F: np.ndarray, elem_index: int | None, quad_index: int, order: int
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Material tangent C (6, 6) and stress S (3, 3) at one quadrature point, with its own history."""
+        if not getattr(self._material, "supports_element_indexing", False):
+            return self._material.compute_stress_and_tangent(F)
+        if order != self._default_quadrature_order:
+            raise ValueError(
+                f"A material with history needs the default quadrature ({self._default_quadrature_order} points), "
+                f"got {order}: the points of different rules do not coincide."
+            )
+        return self._material.compute_stress_and_tangent(F, elem_index=elem_index, quad_index=quad_index)
+
     # =========================================================================
     # Shape Functions & Reference Gradients
     # =========================================================================
@@ -306,10 +324,13 @@ class Tet10Base(Element):
         self,
         node_coords: np.ndarray,
         quadrature_order: int | None = None,
+        elem_index: int | None = None,
     ) -> np.ndarray:
         """
         Computes the 30x30 linear element stiffness matrix k_e via numerical quadrature:
             k_e = sum_{q=1}^{N_qp} w_q * (B_L^T @ C @ B_L) * det(J_q)
+
+        ``elem_index`` is part of the common element interface; C does not depend on it.
         """
         order = self._default_quadrature_order if quadrature_order is None else quadrature_order
         qp, qw = get_tetrahedral_quadrature(order)

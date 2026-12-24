@@ -86,6 +86,11 @@ class Element:
         """
         raise NotImplementedError("Subclasses must implement compute_mass_matrix.")
 
+    @property
+    def n_material_points(self) -> int:
+        """Points per element with their own material history: 1 for constant-strain elements."""
+        return 1
+
     # =========================================================================
     # Nonlinear (Total Lagrangian) FEM Interface
     # =========================================================================

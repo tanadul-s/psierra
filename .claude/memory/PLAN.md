@@ -65,12 +65,15 @@ To research (keep the incremental-potential structure if possible):
 - **Energy-only line-search acceptance** (documented exception to CLAUDE.md §2.4 rule 5, `analysis/newton.py`): accepted steps may raise the residual (1.13×, 1.89× measured). Revisit with combined energy + residual criteria, trust-region Newton, or per-element PSD projection, and measure the effect on robustness.
 - **Dynamic relaxation with barrier contact does not converge** (contract Phase 3 status). Candidates: adaptive fictitious mass with damping retuned to the stiffened spectrum, or Newton instead of DR for contact.
 
-### 4.3 Open bugs found on 2026-12-25 (region materials phase 1)
+### 4.3 Viscoelasticity and stress output
 
-- [ ] **`Tet10` with `Viscoelastic`**: `Tet10TotalLagrangian` and `Tet10UpdatedLagrangian` pass no element index, so all elements and quadrature points share the history of element 0. Needs history per quadrature point. Until then, do not use this combination.
-- [ ] **Stress output with `Tet4Fbar`** is evaluated at F, but the force uses F̄: nodal forces rebuilt from the output are 18 % off f_int (tester's test state).
-- [ ] **`Viscoelastic(deviatoric_only=True)`** has no effect: the flag is stored but never used.
-- [ ] **`StressFreeConfigurationSolver` with a viscoelastic material** probably erases the caller's history, because its working domain shares the material and initializes it again (from reading the code, not measured). Address in region materials phase 3.
+Fixed 2026-12-25 (`tests/test_material_history_and_fbar_stress.py`, 134 tests): `Tet10` history per quadrature point; `Tet4Fbar` stress consistent with its force; `Viscoelastic(deviatoric_only=True)`; `StressFreeConfigurationSolver` works on copies and raises when a forward solve fails (it reported convergence); reactions and stresses after static and quasi-static runs belong to the last accepted step.
+
+Open:
+
+- [ ] **Generalized-α with viscoelastic materials** commits the history at the generalized midpoint, not at $t_{n+1}$ (`nonlinear_dynamic.py`, `interactive_dynamic.py`). Reported stress is off by 1.2 % at dt = 5 ms and 0.5 % at 2.5 ms with the default `spectral_radius=0.8`. Evaluating the end state before the commit would fix it, but changes trajectories slightly and costs one force evaluation per step.
+- [ ] **ECSW and DEIM with viscoelastic materials** are untested. Training passes no element index, so it now raises once a time step is set (before, every element used the history of element 0).
+- [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 
 ### 4.4 Code quality backlog
 

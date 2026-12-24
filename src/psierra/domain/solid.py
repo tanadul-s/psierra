@@ -43,7 +43,7 @@ class SolidDomain(Domain):
 
         # Initialize material internal history variables (viscoelasticity)
         if hasattr(self.material, "initialize_history"):
-            self.material.initialize_history(self.mesh.n_elements)
+            self.material.initialize_history(self.mesh.n_elements, self.element.n_material_points)
 
         # 1. State vectors stored as pure 1D NumPy arrays (Solver-ready)
         self.u = np.zeros(self.mesh.n_dofs, dtype=np.float64)  # Displacement
@@ -329,8 +329,9 @@ class SolidDomain(Domain):
 
         Uses the history of each element and leaves it unchanged (``Material.compute_stress``),
         so it can be called before or after ``commit_state``. In a new time step, evaluate
-        the internal force first (see ``Viscoelastic.compute_stress``). The stress is
-        evaluated at F, also for Tet4Fbar, whose internal force uses F_bar.
+        the internal force first (see ``Viscoelastic.compute_stress``). F is taken at the
+        element centroid. Tet4Fbar provides ``compute_cauchy_stresses`` instead, because
+        its stress depends on neighbouring elements; the reported strain is that of F.
 
         Returns:
         --------
@@ -353,6 +354,12 @@ class SolidDomain(Domain):
         min_principal = np.zeros(n_elems, dtype=np.float64)
         cauchy_voigt = np.zeros((n_elems, 6), dtype=np.float64)
         gl_strain_voigt = np.zeros((n_elems, 6), dtype=np.float64)
+
+        element_stresses = (
+            self.element.compute_cauchy_stresses(self.mesh, disp)
+            if hasattr(self.element, "compute_cauchy_stresses")
+            else None
+        )
 
         for e in range(n_elems):
             elem_nodes = elements[e]
@@ -380,8 +387,11 @@ class SolidDomain(Domain):
             ]
 
             # 3. 2nd Piola-Kirchhoff Stress S and Cauchy Stress sigma = (1/J) * F @ S @ F.T
-            S = self.material.compute_stress(F, elem_index=e)
-            sigma = (1.0 / J) * (F @ S @ F.T)
+            if element_stresses is not None:
+                sigma = element_stresses[e]
+            else:
+                S = self.material.compute_stress(F, elem_index=e)
+                sigma = (1.0 / J) * (F @ S @ F.T)
             cauchy_voigt[e] = [
                 sigma[0, 0],
                 sigma[1, 1],

@@ -100,7 +100,7 @@ Internally the domain keeps groups `(element, element_ids)`. A single material g
 | `domain/coupled.py` | Solid K, M and tangent come from the `SolidDomain` methods, padded to the coupled size, instead of its own loops. Forward `set_time_step`, `commit_state`, `revert_state` and the history methods |
 | `element/tet4_fbar.py` | Domain-level methods take `element_ids`; the cache covers that subset |
 | `hyperreduction/ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`, `deim_model.py` | `domain.element` → `element_at(e)` for each solid element; drop the `default_form` fallback, which would hide a missing element |
-| `inverse/stress_free.py` | Build the working domain with all regions |
+| `inverse/stress_free.py` | Build the working domain with all regions (copies of each material and element, as for one material since 2026-12-25) |
 | `contact/surface.py` | Use `domain.dofs_per_node` |
 | `mesher/gmsh.py`, `docs/05`, PLAN | Remove the "one material" note; document §1 |
 
@@ -109,7 +109,7 @@ The buoyancy shortcut that takes `solid_density` is valid for a single density o
 
 ### 4.1 History and checkpoints
 - Each distinct material object is initialized, committed, reverted and reset once, even if two regions share it.
-- Arrays stay indexed by global element, so nothing is renumbered. Each viscoelastic region therefore stores rows it never uses.
+- Arrays stay indexed by global element (since 2026-12-25 by material point, e · points_per_element + q), so nothing is renumbered. Each viscoelastic region therefore stores rows it never uses.
 - One material: checkpoint keys stay `Q`, `S0_prev`, so old files still load. Several: `region<tag>_Q`, and so on. A material shared by several regions is stored under its lowest tag. Missing or unknown region keys raise on load.
 
 ### 4.2 Existing bugs in the same code (fixed 2026-12-25)

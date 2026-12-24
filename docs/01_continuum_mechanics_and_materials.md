@@ -154,6 +154,26 @@ $$\Psi(\boldsymbol{C}) = \Psi_{iso}(\bar{\boldsymbol{C}}) + \Psi_{vol}(J)$$
     $$\boldsymbol{\sigma}_{vol} = \frac{1}{J} \boldsymbol{F} \boldsymbol{S}_{vol} \boldsymbol{F}^T = \frac{K \ln(J)}{J} \boldsymbol{I} \to -\infty \cdot \boldsymbol{I}$$
     This infinite barrier physically prevents mesh elements from turning inside out during heavy surgical manipulation, tool indentation, or large dynamic impacts.
 
+### 3.3 Finite-Strain Viscoelasticity (`Viscoelastic`)
+
+A generalized Maxwell model around an elastic base material (Simo 1987; Holzapfel, sec. 6.10). With the elastic stress $\boldsymbol{S}^0(\boldsymbol{F})$ of the base material and Prony terms $(g_m, \tau_m)$, $g_\infty = 1 - \sum_m g_m$:
+
+$$\boldsymbol{S}(t) = g_\infty\boldsymbol{S}^0(t) + \sum_m \boldsymbol{Q}_m(t), \qquad \dot{\boldsymbol{Q}}_m + \frac{\boldsymbol{Q}_m}{\tau_m} = g_m\dot{\boldsymbol{S}}^0$$
+
+**Update over a step $\Delta t$**, exact when $\boldsymbol{S}^0$ varies linearly in the step:
+
+$$\boldsymbol{Q}_{m,n+1} = \gamma_m\boldsymbol{Q}_{m,n} + g_m\beta_m(\boldsymbol{S}^0_{n+1} - \boldsymbol{S}^0_n), \qquad \gamma_m = e^{-\Delta t/\tau_m}, \quad \beta_m = \frac{\tau_m}{\Delta t}(1 - \gamma_m)$$
+
+The tangent is $\mathbb{C}_{n+1} = \eta\,\mathbb{C}^0_{n+1}$ with $\eta = g_\infty + \sum_m g_m\beta_m$ ([`Viscoelastic.compute_stress_and_tangent`](../src/psierra/material/viscoelastic.py)).
+
+**Relaxation of the isochoric stress only** (`deviatoric_only=True`). The base energy is split into its value under pure dilatation and the rest:
+
+$$\Psi_0(\boldsymbol{F}) = U(J) + \Psi_{\text{iso}}(\boldsymbol{F}), \qquad U(J) = \Psi_0(J^{1/3}\boldsymbol{I}), \qquad \boldsymbol{S}_{\text{vol}} = J\,U'(J)\,\boldsymbol{C}^{-1}$$
+
+Only $\boldsymbol{S}^0 - \boldsymbol{S}_{\text{vol}}$ enters the update above, and $\boldsymbol{S}_{\text{vol}}$ is added without relaxation. The tangent is $\mathbb{C}_{\text{vol}} + \eta(\mathbb{C}^0 - \mathbb{C}_{\text{vol}})$. For energies of the form $U(J) + \Psi_{\text{iso}}(J^{-1/3}\boldsymbol{F})$ this is the Flory split. $\boldsymbol{S}_{\text{vol}}$ never relaxes, but the mean Cauchy stress $\operatorname{tr}(\boldsymbol{C}\boldsymbol{S})/3J$ equals its elastic value only under pure dilatation, or while a strain applied in one step is held. After $\boldsymbol{F}$ changes, $\boldsymbol{Q}_m$ still holds stresses that were trace-free with respect to an earlier $\boldsymbol{C}$, so $\operatorname{tr}(\boldsymbol{C}\boldsymbol{Q}_m) \neq 0$ (about 1 % of the mean stress for displacement gradients of 0.2). For `Hookean` (St. Venant–Kirchhoff), which has no such split, it stays elastic only under pure dilatation.
+
+**History.** $\boldsymbol{Q}_m$ and $\boldsymbol{S}^0_n$ are stored per material point: one per `Tet4`, one per quadrature point of a `Tet10`. A Newton iteration writes trial values, and `commit_state` accepts them. Calling the update again after a commit starts a new step and relaxes the stress further, so stress output uses `Viscoelastic.compute_stress`, which returns the stress of the last evaluation and changes no state. For `Tet10` it interpolates the history to the centroid.
+
 ---
 
 ## 4. Computational & Algorithmic Notes
@@ -179,6 +199,7 @@ $$\Psi(\boldsymbol{C}) = \Psi_{iso}(\bar{\boldsymbol{C}}) + \Psi_{vol}(J)$$
 | Linear Elasticity Matrix | $\boldsymbol{C} \in \mathbb{R}^{6 \times 6}$ | [`hookean.py`](../src/psierra/material/hookean.py) | `Hookean.compute_constitutive_matrix()` |
 | Deformation Gradient | $\boldsymbol{F} = \boldsymbol{x}^T \boldsymbol{H}$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness()` |
 | 2nd PK Stress $\boldsymbol{S}$ | $\boldsymbol{S} = \boldsymbol{S}_{iso} + \boldsymbol{S}_{vol}$ | [`neohookean.py`](../src/psierra/material/neohookean.py) | `NeoHookean.compute_stress_and_tangent()` |
+| Viscoelastic stress and tangent | $\boldsymbol{Q}_{m,n+1}, \eta\,\mathbb{C}^0$ | [`viscoelastic.py`](../src/psierra/material/viscoelastic.py) | `Viscoelastic.compute_stress_and_tangent()`, `Viscoelastic.compute_stress()` |
 | 4th-Order Tangent $\mathbb{C}$ | $\mathbb{C} = 2 \frac{\partial \boldsymbol{S}}{\partial \boldsymbol{C}}$ | [`neohookean.py`](../src/psierra/material/neohookean.py) | `NeoHookean.compute_stress_and_tangent()` |
 | Voigt Stress Mapping | $\boldsymbol{S} \to \boldsymbol{S}_{voigt}$ | [`tensor.py`](../src/psierra/utility/tensor.py) | `tensor_to_voigt_stress()` |
 
@@ -189,3 +210,4 @@ $$\Psi(\boldsymbol{C}) = \Psi_{iso}(\bar{\boldsymbol{C}}) + \Psi_{vol}(J)$$
 - **J. Bonet & R.D. Wood**, *Nonlinear Continuum Mechanics for Finite Element Analysis*, Chapter 5: Hyperelastic Materials.
 - **G.A. Holzapfel**, *Nonlinear Solid Mechanics: A Continuum Approach for Engineering*, Chapter 6: Hyperelasticity.
 - **T. Belytschko et al.**, *Nonlinear Finite Elements for Continua and Structures*, Chapter 5: Constitutive Models.
+- **J.C. Simo** (1987), *On a fully three-dimensional finite-strain viscoelastic damage model: Formulation and computational aspects*, CMAME 60, 153–173.

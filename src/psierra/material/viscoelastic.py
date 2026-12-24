@@ -21,6 +21,10 @@ import numpy as np
 from psierra.material.base import Material
 from psierra.material.parameters import IsotropicElasticParameters
 
+# Voigt pairs (I, J) in the order xx, yy, zz, xy, yz, zx.
+_VOIGT_I = np.array([0, 1, 2, 0, 1, 2])
+_VOIGT_J = np.array([0, 1, 2, 1, 2, 0])
+
 
 @dataclass(frozen=True)
 class PronyTerm:
@@ -73,6 +77,31 @@ class Viscoelastic(Material):
         where eta(dt) = g_inf + sum_{m=1}^{Np} g_m * beta_m
               H_n = sum_{m=1}^{Np} (gamma_m * Q_{m, n} - g_m * beta_m * S^0_n)
         C_{n+1} = eta(dt) * C0_{n+1}
+
+    Deviatoric relaxation only (``deviatoric_only=True``):
+    ------------------------------------------------------
+    The base energy is split into its value under pure dilatation and the rest,
+        Psi_0(F) = U(J) + Psi_iso(F),   U(J) = Psi_0(J^(1/3) I),
+    and only S^0_iso = S^0 - S_vol relaxes, with S_vol = J U'(J) C^{-1}:
+        S(t) = S_vol(t) + g_inf * S^0_iso(t) + sum_m Q_m(t)
+        C_{n+1} = C_vol + eta(dt) * (C0 - C_vol),   C_vol = 2 dS_vol/dC.
+    The update above then applies with S^0_iso in place of S^0. For base materials
+    with a decoupled energy U(J) + Psi_iso(J^(-1/3) F) (all hyperelastic models here
+    except Hookean) this is the Flory split. S_vol never relaxes, but the mean Cauchy
+    stress tr(C S) / (3 J) equals its elastic value only under pure dilatation or while
+    a strain applied in one step is held: Q_m keeps stresses that were trace-free with
+    respect to an earlier C, so tr(C Q_m) != 0 after F changes (about 1 % of the mean
+    stress for displacement gradients of 0.2). For Hookean (St. Venant-Kirchhoff) it is
+    elastic under pure dilatation only.
+
+    History storage:
+    ----------------
+    One set of Q_m and S^0 per material point; point q of element e is at index
+    e * points_per_element + q. Tet4 has one point per element, Tet10 one per
+    quadrature point.
+
+    References: Simo (1987), On a fully three-dimensional finite-strain viscoelastic
+    damage model, CMAME 60; Holzapfel, Nonlinear Solid Mechanics, sec. 6.10.
     """
 
     supports_element_indexing: bool = True
@@ -91,8 +120,8 @@ class Viscoelastic(Material):
         prony_series : Sequence of PronyTerm or (g_m, tau_m) tuples
             Prony relaxation spectrum components.
         deviatoric_only : bool, default=False
-            If True, viscoelastic relaxation acts only on the isochoric stress,
-            preserving an undamped elastic bulk response.
+            If True, only the isochoric stress relaxes; the response to pure
+            dilatation stays elastic (see the class docstring).
         """
         if not isinstance(base_material, Material):
             raise TypeError(f"base_material must be an instance of Material, got {type(base_material)}")
@@ -129,16 +158,11 @@ class Viscoelastic(Material):
         self._beta: np.ndarray = np.ones(self._n_terms, dtype=np.float64)
         self._eta: float = 1.0
 
-        # State history variables per element:
-        # _Q: internal 2nd PK stress for each Maxwell branch, shape (n_terms, n_elements, 3, 3)
-        # _S0_prev: previous converged elastic 2nd PK stress, shape (n_elements, 3, 3)
-        self._n_elements: int = 1
-        self._Q = np.zeros((self._n_terms, self._n_elements, 3, 3), dtype=np.float64)
-        self._S0_prev = np.zeros((self._n_elements, 3, 3), dtype=np.float64)
-
-        # Trial state buffers during Newton iterations of active time step
-        self._Q_trial = np.zeros((self._n_terms, self._n_elements, 3, 3), dtype=np.float64)
-        self._S0_trial = np.zeros((self._n_elements, 3, 3), dtype=np.float64)
+        # History per material point, n_points = n_elements * points_per_element:
+        # _Q: 2nd PK stress of each Maxwell branch, shape (n_terms, n_points, 3, 3)
+        # _S0_prev: relaxing part of the elastic 2nd PK stress at the last commit, shape (n_points, 3, 3)
+        # _Q_trial, _S0_trial: the same at the last evaluation of the active time step
+        self.initialize_history()
 
     # =========================================================================
     # Material Properties & Delegations
@@ -173,7 +197,7 @@ class Viscoelastic(Material):
 
     @property
     def deviatoric_only(self) -> bool:
-        """Whether viscoelasticity acts solely on the isochoric stress component."""
+        """Whether only the isochoric stress relaxes."""
         return self._deviatoric_only
 
     @property
@@ -212,21 +236,52 @@ class Viscoelastic(Material):
     # History & State Allocation / Lifecycle
     # =========================================================================
 
-    def initialize_history(self, n_elements: int = 1) -> None:
+    def initialize_history(self, n_elements: int = 1, points_per_element: int = 1) -> None:
         """
-        Allocates internal history tensors for the specified number of elements.
+        Allocates zero history for every material point.
 
         Parameters:
         -----------
         n_elements : int
             Total continuum elements in the domain.
+        points_per_element : int
+            Material points per element (``Element.n_material_points``).
         """
-        n_elem = max(1, int(n_elements))
-        self._n_elements = n_elem
-        self._Q = np.zeros((self._n_terms, n_elem, 3, 3), dtype=np.float64)
-        self._S0_prev = np.zeros((n_elem, 3, 3), dtype=np.float64)
-        self._Q_trial = np.zeros((self._n_terms, n_elem, 3, 3), dtype=np.float64)
-        self._S0_trial = np.zeros((n_elem, 3, 3), dtype=np.float64)
+        self._n_elements: int = max(1, int(n_elements))
+        self._points_per_element: int = max(1, int(points_per_element))
+        n_points = self._n_elements * self._points_per_element
+        self._Q = np.zeros((self._n_terms, n_points, 3, 3), dtype=np.float64)
+        self._S0_prev = np.zeros((n_points, 3, 3), dtype=np.float64)
+        self._Q_trial = np.zeros((self._n_terms, n_points, 3, 3), dtype=np.float64)
+        self._S0_trial = np.zeros((n_points, 3, 3), dtype=np.float64)
+
+    def _get_history_index(self, elem_index: int | None, quad_index: int | None) -> int:
+        """
+        Position of a material point in the history arrays.
+
+        A missing index is accepted only when there is a single choice. Otherwise it
+        raises, because a default would silently use the history of another point.
+        """
+        if elem_index is None:
+            if self._n_elements > 1:
+                raise ValueError(f"The history covers {self._n_elements} elements: give the index of the element.")
+            elem_index = 0
+        if quad_index is None:
+            if self._points_per_element > 1:
+                raise ValueError(
+                    f"The history has {self._points_per_element} points per element: give the index of the point."
+                )
+            quad_index = 0
+        if not 0 <= quad_index < self._points_per_element:
+            raise ValueError(
+                f"Quadrature point {quad_index} has no history: it was allocated for "
+                f"{self._points_per_element} point(s) per element (see initialize_history)."
+            )
+        if elem_index < 0:
+            raise ValueError(f"Element index must not be negative, got {elem_index}.")
+        if elem_index >= self._n_elements:
+            self._resize_history(max(elem_index + 1, self._n_elements * 2))
+        return elem_index * self._points_per_element + quad_index
 
     def set_time_step(self, dt: float) -> None:
         """
@@ -285,13 +340,18 @@ class Viscoelastic(Material):
         }
 
     def set_history_variables(self, vars: dict[str, np.ndarray]) -> None:
-        """Restores internal state history tensors from checkpoint."""
+        """Restores the history from a checkpoint; raises ValueError if it has another shape."""
+        for name, current in (("Q", self._Q), ("S0_prev", self._S0_prev)):
+            if name in vars and np.shape(vars[name]) != current.shape:
+                raise ValueError(
+                    f"History '{name}' has shape {np.shape(vars[name])}, expected {current.shape} "
+                    f"({self._n_elements} elements x {self._points_per_element} point(s))."
+                )
         if "Q" in vars:
-            self._Q = np.asarray(vars["Q"], dtype=np.float64).copy()
+            self._Q = np.array(vars["Q"], dtype=np.float64)
             self._Q_trial = self._Q.copy()
-            self._n_elements = self._Q.shape[1]
         if "S0_prev" in vars:
-            self._S0_prev = np.asarray(vars["S0_prev"], dtype=np.float64).copy()
+            self._S0_prev = np.array(vars["S0_prev"], dtype=np.float64)
             self._S0_trial = self._S0_prev.copy()
 
     # =========================================================================
@@ -301,13 +361,41 @@ class Viscoelastic(Material):
     def compute_constitutive_matrix(self) -> np.ndarray:
         """
         Computes the small-strain 6x6 isotropic elasticity matrix C.
-        Scaled by the active algorithmic factor eta(dt).
+        Scaled by the active algorithmic factor eta(dt); with ``deviatoric_only`` the
+        bulk part kappa (1 x 1) is not scaled.
         """
         C0 = self._base_material.compute_constitutive_matrix()
-        return self._eta * C0
+        C_vol = np.zeros((6, 6), dtype=np.float64)
+        if self._deviatoric_only:
+            C_vol[:3, :3] = np.sum(C0[:3, :3]) / 9.0  # bulk modulus kappa
+        return C_vol + self._eta * (C0 - C_vol)
+
+    def _compute_volumetric_response(self, F: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """
+        The part that does not relax: C_vol (6, 6) and S_vol (3, 3).
+
+        Zero unless ``deviatoric_only``. Otherwise the response of U(J) = Psi_0(J^(1/3) I):
+            S_vol = J p C^{-1},   p = U'(J) = tr(S^0) / (3 l)  at F = l I, l = J^(1/3)
+            C_vol = J (p + J p') C^{-1} x C^{-1} - 2 J p I_{C^{-1}}
+            p'    = (K9 / 3 - tr(S^0) / (3 l^2)) / (3 l^2),   K9 = sum_IJ C0_IIJJ at F = l I.
+        """
+        if not self._deviatoric_only:
+            return np.zeros((6, 6), dtype=np.float64), np.zeros((3, 3), dtype=np.float64)
+        J = float(np.linalg.det(F))
+        l = J ** (1.0 / 3.0)
+        C0, S0 = self._base_material.compute_stress_and_tangent(l * np.identity(3, dtype=np.float64))
+        trace = float(np.trace(S0))
+        p = trace / (3.0 * l)
+        dp_dJ = (float(np.sum(C0[:3, :3])) / 3.0 - trace / (3.0 * l**2)) / (3.0 * l**2)
+
+        C_inv = np.linalg.inv(F.T @ F)
+        c = C_inv[_VOIGT_I, _VOIGT_J]
+        i, j, k, m = _VOIGT_I[:, None], _VOIGT_J[:, None], _VOIGT_I[None], _VOIGT_J[None]
+        I_C_inv = 0.5 * (C_inv[i, k] * C_inv[j, m] + C_inv[i, m] * C_inv[j, k])
+        return J * (p + J * dp_dJ) * np.outer(c, c) - 2.0 * J * p * I_C_inv, J * p * C_inv
 
     def compute_stress_and_tangent(
-        self, deformation_gradient: np.ndarray, elem_index: int | None = None
+        self, deformation_gradient: np.ndarray, elem_index: int | None = None, quad_index: int | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Computes the 6x6 tangent constitutive matrix C and 3x3 Second Piola-Kirchhoff
@@ -318,7 +406,11 @@ class Viscoelastic(Material):
         deformation_gradient : np.ndarray of shape (3, 3)
             Current spatial deformation gradient tensor F.
         elem_index : int, optional
-            Index of the element being evaluated for history tracking.
+            Element being evaluated. Required once a time step is set, unless the
+            history covers a single element.
+        quad_index : int, optional
+            Quadrature point in the element. Required once a time step is set, unless
+            each element has a single point.
 
         Returns:
         --------
@@ -334,12 +426,9 @@ class Viscoelastic(Material):
         if self._dt is None:
             return C0, S0
 
-        e = elem_index if elem_index is not None else 0
-        if e >= self._n_elements:
-            # Dynamically resize buffer if evaluated beyond current allocation
-            new_size = max(e + 1, self._n_elements * 2)
-            self._resize_history(new_size)
-
+        e = self._get_history_index(elem_index, quad_index)
+        C_vol, S_vol = self._compute_volumetric_response(deformation_gradient)
+        S0 = S0 - S_vol  # relaxing part
         S0_n = self._S0_prev[e]
         delta_S0 = S0 - S0_n
 
@@ -357,11 +446,11 @@ class Viscoelastic(Material):
 
         self._S0_trial[e] = S0
 
-        # Total 2nd PK Stress: S_{n+1} = g_inf * S^0_{n+1} + sum_{m} Q_{m, n+1}
-        S_total = self._g_infinity * S0 + S_non_eq
+        # Total 2nd PK Stress: S_{n+1} = S_vol + g_inf * S^0_{n+1} + sum_{m} Q_{m, n+1}
+        S_total = S_vol + self._g_infinity * S0 + S_non_eq
 
-        # Algorithmic Tangent: C_{n+1} = eta(dt) * C0_{n+1}
-        C_tan = self._eta * C0
+        # Algorithmic Tangent: C_{n+1} = C_vol + eta(dt) * (C0_{n+1} - C_vol)
+        C_tan = C_vol + self._eta * (C0 - C_vol)
 
         return C_tan, S_total
 
@@ -369,10 +458,13 @@ class Viscoelastic(Material):
         """
         Second Piola-Kirchhoff stress S of one element for post-processing; changes no state.
 
-            S = g_inf S0(F) + sum_m [Q_m + g_m beta_m (S0(F) - S0*)]
+            S = S_vol(F) + g_inf S0(F) + sum_m [Q_m + g_m beta_m (S0(F) - S0*)]
 
-        where Q_m and S0* are the branch and elastic stresses of the last evaluation
-        (the trial buffers, which equal the history after a commit). Valid cases:
+        where S0 is the relaxing part of the elastic stress, and Q_m and S0* are the
+        branch and relaxing elastic stresses of the last evaluation (the trial buffers,
+        which equal the history after a commit). For elements with several points,
+        Q_m and S0* are the means over the points: their linear interpolation to the
+        centroid, where ``SolidDomain.compute_element_stresses`` takes F. Valid cases:
 
         - F is the last evaluated state: S0(F) = S0*, and S is the stress of that
           evaluation, before and after ``commit_state``. Calling
@@ -401,29 +493,22 @@ class Viscoelastic(Material):
         _, S0 = self._base_material.compute_stress_and_tangent(deformation_gradient)
         if self._dt is None:
             return S0
-        delta_S0 = S0 - self._S0_trial[elem_index]
-        S = self._g_infinity * S0
+        if not 0 <= elem_index < self._n_elements:
+            raise ValueError(f"Element {elem_index} has no history: it covers {self._n_elements} element(s).")
+        _, S_vol = self._compute_volumetric_response(deformation_gradient)
+        S0 = S0 - S_vol
+        first = elem_index * self._points_per_element
+        points = slice(first, first + self._points_per_element)
+        delta_S0 = S0 - self._S0_trial[points].mean(axis=0)
+        S = S_vol + self._g_infinity * S0
         for m, term in enumerate(self._prony_terms):
-            S = S + self._Q_trial[m, elem_index] + term.relative_modulus * self._beta[m] * delta_S0
+            S = S + self._Q_trial[m, points].mean(axis=0) + term.relative_modulus * self._beta[m] * delta_S0
         return S
 
-    def _resize_history(self, new_size: int) -> None:
-        """Internal helper to resize element state history arrays."""
-        old_size = self._n_elements
-        self._n_elements = new_size
-
-        new_Q = np.zeros((self._n_terms, new_size, 3, 3), dtype=np.float64)
-        new_Q[:, :old_size] = self._Q
-        self._Q = new_Q
-
-        new_S0 = np.zeros((new_size, 3, 3), dtype=np.float64)
-        new_S0[:old_size] = self._S0_prev
-        self._S0_prev = new_S0
-
-        new_Q_tr = np.zeros((self._n_terms, new_size, 3, 3), dtype=np.float64)
-        new_Q_tr[:, :old_size] = self._Q_trial
-        self._Q_trial = new_Q_tr
-
-        new_S0_tr = np.zeros((new_size, 3, 3), dtype=np.float64)
-        new_S0_tr[:old_size] = self._S0_trial
-        self._S0_trial = new_S0_tr
+    def _resize_history(self, n_elements: int) -> None:
+        """Enlarges the history to n_elements; existing points keep their values."""
+        old = (self._Q, self._S0_prev, self._Q_trial, self._S0_trial)
+        n_old = self._S0_prev.shape[0]
+        self.initialize_history(n_elements, self._points_per_element)
+        for new, values in zip((self._Q, self._S0_prev, self._Q_trial, self._S0_trial), old, strict=True):
+            new[..., :n_old, :, :] = values

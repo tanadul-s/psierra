@@ -111,6 +111,14 @@ The tangent is not positive definite in general. The solver handles indefinite s
 
 A single element called on its own (`compute_nonlinear_force_and_tangent_stiffness` without `J_bar` and before any domain evaluation) is its own nodal patch, so $\bar J = J$, $\bar{\boldsymbol F} = \boldsymbol F$, and it returns the Total Lagrangian force and tangent. With `J_bar` given, it returns the partial derivatives at fixed $\bar J$.
 
+### 3.4 Stress output
+
+The reported Cauchy stress is the one that does the work of the internal force, $\boldsymbol{f}_{\text{int},e} = V_e J_e\,\boldsymbol{\sigma}_e\boldsymbol{F}_e^{-T}\boldsymbol{H}_e^T$. With the Kirchhoff stress at $\bar{\boldsymbol F}$, $\bar{\boldsymbol\tau} = \bar{\boldsymbol F}\boldsymbol{S}(\bar{\boldsymbol F})\bar{\boldsymbol F}^T$:
+
+$$\boldsymbol{\sigma}_e = \frac{1}{J_e}\operatorname{dev}\bar{\boldsymbol\tau}_e + p_e\boldsymbol{I}, \qquad p_e = \frac{\mu_e}{V_e} = \frac{1}{V_e}\sum_f M_{fe}\,\psi_{\bar J,f}, \qquad \psi_{\bar J,f} = V_f\,\frac{\operatorname{tr}\bar{\boldsymbol\tau}_f}{3\bar J_f}$$
+
+The pressure is averaged over the nodal patches, as $J$ is. It is the projected pressure of a mean-dilatation element (Bonet & Wood, ch. 8), not the pressure of the material law at $\bar{\boldsymbol F}$. The two agree when the deformation is homogeneous. Implemented in [`Tet4Fbar.compute_cauchy_stresses`](../src/psierra/element/tet4_fbar.py) and used by `SolidDomain.compute_element_stresses`.
+
 ---
 
 ## 4. Numerical Notes

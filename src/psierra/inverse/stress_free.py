@@ -55,6 +55,7 @@ References:
 
 from __future__ import annotations
 
+import copy
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -186,6 +187,11 @@ class StressFreeConfigurationSolver:
 
     Iteratively reconstructs the undeformed geometry X_0 from pre-sagged scans
     X_scan subjected to known physiological loads L_scan (Sellier 2011).
+
+    The solver works on copies of the mesh, material and element, so the state of
+    ``domain`` does not change. With a viscoelastic material every forward solve starts
+    from zero history and uses the time step set on the material for each load step;
+    without a time step the response is the instantaneous elastic one.
 
     Parameters:
     -----------
@@ -352,7 +358,10 @@ class StressFreeConfigurationSolver:
         # 3. Setup isolated working domain and forward solver
         work_mesh = self._domain.mesh.copy()
         work_mesh.nodes = X_0.copy()
-        work_domain = SolidDomain(work_mesh, self._domain.material, self._domain.element)
+        # Copies, so that the caller's material history and element caches stay untouched
+        work_material = copy.deepcopy(self._domain.material)
+        work_element = copy.copy(self._domain.element)  # SolidDomain binds it to work_material
+        work_domain = SolidDomain(work_mesh, work_material, work_element)
 
         if self._analysis_type == "linear":
             forward_analysis = LinearStaticAnalysis(work_domain)
@@ -374,7 +383,7 @@ class StressFreeConfigurationSolver:
         for it in range(self._max_iterations):
             # A. Update domain reference geometry to candidate X_0
             work_domain.mesh.nodes = X_0.copy()
-            work_domain.u.fill(0.0)
+            work_domain.reset_state()  # also the material history: every forward solve starts stress-free
 
             # B. Assemble external loads for current geometry
             f_ext = self._compute_external_load(work_domain)
@@ -395,6 +404,13 @@ class StressFreeConfigurationSolver:
                     verbose=False,
                     **nl_args,
                 )
+                if not res.converged:
+                    # Its displacement is the last accepted load step, so the residual below
+                    # would compare the scan with a partly loaded (or unloaded) shape.
+                    raise RuntimeError(
+                        f"Forward solve {it} failed after {res.steps_completed} load step(s): {res.failure_reason}. "
+                        "Use more load steps or iterations (nonlinear_kwargs)."
+                    )
 
             u_disp = res.displacement.reshape(-1, 3)
             last_u = res.displacement.copy()

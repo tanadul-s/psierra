@@ -311,6 +311,28 @@ class Tet4Fbar(Tet4TotalLagrangian):
         f_local += mu[:, None] * self._compute_dJ_du(F, J)
         return assemble_vector(f_local, self._el_dofs, mesh.n_dofs)
 
+    def compute_cauchy_stresses(self, mesh: VolumetricMesh, displacement: np.ndarray) -> np.ndarray:
+        """
+        Cauchy stress (n_e, 3, 3) that does the work of the internal force; changes no material state.
+
+        With tau_bar = F_bar S(F_bar) F_bar^T (Kirchhoff stress at F_bar):
+            sigma_e = dev(tau_bar_e) / J_e + p_e I,
+            p_e     = (1/V_e) sum_f M_fe psi_Jbar,f,   psi_Jbar,f = V_f tr(tau_bar_f) / (3 J_bar_f),
+        so that f_int,e = V_e J_e sigma_e F_e^{-T} H_e^T. The pressure is averaged over the
+        nodal patches, as J is: it is the projected pressure of a mean-dilatation element
+        (Bonet & Wood, ch. 8), not the pressure of the material law at F_bar. Both agree
+        when the deformation is homogeneous. Raises ValueError for inverted elements.
+        """
+        F, J, J_bar = self._compute_kinematics(mesh, displacement)
+        assert self._V_list is not None and self._M is not None
+        F_bar = np.cbrt(J_bar / J)[:, None, None] * F
+        S = np.stack([self._material.compute_stress(F_bar[e], elem_index=e) for e in range(mesh.n_elements)])
+        tau_bar = F_bar @ S @ F_bar.transpose(0, 2, 1)
+        mean = np.trace(tau_bar, axis1=1, axis2=2) / 3.0
+        p = (self._M.T @ (self._V_list * mean / J_bar)) / self._V_list
+        I3 = np.eye(3)
+        return (tau_bar - mean[:, None, None] * I3) / J[:, None, None] + p[:, None, None] * I3
+
     def assemble_tangent_stiffness_matrix(self, mesh: VolumetricMesh, displacement: np.ndarray) -> spsp.csr_matrix:
         """
         K = d2 Pi_int / du2 (n_dofs, n_dofs), symmetric; see the class docstring.
