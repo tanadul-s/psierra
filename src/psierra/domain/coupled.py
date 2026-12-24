@@ -159,26 +159,26 @@ class CoupledSolidShellDomain(Domain):
     # Matrix Assemblies
     # =========================================================================
 
+    def _expand_solid_matrix(self, K_solid: spsp.csr_matrix) -> spsp.csr_matrix:
+        """Pads a solid matrix (3 N_solid square) with zero rotational rows and columns to the coupled size.
+
+        The solid DOFs come first in the coupled numbering, so only the shape changes.
+        """
+        K = K_solid.copy()
+        K.resize((self._n_dofs, self._n_dofs))
+        return K
+
     def assemble_stiffness_matrix(self) -> spsp.csr_matrix:
         """
         Assembles and returns the unified monolithic sparse stiffness matrix K.
         Combines 3D solid continuum elements and 2D surface shell elements.
+
+        The solid block is ``SolidDomain.assemble_stiffness_matrix``, so it includes
+        couplings between elements (the nodal J_bar of Tet4Fbar).
         """
         # 1. Solid stiffness
-        n_solid_elems = self.solid_domain.mesh.n_elements
+        K_solid = self._expand_solid_matrix(self.solid_domain.assemble_stiffness_matrix())
         solid_nodes = self.solid_domain.mesh.nodes
-        solid_elems = self.solid_domain.mesh.elements
-
-        for e in range(n_solid_elems):
-            coords = solid_nodes[solid_elems[e]]
-            self.solid_domain._k_local_buffer[e] = self.solid_domain.element.compute_linear_stiffness_matrix(coords)
-
-        K_solid = assemble_sparse_matrix(
-            self.solid_domain._k_local_buffer,
-            rows=self.solid_domain._sparsity_rows,
-            cols=self.solid_domain._sparsity_cols,
-            total_dofs=self._n_dofs,
-        )
 
         # 2. Shell stiffness
         n_shell_elems = self.shell_domain.mesh.n_elements
@@ -286,25 +286,14 @@ class CoupledSolidShellDomain(Domain):
         """
         Assembles the monolithic tangent stiffness matrix K_tan(u) combining
         solid continuum and boundary shell skin elements.
+
+        The solid block is ``SolidDomain.assemble_tangent_stiffness_matrix``: the
+        tangent of the same solid force that ``assemble_internal_force_vector`` uses,
+        including the J_bar coupling of Tet4Fbar and the material history index.
         """
         # 1. Solid tangent stiffness
-        n_solid_elems = self.solid_domain.mesh.n_elements
+        K_solid = self._expand_solid_matrix(self.solid_domain.assemble_tangent_stiffness_matrix())
         solid_nodes = self.solid_domain.mesh.nodes
-        solid_elems = self.solid_domain.mesh.elements
-        solid_disp = self.solid_domain.displacement
-
-        for e in range(n_solid_elems):
-            coords = solid_nodes[solid_elems[e]]
-            u_elem = solid_disp[solid_elems[e]]
-            k_tan_elem, _ = self.solid_domain.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-            self.solid_domain._k_local_buffer[e] = k_tan_elem
-
-        K_solid = assemble_sparse_matrix(
-            self.solid_domain._k_local_buffer,
-            rows=self.solid_domain._sparsity_rows,
-            cols=self.solid_domain._sparsity_cols,
-            total_dofs=self._n_dofs,
-        )
 
         # 2. Shell tangent stiffness
         n_shell_elems = self.shell_domain.mesh.n_elements

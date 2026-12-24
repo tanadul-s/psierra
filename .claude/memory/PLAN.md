@@ -27,8 +27,8 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).
   - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
-- [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, not started): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
-  - [ ] 1. Fix three existing bugs, each with a regression test (contract §4.2): F-bar tangent in `CoupledSolidShellDomain`; viscoelastic stress output; stale geometry in `Tet4Fbar`.
+- [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, phase 1 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
+  - [x] 1. Three existing bugs fixed (contract §4.2; `tests/test_region_materials_phase1.py`, 66 tests, 47 fail on the old code): F-bar tangent and linear stiffness in `CoupledSolidShellDomain`; viscoelastic stress output (element index, and one extra Δt of relaxation after the commit); stale geometry in `Tet4Fbar`. Done 2026-12-25.
   - [ ] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints.
   - [ ] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver.
   - [ ] 4. Example `0403_brain_tumor.py` and `docs/05`. Needs tumor stiffness and density with a source (D5, from the user).
@@ -65,6 +65,13 @@ To research (keep the incremental-potential structure if possible):
 - **Energy-only line-search acceptance** (documented exception to CLAUDE.md §2.4 rule 5, `analysis/newton.py`): accepted steps may raise the residual (1.13×, 1.89× measured). Revisit with combined energy + residual criteria, trust-region Newton, or per-element PSD projection, and measure the effect on robustness.
 - **Dynamic relaxation with barrier contact does not converge** (contract Phase 3 status). Candidates: adaptive fictitious mass with damping retuned to the stiffened spectrum, or Newton instead of DR for contact.
 
-### 4.3 Code quality backlog
+### 4.3 Open bugs found on 2026-12-25 (region materials phase 1)
+
+- [ ] **`Tet10` with `Viscoelastic`**: `Tet10TotalLagrangian` and `Tet10UpdatedLagrangian` pass no element index, so all elements and quadrature points share the history of element 0. Needs history per quadrature point. Until then, do not use this combination.
+- [ ] **Stress output with `Tet4Fbar`** is evaluated at F, but the force uses F̄: nodal forces rebuilt from the output are 18 % off f_int (tester's test state).
+- [ ] **`Viscoelastic(deviatoric_only=True)`** has no effect: the flag is stored but never used.
+- [ ] **`StressFreeConfigurationSolver` with a viscoelastic material** probably erases the caller's history, because its working domain shares the material and initializes it again (from reading the code, not measured). Address in region materials phase 3.
+
+### 4.4 Code quality backlog
 
 - [ ] 110 remaining `ruff check` findings (2026-12-05): unused variables (mostly plot handles in examples), `zip()` without `strict=`, semicolon statements. Fix by hand; do not use `--unsafe-fixes` blindly.

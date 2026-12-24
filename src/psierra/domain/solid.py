@@ -327,6 +327,11 @@ class SolidDomain(Domain):
         Computes element-wise Cauchy stresses, Von Mises stress, hydrostatic pressure,
         principal stresses, and Green-Lagrange strains for the current deformed state.
 
+        Uses the history of each element and leaves it unchanged (``Material.compute_stress``),
+        so it can be called before or after ``commit_state``. In a new time step, evaluate
+        the internal force first (see ``Viscoelastic.compute_stress``). The stress is
+        evaluated at F, also for Tet4Fbar, whose internal force uses F_bar.
+
         Returns:
         --------
         stresses : dict containing:
@@ -375,7 +380,7 @@ class SolidDomain(Domain):
             ]
 
             # 3. 2nd Piola-Kirchhoff Stress S and Cauchy Stress sigma = (1/J) * F @ S @ F.T
-            _, S = self.material.compute_stress_and_tangent(F)
+            S = self.material.compute_stress(F, elem_index=e)
             sigma = (1.0 / J) * (F @ S @ F.T)
             cauchy_voigt[e] = [
                 sigma[0, 0],

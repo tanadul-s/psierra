@@ -116,7 +116,7 @@ A single element called on its own (`compute_nonlinear_force_and_tangent_stiffne
 ## 4. Numerical Notes
 
 - Element kinematics ($\boldsymbol{F}_e$, $J_e$, $\partial J_e/\partial\boldsymbol{u}$, the element blocks) are vectorized with `einsum`. The material is evaluated in a Python loop over elements, as in `Tet4TotalLagrangian`.
-- The averaging operator $\boldsymbol{M}$ is built once per mesh. The sparsity of $\boldsymbol{Y}^T\operatorname{diag}(\cdot)\boldsymbol{Y}$ (2-ring coupling) makes the tangent denser than a standard Tet4 matrix, which raises factorization cost on large meshes.
+- The averaging operator $\boldsymbol{M}$ and the reference gradients are cached, and rebuilt when the mesh object or its node coordinates change (`Tet4Fbar._setup_cache`). The sparsity of $\boldsymbol{Y}^T\operatorname{diag}(\cdot)\boldsymbol{Y}$ (2-ring coupling) makes the tangent denser than a standard Tet4 matrix, which raises factorization cost on large meshes.
 - Materials without a stored energy (e.g. `Viscoelastic`) still get a force and tangent from the same chain rule. Only the energy raises `NotImplementedError`, and the solver then uses residual backtracking.
 
 ---

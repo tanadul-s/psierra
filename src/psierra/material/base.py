@@ -55,6 +55,28 @@ class Material:
         """
         raise NotImplementedError("Subclasses must implement compute_stress_and_tangent.")
 
+    def compute_stress(self, deformation_gradient: np.ndarray, elem_index: int) -> np.ndarray:
+        """
+        Second Piola-Kirchhoff stress S of one element for post-processing; changes no state.
+
+        Materials with history variables override it, because their
+        ``compute_stress_and_tangent`` writes the trial state.
+
+        Parameters:
+        -----------
+        deformation_gradient : np.ndarray of shape (3, 3)
+            Deformation gradient tensor F.
+        elem_index : int
+            Element whose history applies. Required, so that a missing index cannot
+            silently select the history of another element.
+
+        Returns:
+        --------
+        S : np.ndarray of shape (3, 3)
+        """
+        _, S = self.compute_stress_and_tangent(deformation_gradient)
+        return S
+
     def compute_batch_stresses_and_tangents(
         self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
     ) -> tuple[np.ndarray, np.ndarray]:

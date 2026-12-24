@@ -68,6 +68,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
     def __init__(self, material: Material) -> None:
         super().__init__(material)
         self._mesh: VolumetricMesh | None = None
+        self._nodes: np.ndarray | None = None  # node coordinates the cache was built from
         self._H_list: np.ndarray | None = None
         self._V_list: np.ndarray | None = None
         self._el_dofs: np.ndarray | None = None
@@ -81,16 +82,21 @@ class Tet4Fbar(Tet4TotalLagrangian):
     # =========================================================================
 
     def _setup_cache(self, mesh: VolumetricMesh) -> None:
-        """Reference gradients H_e, volumes V_e, element DOFs and the averaging operator M."""
-        if self._mesh is mesh:
+        """
+        Reference gradients H_e, volumes V_e, element DOFs and the averaging operator M.
+
+        Rebuilt when the mesh object or its node coordinates change; the coordinates are
+        compared by value, because ``mesh.nodes`` can be replaced on the same mesh object.
+        """
+        nodes = mesh.nodes  # a copy, so later changes to the mesh do not reach it
+        if self._mesh is mesh and np.array_equal(self._nodes, nodes):
             return
-        self._mesh = mesh
         n_e, n_n = mesh.n_elements, mesh.n_nodes
         elements = mesh.elements
         H_list = np.zeros((n_e, 4, 3), dtype=np.float64)
         V_list = np.zeros(n_e, dtype=np.float64)
         for e in range(n_e):
-            V_list[e], H_list[e] = self.compute_volume_and_gradients(mesh.nodes[elements[e]])
+            V_list[e], H_list[e] = self.compute_volume_and_gradients(nodes[elements[e]])
         self._H_list, self._V_list = H_list, V_list
 
         el_dofs = compute_element_dofs(elements, 3)
@@ -104,6 +110,8 @@ class Tet4Fbar(Tet4TotalLagrangian):
         W = spsp.csr_matrix((0.25 * V_list[e_idx] / v0[a_idx], (a_idx, e_idx)), shape=(n_n, n_e))
         C = spsp.csr_matrix((np.full(4 * n_e, 0.25), (e_idx, a_idx)), shape=(n_e, n_n))
         self._M = (C @ W).tocsr()
+        self._domain_J_bar = None  # belonged to the old geometry
+        self._mesh, self._nodes = mesh, nodes  # last, so a failed rebuild is not taken as valid
 
     def _get_bulk_modulus(self) -> float:
         """Bulk modulus kappa from the material parameters or the small-strain C."""

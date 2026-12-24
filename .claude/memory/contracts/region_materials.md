@@ -1,6 +1,6 @@
 # Contract: One Material per Region
 
-Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Nothing is implemented yet; the user starts each phase. D5 is open and is only needed for phase 4.
+Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phases 2–4 are not started, and the user starts each phase. D5 is open and is only needed for phase 4.
 Scope: `src/psierra/domain/`, `mesh/volumetric.py`, `element/tet4_fbar.py`, `hyperreduction/`, `inverse/stress_free.py`.
 
 ---
@@ -112,13 +112,13 @@ The buoyancy shortcut that takes `solid_density` is valid for a single density o
 - Arrays stay indexed by global element, so nothing is renumbered. Each viscoelastic region therefore stores rows it never uses.
 - One material: checkpoint keys stay `Q`, `S0_prev`, so old files still load. Several: `region<tag>_Q`, and so on. A material shared by several regions is stored under its lowest tag. Missing or unknown region keys raise on load.
 
-### 4.2 Existing bugs in the same code
-Measured on a 48-element box on 2026-12-21. They affect single-material models too. No test covers them yet: the full suite passed with all three present.
+### 4.2 Existing bugs in the same code (fixed 2026-12-25)
+Measured on a 48-element box on 2026-12-21. They affect single-material models too. The full suite passed with all three present; `tests/test_region_materials_phase1.py` now covers them.
 
 | Bug | Evidence | Fix |
 |---|---|---|
-| `CoupledSolidShellDomain` with `Tet4Fbar`: the force uses F-bar, the tangent does not | Tangent vs finite difference: relative error 2.47 (3e-11 for the solid alone) | Reuse the `SolidDomain` tangent |
-| `compute_element_stresses` with `Viscoelastic` uses the history of element 0 for all elements, and overwrites its trial state | 5 % error in the stress output | Pass the element index, and leave the trial state unchanged |
+| `CoupledSolidShellDomain` with `Tet4Fbar`: the force uses F-bar, the tangent does not | Tangent vs finite difference: relative error 2.47 (3e-11 for the solid alone) | Reuse the `SolidDomain` tangent, and its linear stiffness, which had the same copied loop |
+| `compute_element_stresses` with `Viscoelastic` uses the history of element 0 for all elements, and overwrites its trial state | 5 % error in the stress output. Found in phase 1: output is written after `commit_state`, so re-evaluating also relaxed the stress by one extra Δt (17 % in a test) | `Material.compute_stress(F, elem_index)`: uses the element's history, changes no state, and returns the stress of the last evaluation |
 | `Tet4Fbar` keeps old geometry when `mesh.nodes` is replaced, as `StressFreeConfigurationSolver` does in each iteration | Stiffness 50 % wrong after scaling the nodes by 2 | Compare the node coordinates in the cache check |
 
 `CoupledSolidShellDomain` also has no `set_time_step` or `commit_state`, so a viscoelastic core in it never receives a time step and responds elastically. The forwarding above fixes this.
@@ -151,7 +151,7 @@ Written by the `tester` role, not by the author of the code.
 7. **F-bar**: changing the material of one region leaves the other region's J̄ and forces unchanged at fixed u; measure locking at the interface at ν = 0.499 against Tet10 and report it.
 8. **History**: viscoelastic tumor in an elastic brain; two different Prony series; a shared material object; checkpoint and restart gives the same trajectory; an old single-material checkpoint loads.
 9. **Reduced models**: ECSW with all elements at weight 1 and DEIM with all DOFs sampled both equal Φᵀf_int and ΦᵀKΦ, for solid and coupled domains.
-10. **Coupled domain**: solid block equals the `SolidDomain` matrices; the F-bar tangent matches finite differences to the same level as with TL elements (about 2e-3, set by the corotational shell).
+10. **Coupled domain**: solid block equals the `SolidDomain` matrices; the solid block of the tangent matches finite differences to < 1e-5. With `Shell3Corotational` the full tangent is limited by the shell (0.7–1.7 % measured in phase 1), so the remaining error must equal that of the shell alone.
 11. **Stress-free**: the working domain keeps every region.
 12. **Regressions** for the three bugs in §4.2, each failing on the old code, and one test per row of §4.3.
 
@@ -159,7 +159,7 @@ Written by the `tester` role, not by the author of the code.
 
 ## 6. Phases
 
-1. **Fix the three bugs** (§4.2) with regression tests.
+1. **Fix the three bugs** (§4.2) with regression tests. Done 2026-12-25.
 2. **Core**: `regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history. Tests 1–8, 10, 12.
 3. **Reduced and inverse models**: ECSW, DEIM, contact-aware ECSW, stress-free. Tests 9, 11.
 4. **Example and docs**: `0403_brain_tumor.py` (brain and tumor under gravity, compared with a homogeneous brain), `docs/05`.

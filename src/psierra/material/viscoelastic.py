@@ -365,6 +365,48 @@ class Viscoelastic(Material):
 
         return C_tan, S_total
 
+    def compute_stress(self, deformation_gradient: np.ndarray, elem_index: int) -> np.ndarray:
+        """
+        Second Piola-Kirchhoff stress S of one element for post-processing; changes no state.
+
+            S = g_inf S0(F) + sum_m [Q_m + g_m beta_m (S0(F) - S0*)]
+
+        where Q_m and S0* are the branch and elastic stresses of the last evaluation
+        (the trial buffers, which equal the history after a commit). Valid cases:
+
+        - F is the last evaluated state: S0(F) = S0*, and S is the stress of that
+          evaluation, before and after ``commit_state``. Calling
+          ``compute_stress_and_tangent`` after the commit would instead start a new
+          step and relax Q_m by a further factor gamma_m.
+        - F has changed since an evaluation in the current, uncommitted step: the
+          g_m beta_m term turns Q_m into the value of the regular update at F, since
+          that update is linear in S0.
+
+        Limitations: in a new step (F changed after a commit) the stress is wrong until
+        the internal force has been evaluated once, because Q_m has not decayed yet.
+        Before ``set_time_step`` S is the elastic stress S0, even if a history was
+        restored from a checkpoint.
+
+        Parameters:
+        -----------
+        deformation_gradient : np.ndarray of shape (3, 3)
+            Deformation gradient tensor F.
+        elem_index : int
+            Element whose history applies.
+
+        Returns:
+        --------
+        S : np.ndarray of shape (3, 3)
+        """
+        _, S0 = self._base_material.compute_stress_and_tangent(deformation_gradient)
+        if self._dt is None:
+            return S0
+        delta_S0 = S0 - self._S0_trial[elem_index]
+        S = self._g_infinity * S0
+        for m, term in enumerate(self._prony_terms):
+            S = S + self._Q_trial[m, elem_index] + term.relative_modulus * self._beta[m] * delta_S0
+        return S
+
     def _resize_history(self, new_size: int) -> None:
         """Internal helper to resize element state history arrays."""
         old_size = self._n_elements
