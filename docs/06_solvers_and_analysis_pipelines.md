@@ -147,7 +147,8 @@ $$\boldsymbol{K}_{tan}(\boldsymbol{u}_k) \Delta \boldsymbol{u}_k = \boldsymbol{R
 $$\boldsymbol{u}_{k+1} = \boldsymbol{u}_k + \Delta \boldsymbol{u}_k$$
 
 Convergence is reached when the relative residual drops below the specified tolerance:
-$$\frac{\|\boldsymbol{R}_{free}\|}{\max(\|\boldsymbol{f}_{ext, free}\|, 1.0)} < \text{tol}$$
+$$\|\boldsymbol{R}_{free}\| \le \text{tol} \cdot \max(\|\boldsymbol{f}_{ext}\|, \|\boldsymbol{f}_{int}\|)$$
+with norms over all DOFs, so that in displacement control the reactions set the scale. The complete rule, with contact, the first residual and the roundoff floor, is in [12, §7.2](12_contact_mechanics_contracts_and_baselines.md).
 
 #### Physical Meaning of the Residual Vector $\boldsymbol{R}$ & Load Stepping
 
@@ -197,6 +198,10 @@ $$\boldsymbol{K}_{eff} = -\frac{\partial \boldsymbol{R}_{mid}}{\partial \boldsym
 At each Newton-Raphson iteration $k$, the displacement increment $\delta \boldsymbol{u}$ satisfies:
 $$\boldsymbol{K}_{eff, ff} \delta \boldsymbol{u}_f = \boldsymbol{R}_{mid, f}^{(k)}$$
 $$\boldsymbol{u}_{f, n+1}^{(k+1)} = \boldsymbol{u}_{f, n+1}^{(k)} + \delta \boldsymbol{u}_f$$
+
+The iteration ends when
+$$\|\boldsymbol{R}_{mid, f}\| \le \max(\text{tol} \cdot F_{ref},\ F_{\varepsilon}), \qquad F_{ref} = \begin{cases} \|\boldsymbol{f}_{ext, f}\| & \text{with an external load} \\ \max(\|\boldsymbol{f}_{int}\|, \|\boldsymbol{M}\ddot{\boldsymbol{u}}\|, \|\boldsymbol{C}\dot{\boldsymbol{u}}\|) & \text{without} \end{cases}$$
+A run without external load (prescribed displacement, initial velocity, release from a deformed state) has no load to compare with, so the forces in the body set the scale; $\|\boldsymbol{f}_{int}\|$ includes the reactions. $F_\varepsilon$ is the roundoff of the terms that cancel in $\boldsymbol{R}_{mid}$ (`Analysis._compute_force_scale`, `Analysis._compute_dynamic_roundoff` in [`base.py`](../src/psierra/analysis/base.py)). The steady-state test (`steady_state_tol`) compares the static residual with $\|\boldsymbol{f}_{ext,f}\|$, or without a load with the largest static force reached so far.
 
 #### Physical Meaning of Non-linear Dynamic Coupling & Algorithmic Damping
 

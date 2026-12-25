@@ -128,8 +128,8 @@ class LinearDynamicAnalysis(Analysis):
             Number of steps between saved step_*.vtu frame files.
         steady_state_tol : float, optional
             Relative static residual tolerance ||F_reduced - K_ff*u_f|| /
-            ||F_reduced||, where F_reduced = F_f - K_fp*u_p. The denominator
-            is replaced by 1 for a near-zero reduced load.
+            ||F_reduced||, where F_reduced = F_f - K_fp*u_p. Without a reduced
+            load the denominator is the largest ||K_ff*u_f|| reached so far.
             When specified, stops the dynamic solver early once equilibrium is reached.
             If None (default), steady-state checking is ignored.
         kinetic_energy_tol : float, optional
@@ -220,9 +220,8 @@ class LinearDynamicAnalysis(Analysis):
         # Constant supports have v_p = a_p = 0. Their elastic coupling
         # contributes the reduced load F_f - K_fp u_p (Bathe, ch. 9).
         f_ext_f = f_ext[free_dofs] - K[free_dofs, :][:, p_dofs] @ u_p
-        f_ref_norm = np.linalg.norm(f_ext_f)
-        if f_ref_norm < 1e-12:
-            f_ref_norm = 1.0
+        # Largest elastic force so far: scale of the steady-state test without load
+        peak_static_force = float(np.linalg.norm(K_ff @ self.domain.u[free_dofs]))
 
         # 4. Form Effective Dynamic Tangent Matrix K_eff (Constant in Linear Dynamics!)
         # K_eff = (1 - alpha_f) * K_ff + (1 - alpha_m) * a0 * M_ff + (1 - alpha_f) * a1 * C_ff
@@ -325,8 +324,11 @@ class LinearDynamicAnalysis(Analysis):
 
             # Steady-state equilibrium check (dynamic relaxation / steady state)
             if steady_state_tol is not None:
-                r_static = f_ext_f - K_ff @ u_f
-                rel_res_static = float(np.linalg.norm(r_static) / f_ref_norm)
+                f_static = K_ff @ u_f
+                r_static = f_ext_f - f_static
+                peak_static_force = max(peak_static_force, float(np.linalg.norm(f_static)))
+                static_scale = float(np.linalg.norm(f_ext_f)) or peak_static_force
+                rel_res_static = float(np.linalg.norm(r_static)) / static_scale if static_scale > 0.0 else 0.0
 
                 ke_current = 0.5 * float(v_f @ (M_ff @ v_f))
                 max_kinetic_energy = max(max_kinetic_energy, ke_current)

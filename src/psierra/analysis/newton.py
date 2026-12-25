@@ -44,9 +44,12 @@ Per iteration:
    detection: no candidate pair can intersect on [0, α₀]).
 4. If d_p ≠ 0 (predictor: constraints not yet met) the step α₀ is taken.
    Otherwise backtracking from α₀ (factor ½) until the Armijo condition
-   Π(u + α d) ≤ Π(u) + c₁ α gᵀd holds (c₁ = 10⁻⁴). When the energy change is
-   below floating-point resolution, a trial is accepted only if ‖g_f‖ did not
-   grow. Domains without a strain energy use residual backtracking,
+   Π(u + α d) ≤ Π(u) + c₁ α gᵀd holds (c₁ = 10⁻⁴). Close to the solution the
+   decrease of Π (~ ½ |gᵀd|) is smaller than the roundoff of Π, and the Armijo
+   test would reject good Newton steps at random. So when a trial fails it, the
+   roundoff of Π is measured (``IncrementalPotential.measure_energy_roundoff``);
+   if the energy change is not larger than that, the energy cannot decide and
+   the trial is accepted only if ‖g_f(u + α d)‖ ≤ (1 − c₁ α) ‖g_f(u)‖. Domains without a strain energy use residual backtracking,
    ‖g_f(u + α d)‖ ≤ (1 − c₁ α) ‖g_f(u)‖, which never accepts residual growth.
 
    Documented exception to project rule 5 (user decision 2026-11-29, to be
@@ -59,7 +62,7 @@ Per iteration:
 5. Convergence: d_p = 0, ‖g_f‖ ≤ tol_r · max(‖f_ext‖, ‖f_int‖, ‖f_c‖, ‖A u − A ũ‖)
    (norms over all DOFs, so reactions set the scale in displacement control;
    the first-iteration residual is included so an unloaded problem converges
-   by relative reduction; a roundoff floor 10³ eps · ‖(|K| |u|)_free‖ applies
+   by relative reduction; a roundoff floor eps · ‖(|K| (10³ |u| + max|x|))_free‖ applies
    when every force is at roundoff level), and ‖d‖_∞ ≤ tol_u · h (h: smallest contact mean edge
    length, or ``length_scale``).
 
@@ -215,6 +218,39 @@ class IncrementalPotential:
             value += c.compute_energy(x)
         return float(value)
 
+    def measure_energy_roundoff(self, u: np.ndarray, energy: float, samples: int = 4) -> float:
+        """Estimate of the roundoff in differences of Π near u [F·L].
+
+        Π is evaluated at ``samples`` states u + δ with |δ_i| = eps · max|x|, the
+        rounding error of a nodal position, with random signs (fixed seed, so the
+        result is repeatable). The spread max |Π(u + δ) − Π(u)| is returned times 4,
+        a safety factor for the small sample. The roundoff cannot be derived from
+        |Π|: the element energies are differences of terms of size (modulus ×
+        volume), e.g. μ/2 (I₁ − 3), and are much smaller than those terms at small
+        strain. States that cannot be evaluated are skipped.
+
+        Reference: Moré & Wild (2011), *Estimating computational noise*, SIAM J.
+        Sci. Comput. 33 (the idea of sampling at tiny perturbations; the simple
+        spread is used here instead of their difference table).
+
+        Args:
+            u: displacement (n_dofs,).
+            energy: Π(u).
+            samples: number of perturbed evaluations.
+        """
+        eps = float(np.finfo(float).eps)
+        delta = eps * float(np.max(np.abs(self.set_state(u)), initial=0.0))
+        signs = np.random.default_rng(0).choice([-1.0, 1.0], size=(samples, u.size))
+        spread = eps * abs(energy)
+        for sign in signs:
+            try:
+                change = abs(self.compute_energy(u + delta * sign) - energy)
+            except (ValueError, FloatingPointError):
+                continue
+            if np.isfinite(change):
+                spread = max(spread, change)
+        return 4.0 * spread
+
     def compute_gradient(self, u: np.ndarray) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         """g = ∇Π(u) (n_dofs,) and its parts {'internal', 'contact', 'inertia'} [F]."""
         x = self.set_state(u)
@@ -339,8 +375,12 @@ class IncrementalPotentialSolver:
             # where every force and the residual are roundoff).
             # Per free row the roundoff of the force is ~ eps (|K| |u|)_i; only free rows
             # count (a far-moved, stiff prescribed body must not raise the floor).
-            row_bound = np.abs(K[free]) @ np.abs(u) if free.size else np.zeros(0)
-            floor = 1e3 * np.finfo(float).eps * float(np.linalg.norm(row_bound))
+            # The second term is the force change when the nodal positions x are
+            # rounded (eps · max|x|). It matters for tiny u: strains come from
+            # F = I + ∇u, whose rounding error does not shrink with u.
+            x_max = float(np.max(np.abs(potential.set_state(u)), initial=0.0))
+            row_bound = np.abs(K[free]) @ (1e3 * np.abs(u) + x_max) if free.size else np.zeros(0)
+            floor = np.finfo(float).eps * float(np.linalg.norm(row_bound))
             residual_ok = (
                 r_norm <= max(s.residual_tolerance * scale, floor) if (scale > 0.0 or floor > 0.0) else r_norm == 0.0
             )
@@ -545,7 +585,7 @@ class IncrementalPotentialSolver:
         slope = float(g_f @ d[free])
         if use_energy:
             pi0 = potential.compute_energy(u)
-            resolution = 64.0 * np.finfo(float).eps * max(abs(pi0), 1.0)
+            resolution: float | None = None  # measured only if a trial fails the Armijo test
         alpha = alpha0
         while alpha >= s.min_step * alpha0:
             trial = u + alpha * d
@@ -554,9 +594,11 @@ class IncrementalPotentialSolver:
                     pi = potential.compute_energy(trial)
                     if pi <= pi0 + s.armijo * alpha * slope:
                         return alpha
+                    if resolution is None:
+                        resolution = potential.measure_energy_roundoff(u, pi0)
                     if abs(pi - pi0) <= resolution:
                         g_trial, _ = potential.compute_gradient(trial)
-                        if np.linalg.norm(g_trial[free]) <= r_norm:
+                        if np.linalg.norm(g_trial[free]) <= (1.0 - s.armijo * alpha) * r_norm:
                             return alpha
                 else:
                     g_trial, _ = potential.compute_gradient(trial)

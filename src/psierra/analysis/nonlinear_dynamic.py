@@ -178,7 +178,10 @@ class NonlinearDynamicAnalysis(Analysis):
         nr_iterations : int, default=15
             Maximum Newton-Raphson iterations per time step.
         nr_tol : float, default=1e-4
-            Relative dynamic residual tolerance ||R_eff|| / ||F_ext|| for Newton-Raphson equilibrium.
+            Relative dynamic residual tolerance ||R_eff|| / F_ref for Newton-Raphson equilibrium.
+            Without contact F_ref = ||F_ext,f||, or without external load the largest of
+            ||F_int|| (all DOFs, with reactions), ||M a|| and ||C v||; a roundoff floor
+            applies (``Analysis._compute_dynamic_roundoff``). With contact see ``newton.py``, step 5.
         include_stresses : bool, default=False
             If True, calculates von Mises & principal stresses at each saved step.
         smooth_to_nodes : bool, default=False
@@ -191,8 +194,8 @@ class NonlinearDynamicAnalysis(Analysis):
             Number of steps between saved step_*.vtu frame files.
         steady_state_tol : float, optional
             Relative static residual tolerance ||F_ext + F_contact - F_int||
-            on free DOFs, normalized by ||F_ext,f|| (replaced by 1 for a
-            near-zero load). Contact is evaluated without velocity damping.
+            on free DOFs, normalized by ||F_ext,f||, or without external load by the
+            largest ||F_int|| or ||F_contact|| (all DOFs) reached so far. Contact is evaluated without velocity damping.
             When specified, stops the dynamic solver early once equilibrium is reached.
             If None (default), steady-state checking is ignored.
         kinetic_energy_tol : float, optional
@@ -324,9 +327,9 @@ class NonlinearDynamicAnalysis(Analysis):
         C_ff = C[free_dofs, :][:, free_dofs]
         f_ext_f = f_ext[free_dofs]
 
-        f_ref_norm = np.linalg.norm(f_ext_f)
-        if f_ref_norm < 1e-12:
-            f_ref_norm = 1.0
+        # Magnitudes for the roundoff floor of the residual (generalized-alpha steps)
+        K_abs, M_abs, C_abs = abs(K0[free_dofs, :]), abs(M_ff), abs(C_ff)
+        x_max = float(np.max(np.abs(self.domain.current_nodes), initial=0.0))
 
         # 3. Initialize Kinematic Vectors on Free DOFs
         u_f = self.domain.u[free_dofs].copy()
@@ -339,6 +342,8 @@ class NonlinearDynamicAnalysis(Analysis):
             self.domain.commit_state()
             self.domain.set_time_step(dt)
         f_c0 = -self._contact_gradient(contact_list)
+        # Largest static force so far: scale of the steady-state test without external load
+        peak_static_force = max(float(np.linalg.norm(f_int0)), float(np.linalg.norm(f_c0)))
         # If resuming from checkpoint (initial_step > 0) with active acceleration,
         # preserve it; otherwise evaluate initial acceleration from dynamic equilibrium:
         if initial_step > 0 and np.any(self.domain.a[free_dofs] != 0.0):
@@ -559,12 +564,17 @@ class NonlinearDynamicAnalysis(Analysis):
                             raise
 
                         # Dynamic out-of-balance residual: R = F_ext - M*a_mid - C*v_mid - F_int
-                        r_eff = f_ext_f - M_ff @ a_mid_f - C_ff @ v_mid_f - f_int[free_dofs]
+                        f_inertia, f_damping = M_ff @ a_mid_f, C_ff @ v_mid_f
+                        r_eff = f_ext_f - f_inertia - f_damping - f_int[free_dofs]
                         res_norm = float(np.linalg.norm(r_eff))
                         if not np.isfinite(res_norm):
                             trial_aborted = True
                             break
-                        if res_norm < nr_tol * f_ref_norm:
+                        force_scale = self._compute_force_scale(f_ext_f, f_int, f_inertia, f_damping)
+                        roundoff = self._compute_dynamic_roundoff(
+                            K_abs, M_abs, C_abs, u_full, x_max, u_f, v_f, a_f, (a0, a1, a2, a3, a4, a5)
+                        )
+                        if res_norm <= max(nr_tol * force_scale, roundoff):
                             step_converged = True
                             break
 
@@ -732,7 +742,11 @@ class NonlinearDynamicAnalysis(Analysis):
                 f_int_static = f_int_end if f_int_end is not None else self.domain.assemble_internal_force_vector()
                 f_contact_static = -self._contact_gradient(contact_list)
                 r_static = f_ext_f + f_contact_static[free_dofs] - f_int_static[free_dofs]
-                rel_res_static = float(np.linalg.norm(r_static) / f_ref_norm)
+                peak_static_force = max(
+                    peak_static_force, float(np.linalg.norm(f_int_static)), float(np.linalg.norm(f_contact_static))
+                )
+                static_scale = float(np.linalg.norm(f_ext_f)) or peak_static_force
+                rel_res_static = float(np.linalg.norm(r_static)) / static_scale if static_scale > 0.0 else 0.0
 
                 ke_current = 0.5 * float(v_f @ (M_ff @ v_f))
                 max_kinetic_energy = max(max_kinetic_energy, ke_current)

@@ -14,7 +14,7 @@ Provides Dirichlet partitioning, coordinate transformations, and instant
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -104,7 +104,10 @@ class ReducedLinearModel:
     def reconstruct_surface_displacement(self, u_r: np.ndarray) -> np.ndarray:
         """
         Reconstructs 3D surface displacements directly:
-            U_surf = Phi_surf @ u_r in R^(N_surf_nodes, 3)
+            U_surf = Phi_surf @ u_r + u_p,surf in R^(N_surf_nodes, 3)
+        with the rows of Phi_surf at prescribed DOFs zero and u_p,surf the
+        prescribed values there (zero at free DOFs), so the result equals
+        ``reconstruct_displacement`` at the surface nodes.
 
         Parameters:
         -----------
@@ -118,7 +121,12 @@ class ReducedLinearModel:
             raise RuntimeError(
                 "No SurfacePODBasis attached to ReducedLinearModel. Pass surface_nodes during model creation."
             )
-        return self.surface_basis.reconstruct_surface_displacement(u_r)
+        u_surf = self.surface_basis.reconstruct_surface_displacement(u_r)
+        if np.any(self.prescribed_values != 0.0):
+            u_p = np.zeros(self.total_dofs, dtype=np.float64)
+            u_p[self.prescribed_dofs] = self.prescribed_values
+            u_surf = u_surf + u_p[self.surface_basis.surface_dofs].reshape(-1, 3)
+        return u_surf
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:
         """
@@ -239,15 +247,20 @@ class ReducedLinearModel:
 
         f_r_base = Phi_f.T @ f_reduced_f
 
-        # 7. Extract Surface Sub-Basis for Real-Time Rendering
+        # 7. Extract Surface Sub-Basis for Real-Time Rendering. The rows at prescribed
+        # DOFs are zero: u_p is added in the reconstruction, not carried by the modes
+        # (snapshots with moving supports have nonzero rows there).
+        Phi_full = np.zeros((total_dofs, basis.n_modes), dtype=np.float64)
+        Phi_full[free_dofs, :] = Phi_f
+        full_basis = replace(basis, basis=Phi_full)
         surface_basis: SurfacePODBasis | None = None
         if surface_nodes is not None:
-            surface_basis = basis.extract_surface_basis(surface_nodes, is_node_indices=True)
+            surface_basis = full_basis.extract_surface_basis(surface_nodes, is_node_indices=True)
         elif hasattr(domain, "mesh") and hasattr(domain.mesh, "surface"):
             try:
                 surf_node_idx = domain.mesh.surface.node_indices
                 if surf_node_idx is not None:
-                    surface_basis = basis.extract_surface_basis(surf_node_idx, is_node_indices=True)
+                    surface_basis = full_basis.extract_surface_basis(surf_node_idx, is_node_indices=True)
             except Exception:
                 surface_basis = None
 

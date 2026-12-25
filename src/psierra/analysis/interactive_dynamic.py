@@ -140,6 +140,11 @@ class InteractiveDynamicSimulation(Analysis):
         self.K_ff = self.K[self.free_dofs, :][:, self.free_dofs].tocsr()
         self.C_ff = self.C[self.free_dofs, :][:, self.free_dofs].tocsr()
 
+        # Magnitudes for the roundoff floor of the Newton residual (nonlinear mode)
+        self._K_abs = abs(self.K[self.free_dofs, :])
+        self._M_abs, self._C_abs = abs(self.M_ff), abs(self.C_ff)
+        self._x_max = float(np.max(np.abs(self.domain.current_nodes), initial=0.0))
+
         # Build effective dynamic matrix K_eff
         # K_eff = (1 - alpha_f) * K_ff + (1 - alpha_m) * a0 * M_ff + (1 - alpha_f) * a1 * C_ff
         self.K_eff = (
@@ -254,7 +259,7 @@ class InteractiveDynamicSimulation(Analysis):
             if self._has_history:
                 self.domain.set_time_step((1.0 - self.alpha_f) * self.dt)
             u_next = self.u_f.copy()
-            f_ref_norm = max(float(np.linalg.norm(f_ext_f)), 1.0)
+            constants = (self._a0, self._a1, self._a2, self._a3, self._a4, self._a5)
 
             for _ in range(self.nr_max_iter):
                 a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
@@ -277,9 +282,22 @@ class InteractiveDynamicSimulation(Analysis):
                     self.v_f *= 0.5
                     break
 
-                r_eff = f_ext_f - (self.M_ff @ a_mid_f) - (self.C_ff @ v_mid_f) - f_int[self.free_dofs]
+                f_inertia, f_damping = self.M_ff @ a_mid_f, self.C_ff @ v_mid_f
+                r_eff = f_ext_f - f_inertia - f_damping - f_int[self.free_dofs]
 
-                if np.linalg.norm(r_eff) / f_ref_norm < self.nr_tol:
+                force_scale = self._compute_force_scale(f_ext_f, f_int, f_inertia, f_damping)
+                roundoff = self._compute_dynamic_roundoff(
+                    self._K_abs,
+                    self._M_abs,
+                    self._C_abs,
+                    self.u_full,
+                    self._x_max,
+                    self.u_f,
+                    self.v_f,
+                    self.a_f,
+                    constants,
+                )
+                if np.linalg.norm(r_eff) <= max(self.nr_tol * force_scale, roundoff):
                     break
 
                 if self.modified_newton:

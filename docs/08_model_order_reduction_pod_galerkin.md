@@ -108,7 +108,8 @@ Because rendering requires only the outer boundary facets, we pre-slice the basi
 $$\boldsymbol{\Phi}_{\text{surf}} = \boldsymbol{\Phi}[\text{surface\_dofs}, :] \in \mathbb{R}^{n_{\text{surf}} \times r} \quad (n_{\text{surf}} = 3 N_{\text{surf\_nodes}} \ll n)$$
 
 Online 3D surface mesh rendering is evaluated via a single dense matrix-vector product:
-$$\boldsymbol{u}_{\text{surf}} = \boldsymbol{\Phi}_{\text{surf}} \boldsymbol{u}_r \in \mathbb{R}^{n_{\text{surf}}}$$
+$$\boldsymbol{u}_{\text{surf}} = \boldsymbol{\Phi}_{\text{surf}} \boldsymbol{u}_r + \boldsymbol{u}_{p,\text{surf}} \in \mathbb{R}^{n_{\text{surf}}}$$
+where $\boldsymbol{u}_{p,\text{surf}}$ holds the prescribed displacements at the surface DOFs (zero at free DOFs). `ReducedLinearModel` sets the rows of $\boldsymbol{\Phi}_{\text{surf}}$ at prescribed DOFs to zero, so a basis trained with moving supports does not count their motion twice. The result equals `reconstruct_displacement` at the surface nodes,
 which reshapes directly into $\mathbb{R}^{N_{\text{surf\_nodes}} \times 3}$ for in-place buffer mutation (`polydata.points = initial_points + u_surf`) in microseconds.
 
 ---
@@ -133,7 +134,7 @@ The architecture enforces strict decoupling between high-cost offline preparatio
   1. Compute f_eff = fr + Mr m_part + Cr c_part - alpha_f Kr ur  [O(r^2)]
   2. Cholesky Back-Solve: ur_next = cho_solve(L_r, f_eff)        [O(r^2)]
   3. Update kinematics: vr_next, ar_next                          [O(r)]
-  4. Render Surface: u_surf = Phi_surf @ ur                       [O(r * N_surf)]
+  4. Render Surface: u_surf = Phi_surf @ ur + u_p,surf            [O(r * N_surf)]
 ```
 
 ### 2.2 Compressed `.npz` Snapshot Auto-Caching
@@ -153,7 +154,7 @@ The architecture enforces strict decoupling between high-cost offline preparatio
 | **`.npz` Auto-Caching** | $\texttt{np.savez\_compressed} \longleftrightarrow \texttt{np.load}$ | [`psierra/reduction/snapshots.py`](../src/psierra/reduction/snapshots.py) | `SnapshotManager.get_or_compute()` |
 | **Thin SVD & Truncation** | $\boldsymbol{S} = \boldsymbol{U}\boldsymbol{\Sigma}\boldsymbol{V}^T, \quad E(r) \ge \eta$ | [`psierra/reduction/snapshots.py`](../src/psierra/reduction/snapshots.py) | `SnapshotManager.compute_basis()` |
 | **POD Basis Container** | $\boldsymbol{\Phi} \in \mathbb{R}^{n \times r}, \quad \boldsymbol{\Phi}^T \boldsymbol{\Phi} = \boldsymbol{I}_r$ | [`psierra/reduction/basis.py`](../src/psierra/reduction/basis.py) | `PODBasis` |
-| **Surface Sub-Basis** | $\boldsymbol{\Phi}_{\text{surf}} = \boldsymbol{\Phi}[\text{surf\_dofs}, :]$ | [`psierra/reduction/basis.py`](../src/psierra/reduction/basis.py) | `SurfacePODBasis.reconstruct_surface_displacement()` |
+| **Surface Sub-Basis** | $\boldsymbol{\Phi}_{\text{surf}} = \boldsymbol{\Phi}[\text{surf\_dofs}, :]$ | [`psierra/reduction/basis.py`](../src/psierra/reduction/basis.py) | `ReducedLinearModel.reconstruct_surface_displacement()`, `SurfacePODBasis.reconstruct_surface_displacement()` |
 | **Galerkin Operator Projection** | $\boldsymbol{K}_r = \boldsymbol{\Phi}_f^T \boldsymbol{K}_{ff} \boldsymbol{\Phi}_f, \quad \boldsymbol{M}_r = \boldsymbol{\Phi}_f^T \boldsymbol{M}_{ff} \boldsymbol{\Phi}_f$ | [`psierra/reduction/model.py`](../src/psierra/reduction/model.py) | `ReducedLinearModel.from_domain()` |
 | **Dense Cholesky Dynamic Step** | $\boldsymbol{u}_{r, n+1} = \boldsymbol{K}_{\text{eff}, r}^{-1} \boldsymbol{f}_{\text{eff}}$ | [`psierra/reduction/solver.py`](../src/psierra/reduction/solver.py) | `ReducedLinearDynamicSolver.step()` |
 | **Dense Cholesky Static Solve** | $\boldsymbol{u}_r = \boldsymbol{K}_r^{-1} \boldsymbol{f}_r$ | [`psierra/reduction/solver.py`](../src/psierra/reduction/solver.py) | `ReducedLinearStaticSolver.solve()` |

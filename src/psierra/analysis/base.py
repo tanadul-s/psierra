@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 import numpy as np
+import scipy.sparse as spsp
 
 
 class Analysis(ABC):
@@ -48,6 +49,56 @@ class Analysis(ABC):
         ):
             if value is not None:
                 cls._validate_scalar(name, value, allow_zero=True)
+
+    @staticmethod
+    def _compute_force_scale(load: np.ndarray, *forces: np.ndarray) -> float:
+        """Force that a residual is compared with: ‖load‖, or without a load the largest ‖force‖.
+
+        ``load`` is the external load on the free DOFs. A run without one (prescribed
+        displacement, initial velocity, release from a deformed state) has no load to
+        compare with, so the forces acting in the body set the scale. They may include
+        the reactions at prescribed DOFs, which do not vanish at equilibrium.
+        """
+        load_norm = float(np.linalg.norm(load))
+        if load_norm > 0.0:
+            return load_norm
+        return max((float(np.linalg.norm(f)) for f in forces), default=0.0)
+
+    @staticmethod
+    def _compute_dynamic_roundoff(
+        K_abs: spsp.spmatrix,
+        M_abs: spsp.spmatrix,
+        C_abs: spsp.spmatrix,
+        u: np.ndarray,
+        x_max: float,
+        u_f: np.ndarray,
+        v_f: np.ndarray,
+        a_f: np.ndarray,
+        constants: tuple[float, float, float, float, float, float],
+    ) -> float:
+        """Size below which the residual of an implicit dynamic step is roundoff.
+
+            eps ‖ |K| (10³ |u| + x_max) + 10³ |M| (a₀|u_f| + a₂|v_f| + a₃|a_f|)
+                                       + 10³ |C| (a₁|u_f| + a₄|v_f| + a₅|a_f|) ‖
+
+        The terms are the magnitudes that are added and cancel in the balance of
+        forces: f_int with the nodal positions rounded (as in ``newton.py``, step 5),
+        and the acceleration and velocity from the Newmark relations.
+
+        Args:
+            K_abs: |K| rows of the free DOFs (n_free, n_dofs).
+            M_abs, C_abs: |M_ff|, |C_ff| (n_free, n_free).
+            u: displacement (n_dofs,).
+            x_max: largest nodal coordinate magnitude.
+            u_f, v_f, a_f: free-DOF state at the start of the step (n_free,).
+            constants: Newmark constants (a₀, …, a₅).
+        """
+        a0, a1, a2, a3, a4, a5 = np.abs(constants)
+        u_abs, v_abs, a_abs = np.abs(u_f), np.abs(v_f), np.abs(a_f)
+        size = K_abs @ (1e3 * np.abs(u) + x_max)
+        size = size + 1e3 * (M_abs @ (a0 * u_abs + a2 * v_abs + a3 * a_abs))
+        size = size + 1e3 * (C_abs @ (a1 * u_abs + a4 * v_abs + a5 * a_abs))
+        return float(np.finfo(float).eps * np.linalg.norm(size))
 
     @abstractmethod
     def solve(self, *args: Any, **kwargs: Any) -> Any:
