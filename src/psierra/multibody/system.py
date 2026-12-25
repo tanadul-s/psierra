@@ -420,6 +420,9 @@ class MultiBodySystem(Domain):
         """
         Combines all constituent bodies into a unified PyVista UnstructuredGrid.
         Attaches 'Body ID' and sets active scalars to 'Displacement'.
+
+        Nodes and elements are stacked in the order of the bodies, as in ``nodes`` and
+        ``displacement``. Bodies that touch keep their own nodes, with their own displacement.
         """
         grids: list[pv.UnstructuredGrid] = []
 
@@ -442,12 +445,9 @@ class MultiBodySystem(Domain):
         if not grids:
             raise RuntimeError("None of the constituent bodies support PyVista export.")
 
-        if len(grids) == 1:
-            merged = grids[0]
-        else:
-            merged = grids[0]
-            for g in grids[1:]:
-                merged = merged.merge(g)
+        merged = grids[0]
+        if len(grids) > 1:
+            merged = merged.merge(grids[1:], merge_points=False)
 
         if "Displacement" in merged.point_data:
             merged.set_active_scalars("Displacement")

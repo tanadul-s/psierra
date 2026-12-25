@@ -12,13 +12,17 @@ Verifies:
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
+import pyvista as pv
 
 from psierra.analysis import NonlinearStaticAnalysis
 from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
 from psierra.domain import SolidDomain
 from psierra.element import Tet4Linear, Tet4TotalLagrangian
+from psierra.exchange.writer import SimulationWriter
 from psierra.material import Hookean, IsotropicElasticParameters
 from psierra.mesh import VolumetricMesh
 from psierra.multibody import MultiBodySystem
@@ -171,6 +175,59 @@ class TestMultiBodySolverIntegration:
         vtu_file = tmp_path / "system.vtu"
         system.save_state(vtu_file)
         assert vtu_file.exists()
+
+    @pytest.fixture
+    def touching_system(self, five_tet_cube_mesh: VolumetricMesh) -> MultiBodySystem:
+        """Three cubes in a row that share faces (8 coincident node pairs), each moving on its own."""
+        params = IsotropicElasticParameters()
+        params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
+        width = np.ptp(five_tet_cube_mesh.nodes[:, 0])
+        bodies = []
+        for i in range(3):
+            mesh = five_tet_cube_mesh.copy()
+            mesh.nodes = mesh.nodes + np.array([i * width, 0.0, 0.0])
+            mat = Hookean(params)
+            bodies.append(SolidDomain(mesh, mat, Tet4Linear(mat)))
+        system = MultiBodySystem(bodies)
+        rng = np.random.default_rng(1)
+        system.update_state(*(0.01 * rng.normal(size=system.n_dofs) for _ in range(3)))
+        assert len(np.unique(system.nodes.round(9), axis=0)) == system.n_nodes - 8
+        return system
+
+    def test_touching_bodies_keep_their_own_nodes(self, touching_system: MultiBodySystem, tmp_path: Path) -> None:
+        """Nodes, displacements and elements are those of the bodies, stacked in their order."""
+        system = touching_system
+        offsets = np.cumsum([0] + [body.mesh.n_nodes for body in system.bodies])
+        elements = np.vstack([b.mesh.elements + o for b, o in zip(system.bodies, offsets, strict=False)])
+        system.save_state(tmp_path / "system.vtu")
+        for grid in (system.to_pyvista(), pv.read(tmp_path / "system.vtu")):
+            np.testing.assert_array_equal(grid.points, system.nodes)
+            np.testing.assert_array_equal(grid.point_data["Displacement"], system.u.reshape(-1, 3))
+            np.testing.assert_array_equal(grid.cells_dict[pv.CellType.TETRA], elements)
+            np.testing.assert_array_equal(grid.cell_data["Body ID"], np.repeat([0, 1, 2], len(elements) // 3))
+        np.testing.assert_array_equal(system.mesh.nodes, system.nodes)
+        np.testing.assert_array_equal(system.mesh.elements, elements)
+
+    @pytest.mark.parametrize("file_format", ["pvd", "xdmf"])
+    def test_time_series_of_touching_bodies(
+        self, touching_system: MultiBodySystem, file_format: str, tmp_path: Path
+    ) -> None:
+        """The writers put the stacked velocity and displacement on the nodes of the combined mesh."""
+        system = touching_system
+        with SimulationWriter(tmp_path / f"run.{file_format}", mesh=system.mesh, format=file_format) as writer:
+            writer.add_timestep(time=0.0, domain=system, step_index=0)
+        if file_format == "pvd":
+            grid = pv.read(next(tmp_path.rglob("*.vtu")))
+            fields = {"Displacement": grid.point_data["Displacement"], "Velocity": grid.point_data["Velocity"]}
+            points = grid.points
+        else:
+            mesh = pv.read(tmp_path / "run.xdmf")
+            grid = mesh[0] if isinstance(mesh, pv.MultiBlock) else mesh
+            fields, points = {"Displacement": grid.point_data["Displacement"]}, grid.points
+        np.testing.assert_allclose(points, system.nodes, atol=1e-6)
+        np.testing.assert_allclose(fields["Displacement"], system.u.reshape(-1, 3), rtol=1e-6)
+        if "Velocity" in fields:
+            np.testing.assert_allclose(fields["Velocity"], system.v.reshape(-1, 3), rtol=1e-6)
 
     def test_multi_body_dict_init_and_add_contact(self, five_tet_cube_mesh: VolumetricMesh) -> None:
         from psierra.contact import ContactSurface, ObstacleContact, PlaneObstacle

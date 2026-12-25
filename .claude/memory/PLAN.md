@@ -75,7 +75,7 @@ Fixed 2026-12-25, second round (`tests/test_quasi_static_time_and_multibody_hist
 
 Open:
 
-- [ ] **`MultiBodySystem.to_pyvista` merges coincident nodes of bodies that touch** (`merge` in `multibody/system.py`): two unit cubes sharing a face export 12 nodes instead of 16, and the displacement of one body replaces that of the other on that face. `system.mesh` uses the same grid.
+- [ ] **`MultiBodySystem.to_pyvista` with unlike bodies** (found 2026-12-25): arrays that not every body has are dropped from the merged grid (velocity if only one body moves, stresses and `Region` next to a body without them), and `include_stresses` raises `TypeError` with a `ShellDomain` body, also through the `pvd` writer. (Merging of coincident nodes of touching bodies: fixed 2026-12-25, `tests/test_multibody.py`.)
 - [ ] **The reduced dynamic solver** (`hyperreduction/dynamic.py`) never passes the time step to the material or commits its history, so a viscoelastic model responds elastically without a warning. A fix must evaluate the midpoint force with (1 − α_f) Δt and commit at $t_{n+1}$, as `NonlinearDynamicAnalysis` does.
 - [ ] **ECSW and DEIM with viscoelastic materials** are untested. Training passes no element index, so it now raises once a time step is set (before, every element used the history of element 0).
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
