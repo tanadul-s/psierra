@@ -57,6 +57,15 @@ class NonlinearDynamicAnalysis(Analysis):
     on the potential, friction lagging). Backward Euler never adds energy but is
     dissipative; see ``solve(contact=...)``.
 
+    Materials with history (viscoelastic), without contact: the midpoint lies at
+    t_n + (1 - alpha_f) dt, so its internal force advances the material history by
+    (1 - alpha_f) dt from the state committed at t_n. After convergence the force is
+    evaluated once more at u_{n+1} with the full dt, and that history is committed.
+    The stress reported at t_{n+1} is then second-order accurate, like u. A strain
+    present at the start acts instantaneously, and Rayleigh damping uses the
+    instantaneous stiffness. With contact
+    the balance is at t_{n+1} (backward Euler) and the Newton state is committed directly.
+
     Failure restores the last accepted (u, v, a); only accepted endpoints are exported.
     Displacements have length units, velocities length/time, accelerations
     length/time^2, and residuals force units. Sparse effective tangents combine
@@ -303,6 +312,10 @@ class NonlinearDynamicAnalysis(Analysis):
 
         # 2. Assemble Constant Mass Matrix M and Initial Damping Matrix C
         M = self.domain.assemble_mass_matrix()
+        has_history = self.domain.has_material_history
+        if has_history:
+            # dt = 0: K0 (Rayleigh damping) and the initial force use the instantaneous moduli
+            self.domain.set_time_step(0.0)
         K0 = self.domain.assemble_stiffness_matrix()
         C = self.damping.assemble_damping_matrix(M, K0)
 
@@ -321,6 +334,10 @@ class NonlinearDynamicAnalysis(Analysis):
 
         # Initial acceleration: M_ff * a0_f = F_ext_f + F_c0 - C_ff * v_f - F_int_0
         f_int0 = self.domain.assemble_internal_force_vector()
+        if has_history:
+            # A strain not yet in the history acts at once at the start time (no change on a restart)
+            self.domain.commit_state()
+            self.domain.set_time_step(dt)
         f_c0 = -self._contact_gradient(contact_list)
         # If resuming from checkpoint (initial_step > 0) with active acceleration,
         # preserve it; otherwise evaluate initial acceleration from dynamic equilibrium:
@@ -448,6 +465,7 @@ class NonlinearDynamicAnalysis(Analysis):
             accepted_v = self.domain.v.copy()
             accepted_a = self.domain.a.copy()
             lag_count = 0
+            f_int_end: np.ndarray | None = None  # internal force at t_{n+1}, where already known
 
             # Substep trial loop (handles cutbacks if step fails)
             step_converged = False
@@ -456,7 +474,8 @@ class NonlinearDynamicAnalysis(Analysis):
             while True:
                 a0, a1, a2, a3, a4, a5 = compute_integration_constants(current_dt)
                 if hasattr(self.domain, "set_time_step"):
-                    self.domain.set_time_step(current_dt)
+                    # Time from t_n to the instant of the balance: t_{n+1} with contact, else the midpoint
+                    self.domain.set_time_step(current_dt if contact_list else (1.0 - alpha_f) * current_dt)
 
                 u_f_i = u_f.copy()
                 step_converged = False
@@ -495,6 +514,7 @@ class NonlinearDynamicAnalysis(Analysis):
                         max_lag_iterations=friction_lag_iterations,
                         verbose=verbose and not is_adaptive and n_steps <= 20,
                     )
+                    f_int_end = newton_result.internal_force
                     total_iterations = newton_result.iterations
                     lag_count = newton_result.friction_lag_iterations
                     if newton_result.converged:
@@ -507,7 +527,7 @@ class NonlinearDynamicAnalysis(Analysis):
                         if newton_result.reason.startswith("evaluation failed") and not (
                             is_adaptive and controller is not None and controller.can_cutback()
                         ):
-                            self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
+                            self._restore_state(accepted_u, accepted_v, accepted_a, current_dt)
                             if writer is not None:
                                 writer.close()
                             raise ValueError(f"Step {step}: {newton_result.reason}")
@@ -533,7 +553,7 @@ class NonlinearDynamicAnalysis(Analysis):
                             if is_adaptive and controller is not None and controller.can_cutback():
                                 trial_aborted = True
                                 break
-                            self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
+                            self._restore_state(accepted_u, accepted_v, accepted_a, current_dt)
                             if writer is not None:
                                 writer.close()
                             raise
@@ -554,7 +574,7 @@ class NonlinearDynamicAnalysis(Analysis):
                             if is_adaptive and controller is not None and controller.can_cutback():
                                 trial_aborted = True
                                 break
-                            self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
+                            self._restore_state(accepted_u, accepted_v, accepted_a, current_dt)
                             if writer is not None:
                                 writer.close()
                             raise
@@ -604,9 +624,7 @@ class NonlinearDynamicAnalysis(Analysis):
 
                 # Step failed: check if cutback is allowed
                 if is_adaptive and controller is not None and controller.can_cutback():
-                    self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                    if hasattr(self.domain, "revert_state"):
-                        self.domain.revert_state()
+                    self._restore_state(accepted_u, accepted_v, accepted_a, current_dt)
 
                     old_dt = current_dt
                     current_dt = controller.cutback()
@@ -621,9 +639,7 @@ class NonlinearDynamicAnalysis(Analysis):
                     break
 
             if not step_converged:
-                self.domain.update_state(u=accepted_u, v=accepted_v, a=accepted_a)
-                if hasattr(self.domain, "revert_state"):
-                    self.domain.revert_state()
+                self._restore_state(accepted_u, accepted_v, accepted_a, current_dt)
                 if created_internal_writer and writer is not None:
                     writer.close()
                 elif writer is not None and hasattr(writer, "write"):
@@ -660,7 +676,10 @@ class NonlinearDynamicAnalysis(Analysis):
             a_full[free_dofs] = a_f
             self.domain.update_state(u=u_full, v=v_full, a=a_full)
 
-            # Accept converged step: commit internal history for viscoelastic materials and contact friction
+            # Accept converged step: commit the material history at t_{n+1}
+            if has_history and not contact_list:
+                self.domain.set_time_step(current_dt)
+                f_int_end = self.domain.assemble_internal_force_vector()
             if hasattr(self.domain, "commit_state"):
                 self.domain.commit_state()
 
@@ -709,9 +728,8 @@ class NonlinearDynamicAnalysis(Analysis):
 
             # Steady-state equilibrium check (dynamic relaxation / steady state)
             if steady_state_tol is not None:
-                f_int_static = self.domain.assemble_internal_force_vector()
-                if hasattr(self.domain, "revert_state"):
-                    self.domain.revert_state()  # drop the trial history this evaluation wrote after the commit
+                # With history, a new evaluation after the commit would start another step
+                f_int_static = f_int_end if f_int_end is not None else self.domain.assemble_internal_force_vector()
                 f_contact_static = -self._contact_gradient(contact_list)
                 r_static = f_ext_f + f_contact_static[free_dofs] - f_int_static[free_dofs]
                 rel_res_static = float(np.linalg.norm(r_static) / f_ref_norm)
@@ -789,6 +807,14 @@ class NonlinearDynamicAnalysis(Analysis):
             c.update_candidates(x)
             g += c.compute_gradient(x)
         return g
+
+    def _restore_state(self, u: np.ndarray, v: np.ndarray, a: np.ndarray, dt: float) -> None:
+        """Returns the domain to the last accepted state: u, v, a, the committed history and the step dt."""
+        self.domain.update_state(u=u, v=v, a=a)
+        if hasattr(self.domain, "revert_state"):
+            self.domain.revert_state()
+        if hasattr(self.domain, "set_time_step"):
+            self.domain.set_time_step(dt)
 
     def _residual_backtracking(
         self,

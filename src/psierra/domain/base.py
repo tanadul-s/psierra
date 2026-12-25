@@ -41,6 +41,11 @@ class Domain(ABC):
         """Updates kinematic state vectors (displacement, velocity, acceleration)."""
         ...
 
+    @property
+    def has_material_history(self) -> bool:
+        """Whether the internal force depends on the material history, not only on u (e.g. viscoelastic)."""
+        return False
+
     def compute_strain_energy(self) -> float:
         """
         Internal (strain) energy Pi_int(u) [F*L] with grad Pi_int = f_int.

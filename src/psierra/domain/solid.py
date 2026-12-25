@@ -131,6 +131,11 @@ class SolidDomain(Domain):
         if hasattr(self.material, "reset_state"):
             self.material.reset_state()
 
+    @property
+    def has_material_history(self) -> bool:
+        """True for materials with a history to commit (e.g. viscoelastic)."""
+        return hasattr(self.material, "commit_state")
+
     def set_time_step(self, dt: float) -> None:
         """Sets the active time increment for rate- and history-dependent materials."""
         if hasattr(self.material, "set_time_step"):

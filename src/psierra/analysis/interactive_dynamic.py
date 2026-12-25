@@ -122,14 +122,18 @@ class InteractiveDynamicSimulation(Analysis):
         if len(self.free_dofs) == 0:
             raise ValueError("All degrees of freedom are constrained. Nothing to solve.")
 
-        # Configure time increment on domain for rate/history-dependent materials
-        if hasattr(self.domain, "set_time_step"):
-            self.domain.set_time_step(self.dt)
-
         # Assemble Mass, Stiffness, and Damping matrices
+        self._has_history = self.domain.has_material_history
+        if self._has_history and not self.nonlinear:
+            raise ValueError("The linear mode has no material history: use nonlinear=True for viscoelastic materials.")
         self.M = self.domain.assemble_mass_matrix()
+        if self._has_history:
+            self.domain.set_time_step(0.0)  # Rayleigh damping uses the instantaneous stiffness
         self.K = self.domain.assemble_stiffness_matrix()
         self.C = self.damping.assemble_damping_matrix(self.M, self.K)
+        if self._has_history:
+            self.domain.set_time_step(self.dt)
+            self.K = self.domain.assemble_stiffness_matrix()  # for the Newton matrix K_eff
 
         # Partition matrices to free degrees of freedom
         self.M_ff = self.M[self.free_dofs, :][:, self.free_dofs].tocsr()
@@ -177,12 +181,31 @@ class InteractiveDynamicSimulation(Analysis):
         self.u_full[self.free_dofs] = self.u_f
         self.v_full[self.free_dofs] = self.v_f
         self.a_full[self.free_dofs] = self.a_f
+        if self._has_history:
+            self._start_history()
 
         # Simulation clock and performance telemetry
         self.current_time: float = 0.0
         self.step_count: int = 0
         self.total_wall_time: float = 0.0
         self._real_time_accumulator: float = 0.0
+
+    def _start_history(self) -> None:
+        """
+        Commits the material history at the initial displacement and sets the initial acceleration.
+
+        A strain present at the start acts instantaneously (dt = 0), so the first step
+        relaxes it from its full elastic stress.
+        """
+        self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
+        self.domain.set_time_step(0.0)
+        f_int = self.domain.assemble_internal_force_vector()
+        self.domain.commit_state()
+        self.domain.set_time_step(self.dt)
+        r0 = (self.f_ext_base + self.f_ext_dynamic - f_int)[self.free_dofs] - self.C_ff @ self.v_f
+        self.a_f = spspla.spsolve(self.M_ff.tocsc(), r0)
+        self.a_full[self.free_dofs] = self.a_f
+        self.domain.update_state(a=self.a_full)
 
     def step(self) -> None:
         """
@@ -227,6 +250,9 @@ class InteractiveDynamicSimulation(Analysis):
             v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
         else:
             # Generalized-alpha nonlinear dynamic Newton-Raphson iteration
+            # A material with history relaxes over (1 - alpha_f) dt up to the midpoint of the balance
+            if self._has_history:
+                self.domain.set_time_step((1.0 - self.alpha_f) * self.dt)
             u_next = self.u_f.copy()
             f_ref_norm = max(float(np.linalg.norm(f_ext_f)), 1.0)
 
@@ -303,7 +329,13 @@ class InteractiveDynamicSimulation(Analysis):
         # Update domain state
         self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
 
-        # Commit history state for viscoelastic materials
+        # Commit the material history at t_{n+1}: full dt and end-of-step displacement
+        if self._has_history:
+            self.domain.set_time_step(self.dt)
+            try:
+                self.domain.assemble_internal_force_vector()
+            except ValueError:
+                self.domain.revert_state()  # inverted element: keep the last history
         if hasattr(self.domain, "commit_state"):
             self.domain.commit_state()
 
@@ -576,6 +608,9 @@ class InteractiveDynamicSimulation(Analysis):
         self.a_full[self.free_dofs] = self.a_f
 
         self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
+        if self._has_history:
+            self.domain.reset_state()
+            self._start_history()
         self.current_time = 0.0
         self.step_count = 0
         self.total_wall_time = 0.0

@@ -125,9 +125,20 @@ class Tet4Fbar(Tet4TotalLagrangian):
     # Pointwise kernel: psi(F, J_bar) = V Psi((J_bar / J)^(1/3) F)
     # =========================================================================
 
-    def _material_response(self, F_bar: np.ndarray, elem_index: int | None) -> tuple[np.ndarray, np.ndarray]:
-        """P_bar (3x3) and A_bar = dP_bar/dF_bar (9x9, rows iJ, cols kL) at F_bar."""
-        if elem_index is not None and getattr(self._material, "supports_element_indexing", False):
+    def _material_response(
+        self, F_bar: np.ndarray, elem_index: int | None, at_rest: bool = False
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        P_bar (3x3) and A_bar = dP_bar/dF_bar (9x9, rows iJ, cols kL) at F_bar.
+
+        ``at_rest``: stress-free state without history (F_bar = I). A material with history
+        is then not evaluated, which would use and change its history; its small-strain
+        matrix gives the tangent.
+        """
+        has_history = getattr(self._material, "supports_element_indexing", False)
+        if at_rest and has_history:
+            C6, S = self._material.compute_constitutive_matrix(), np.zeros((3, 3))
+        elif elem_index is not None and has_history:
             C6, S = self._material.compute_stress_and_tangent(F_bar, elem_index=elem_index)
         else:
             C6, S = self._material.compute_stress_and_tangent(F_bar)
@@ -137,7 +148,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         return F_bar @ S, A.reshape(9, 9)
 
     def _compute_point_derivatives(
-        self, F: np.ndarray, J_bar: float, V: float, elem_index: int | None
+        self, F: np.ndarray, J_bar: float, V: float, elem_index: int | None, at_rest: bool = False
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Gradient (10,) and Hessian (10, 10) of psi(z), z = (vec F, J_bar), plus F_bar.
@@ -148,7 +159,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         Finv = np.linalg.inv(F)
         r = (J_bar / J) ** (1.0 / 3.0)
         F_bar = r * F
-        P_bar, A_bar = self._material_response(F_bar, elem_index)
+        P_bar, A_bar = self._material_response(F_bar, elem_index, at_rest)
 
         grad_s = np.concatenate([-(1.0 / 3.0) * Finv.T.ravel(), [1.0 / (3.0 * J_bar)]])
         hess_s = np.zeros((10, 10))
@@ -283,7 +294,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         )
 
     def _compute_all_point_derivatives(
-        self, mesh: VolumetricMesh, displacement: np.ndarray
+        self, mesh: VolumetricMesh, displacement: np.ndarray, at_rest: bool = False
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         F, J, J_bar = self._compute_kinematics(mesh, displacement)
         assert self._V_list is not None
@@ -291,7 +302,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         grads = np.zeros((n_e, 10))
         hesses = np.zeros((n_e, 10, 10))
         for e in range(n_e):
-            grads[e], hesses[e], _ = self._compute_point_derivatives(F[e], J_bar[e], self._V_list[e], e)
+            grads[e], hesses[e], _ = self._compute_point_derivatives(F[e], J_bar[e], self._V_list[e], e, at_rest)
         return F, J, grads, hesses
 
     def _compute_dJ_du(self, F: np.ndarray, J: np.ndarray) -> np.ndarray:
@@ -337,7 +348,12 @@ class Tet4Fbar(Tet4TotalLagrangian):
         """
         K = d2 Pi_int / du2 (n_dofs, n_dofs), symmetric; see the class docstring.
         """
-        F, J, grads, hesses = self._compute_all_point_derivatives(mesh, displacement)
+        return self._assemble_tangent(mesh, displacement)
+
+    def _assemble_tangent(
+        self, mesh: VolumetricMesh, displacement: np.ndarray, at_rest: bool = False
+    ) -> spsp.csr_matrix:
+        F, J, grads, hesses = self._compute_all_point_derivatives(mesh, displacement, at_rest)
         assert self._H_list is not None and self._M is not None and self._el_dofs is not None
         n_e, n_dofs = mesh.n_elements, mesh.n_dofs
         mu = self._M.T @ grads[:, 9]
@@ -367,5 +383,5 @@ class Tet4Fbar(Tet4TotalLagrangian):
         return K.tocsr()
 
     def assemble_stiffness_matrix(self, mesh: VolumetricMesh) -> spsp.csr_matrix:
-        """Small-strain stiffness: the tangent at u = 0 (includes the J_bar coupling)."""
-        return self.assemble_tangent_stiffness_matrix(mesh, np.zeros((mesh.n_nodes, 3)))
+        """Small-strain stiffness: the tangent at u = 0 (includes the J_bar coupling), independent of any history."""
+        return self._assemble_tangent(mesh, np.zeros((mesh.n_nodes, 3)), at_rest=True)

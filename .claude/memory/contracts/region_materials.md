@@ -97,7 +97,7 @@ Internally the domain keeps groups `(element, element_ids)`. A single material g
 |---|---|
 | `mesh/volumetric.py` | `regions` property |
 | `domain/solid.py` | Groups; all assembly, mass, energy and stress loops; history (§4.1); `__repr__` lists each region with its material, element count and volume |
-| `domain/coupled.py` | Solid K, M and tangent come from the `SolidDomain` methods, padded to the coupled size, instead of its own loops. Forward `set_time_step`, `commit_state`, `revert_state` and the history methods |
+| `domain/coupled.py` | Solid K, M and tangent come from the `SolidDomain` methods, padded to the coupled size, instead of its own loops. Forward `set_time_step`, `commit_state`, `revert_state`, `has_material_history` and the history methods |
 | `element/tet4_fbar.py` | Domain-level methods take `element_ids`; the cache covers that subset |
 | `hyperreduction/ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`, `deim_model.py` | `domain.element` → `element_at(e)` for each solid element; drop the `default_form` fallback, which would hide a missing element |
 | `inverse/stress_free.py` | Build the working domain with all regions (copies of each material and element, as for one material since 2026-12-25) |

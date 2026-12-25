@@ -69,9 +69,11 @@ To research (keep the incremental-potential structure if possible):
 
 Fixed 2026-12-25 (`tests/test_material_history_and_fbar_stress.py`, 134 tests): `Tet10` history per quadrature point; `Tet4Fbar` stress consistent with its force; `Viscoelastic(deviatoric_only=True)`; `StressFreeConfigurationSolver` works on copies and raises when a forward solve fails (it reported convergence); reactions and stresses after static and quasi-static runs belong to the last accepted step.
 
+Fixed 2026-12-25 (`tests/test_viscoelastic_dynamics.py`): generalized-α committed the viscoelastic history at the midpoint, so the reported stress lagged by α_f Δt (first order). It is now committed at $t_{n+1}$ (second order); `0501 --material viscoelastic` moves by 0.01 mm. Fixed with it: an initial strain acts at once (Δt = 0) instead of being spread over the first step; Rayleigh damping uses the instantaneous stiffness; a raised force error restores the history; `InteractiveDynamicSimulation.reset()` clears the history and its linear mode rejects viscoelastic materials; the linear stiffness of `Tet4Fbar` no longer uses or changes the history.
+
 Open:
 
-- [ ] **Generalized-α with viscoelastic materials** commits the history at the generalized midpoint, not at $t_{n+1}$ (`nonlinear_dynamic.py`, `interactive_dynamic.py`). Reported stress is off by 1.2 % at dt = 5 ms and 0.5 % at 2.5 ms with the default `spectral_radius=0.8`. Evaluating the end state before the commit would fix it, but changes trajectories slightly and costs one force evaluation per step.
+- [ ] **`MultiBodySystem` and the reduced dynamic solver** (`hyperreduction/dynamic.py`) never pass the time step to the material or commit its history, so a viscoelastic body responds elastically without a warning. `CoupledSolidShellDomain` has the same gap and is covered by region materials phase 2, which must also forward `has_material_history` (without it, generalized-α would advance the history by only (1 − α_f) Δt per step).
 - [ ] **ECSW and DEIM with viscoelastic materials** are untested. Training passes no element index, so it now raises once a time step is set (before, every element used the history of element 0).
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 

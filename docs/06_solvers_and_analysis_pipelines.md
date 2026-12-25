@@ -205,6 +205,18 @@ $$\boldsymbol{u}_{f, n+1}^{(k+1)} = \boldsymbol{u}_{f, n+1}^{(k)} + \delta \bold
   - Setting `spectral_radius=0.8` (default) introduces optimal algorithmic dissipation specifically targeted at the highest spatial discretization frequencies of the tetrahedral mesh without attenuating gross low-frequency structural deformation.
   - **With contact**, `NonlinearDynamicAnalysis` does *not* use generalized-$\alpha$: each step minimizes a backward-Euler incremental potential (Section 4.4; the spectral radius is not used). Generalized-$\alpha$ remains the scheme for contact-free problems.
 
+#### Materials with History
+
+For a viscoelastic material ([01, §3.3](01_continuum_mechanics_and_materials.md)) $\boldsymbol{f}_{int}$ also depends on the time elapsed since the committed state at $t_n$. The midpoint lies at $t_n + (1-\alpha_f)\Delta t$, so each Newton iteration advances the history by $(1-\alpha_f)\Delta t$:
+
+$$\boldsymbol{Q}_{m,mid} = \gamma_m^{*}\boldsymbol{Q}_{m,n} + g_m\beta_m^{*}\big(\boldsymbol{S}^0(\boldsymbol{u}_{n+1-\alpha_f}) - \boldsymbol{S}^0_n\big), \qquad \gamma_m^{*}, \beta_m^{*} \text{ at } (1-\alpha_f)\Delta t$$
+
+After convergence the force is evaluated once more at $\boldsymbol{u}_{n+1}$ with the full $\Delta t$, and that history is committed. State, history and reported stress then all belong to $t_{n+1}$, at the cost of one force evaluation per step.
+
+At the start of a run the history is committed once with $\Delta t = 0$ ($\gamma_m = \beta_m = 1$): an initial or prescribed strain acts at once with its full elastic stress and relaxes from there. On a restart this changes nothing. Rayleigh damping uses the instantaneous stiffness, so it does not depend on $\Delta t$ or on earlier runs.
+
+The reported stress converges with second order: on a small dense block with $\Delta t$ = 1.33, 0.67 and 0.33 ms its error is 8.8, 2.2 and 0.55 × 10⁻⁴ (`NonlinearDynamicAnalysis`, `InteractiveDynamicSimulation` with `nonlinear=True`).
+
 ### 4.3 Temporal Regularization: Adaptive Substepping & Automatic Cutback (Pillar 1)
 
 During violent dynamic impact, high-speed contact transitions, or extreme soft-tissue localized distortion, a fixed nominal time step $\Delta t$ can lead to Armijo line-search stalls or divergence of Newton-Raphson iterations. `NonlinearDynamicAnalysis` provides **Pillar 1 Temporal Regularization** via [`AdaptiveTimeStepController`](../src/psierra/analysis/adaptive_time_step.py):

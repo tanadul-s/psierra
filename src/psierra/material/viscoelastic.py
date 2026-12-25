@@ -290,10 +290,12 @@ class Viscoelastic(Material):
         Parameters:
         -----------
         dt : float
-            Time increment in seconds (> 0).
+            Time increment in seconds (>= 0). dt = 0 gives the instantaneous elastic
+            change: Q_m grows by g_m (S^0 - S^0_n) and nothing relaxes, so a strain
+            present at the start of an analysis can be committed without loss.
         """
-        if dt <= 0.0:
-            raise ValueError(f"Time step dt must be positive, got {dt}")
+        if dt < 0.0:
+            raise ValueError(f"Time step dt must not be negative, got {dt}")
         self._dt = float(dt)
 
         # Precompute exponential relaxation coefficients
