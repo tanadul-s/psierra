@@ -46,6 +46,26 @@ The `.tocsc()` operation automatically sums overlapping contributions from eleme
 - When we sum the element equations at a shared global node ($\sum_e \boldsymbol{L}_e^T \boldsymbol{k}_e \boldsymbol{L}_e$), **all internal interface forces cancel out identically**. What remains at each node is purely the net resistance of the continuum resisting the external applied loads.
 - **Topological Kinematic Continuity**: Matrix assembly enforces $C^0$ displacement continuity across element facets: adjacent elements share the same nodal coordinates and cannot rip apart or overlap during deformation.
 
+### 1.3 Several Materials: One per Region
+A body can consist of disjoint regions $\Omega_r$ (brain and tumor), each with its own energy $\Psi_r$ and density $\rho_r$. The integrals split into sums over regions, so the assembly loop above only needs the right material for each element:
+$$\Pi_{int}(\boldsymbol{u}) = \sum_r \sum_{e \in \Omega_r} V_e \Psi_r(\boldsymbol{F}_e), \qquad \boldsymbol{f}_{int} = \sum_r \boldsymbol{f}_r, \qquad \boldsymbol{K} = \sum_r \boldsymbol{K}_r, \qquad \boldsymbol{M} = \sum_r \boldsymbol{M}_r(\rho_r)$$
+
+The region tag of each element is [`VolumetricMesh.regions`](../src/psierra/mesh/volumetric.py), read from the cell array `Region` that `GmshMesher(embedded_regions=True)` writes. [`SolidDomain`](../src/psierra/domain/solid.py) takes one material and one element object per tag:
+```python
+domain = SolidDomain(
+    mesh,
+    material={0: brain, 1: tumor},
+    element={0: Tet4TotalLagrangian(brain), 1: Tet4TotalLagrangian(tumor)},
+)
+```
+All regions use the same element class. A tag without a material, a material without a tag, or an element created with another material raises `ValueError`. `domain.materials` gives the material of each region and `domain.element_at(e)` the element object of one element.
+
+#### Physical Meaning of the Interface
+- Regions share the nodes of their interface: the displacement is continuous, and no sliding or debonding is possible.
+- Equilibrium makes the traction $\boldsymbol{P}\boldsymbol{N}$ continuous in the weak sense. Strain and the other stress components **jump**, so do not average cell stresses to the nodes across an interface (`smooth_to_nodes=True` does).
+- Gravity uses $\boldsymbol{M}$ (§3.2), hence each region's own density. Pass `solid_density` to `BuoyancyLoad` only if the whole body has that density.
+- `Tet4Fbar` averages $J$ inside each region only ([Chapter 11, §2](11_biomechanical_continua_and_dynamic_relaxation.md)).
+
 ---
 
 ## 2. Boundary Condition Management
@@ -159,6 +179,8 @@ This guarantees:
 - Symmetric, positive-definite global tangent stiffness matrices.
 - Direct solution using standard sparse direct SuperLU factorization via `LinearStaticAnalysis`.
 
+$\boldsymbol{K}_{\text{solid}}$ and $\boldsymbol{M}_{\text{solid}}$ are those of the `SolidDomain`, so regions with their own materials (§1.3) work unchanged. The time step and the material history are passed on to the solid. Shell elements keep no history, so a viscoelastic shell material raises `ValueError`.
+
 ### 4.3 Unified Domain Labeling & ParaView Thresholding
 Instead of forcing users to export and manage separate solid and shell `.vtu` files, `CoupledSolidShellDomain` exports a **single unified `.vtu` mesh** containing both heterogeneous element types (`VTK_TETRA` and `VTK_TRIANGLE`):
 - `save_state("beam_coupled.vtu")`: Default unified exporter.
@@ -212,6 +234,7 @@ Node-to-segment contact, mortar contact, vertex pseudonormal smoothing, the elas
 |---|---|---|---|
 | Domain Base Interface | Abstract `Domain` ABC | [`base.py`](../src/psierra/domain/base.py) | `Domain` |
 | Solid Domain Container | Solid Mesh + Material + Element | [`solid.py`](../src/psierra/domain/solid.py) | `SolidDomain.assemble_stiffness_matrix()` |
+| One Material per Region | $\sum_r \boldsymbol{f}_r$, $\sum_r \boldsymbol{K}_r$, $\sum_r \boldsymbol{M}_r$ | [`solid.py`](../src/psierra/domain/solid.py), [`volumetric.py`](../src/psierra/mesh/volumetric.py) | `SolidDomain.materials`, `SolidDomain.element_at()`, `VolumetricMesh.regions` |
 | Shell Domain Container | Surface Mesh + Material + Shell Element | [`shell.py`](../src/psierra/domain/shell.py) | `ShellDomain.assemble_stiffness_matrix()` |
 | Coupled Domain Container | Monolithic Solid + Shell Coupling | [`coupled.py`](../src/psierra/domain/coupled.py) | `CoupledSolidShellDomain.assemble_stiffness_matrix()` |
 | Dirichlet Management | $\mathcal{F}, \mathcal{P}, \boldsymbol{u}_p$ | [`dirichlet.py`](../src/psierra/boundary/dirichlet.py) | `DirichletManager` |

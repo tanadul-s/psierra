@@ -186,7 +186,7 @@ class ContactSurface:
             surface = domain.mesh.surface
             local_faces = np.asarray(surface.elements, dtype=np.int64)
             body_nodes = np.asarray(surface.node_indices, dtype=np.int64)
-            dofs_per_node = 3
+            dofs_per_node = domain.dofs_per_node
         elif isinstance(domain, ShellDomain):
             local_faces = np.asarray(domain.mesh.elements, dtype=np.int64)
             body_nodes = np.arange(domain.mesh.n_nodes, dtype=np.int64)

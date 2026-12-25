@@ -27,11 +27,11 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).
   - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
-- [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, phase 1 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
+- [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, phases 1 and 2 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
   - [x] 1. Three existing bugs fixed (contract §4.2; `tests/test_region_materials_phase1.py`, 66 tests, 47 fail on the old code): F-bar tangent and linear stiffness in `CoupledSolidShellDomain`; viscoelastic stress output (element index, and one extra Δt of relaxation after the commit); stale geometry in `Tet4Fbar`. Done 2026-12-25.
-  - [ ] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints.
-  - [ ] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver.
-  - [ ] 4. Example `0403_brain_tumor.py` and `docs/05`. Needs tumor stiffness and density with a source (D5, from the user).
+  - [x] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints (`tests/test_region_materials_phase2.py`, 205 tests). `docs/05` §1.3 and `docs/11` §2.2 written. Done 2026-12-25.
+  - [ ] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver. Until then they raise `ValueError` for several regions; replace `TestPhase3Consumers`.
+  - [ ] 4. Example `0403_brain_tumor.py`. Needs tumor stiffness and density with a source (D5, from the user).
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor (needs one material per region), falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 
@@ -73,7 +73,10 @@ Fixed 2026-12-25 (`tests/test_viscoelastic_dynamics.py`): generalized-α committ
 
 Open:
 
-- [ ] **`MultiBodySystem` and the reduced dynamic solver** (`hyperreduction/dynamic.py`) never pass the time step to the material or commit its history, so a viscoelastic body responds elastically without a warning. `CoupledSolidShellDomain` has the same gap and is covered by region materials phase 2, which must also forward `has_material_history` (without it, generalized-α would advance the history by only (1 − α_f) Δt per step).
+- [ ] **`MultiBodySystem` and the reduced dynamic solver** (`hyperreduction/dynamic.py`) never pass the time step to the material or commit its history, so a viscoelastic body responds elastically without a warning (creep ratio 1.0001 instead of 1.464, measured 2026-12-25). `CoupledSolidShellDomain` had the same gap, fixed in region materials phase 2. A fix must also forward `has_material_history` (without it, generalized-α would advance the history by only (1 − α_f) Δt per step).
+- [ ] **`QuasiStaticAnalysis(initial_time=t0)`** stops too early: `total_duration` leaves out t0 but is compared with absolute time (`analysis/quasi_static.py`). With t0 = 0.02, dt = 0.005 and 6 steps it does 2 steps and reports convergence; with 4 steps it raises `UnboundLocalError`.
+- [ ] **A viscoelastic domain with one material accepts a checkpoint without history** and keeps its old history (several materials raise).
+- [ ] **`CoupledSolidShellDomain.to_pyvista(include_stresses=True)`** drops the stresses and `Region`, so the default `.vtu` has neither. `save_solid_state` keeps them.
 - [ ] **ECSW and DEIM with viscoelastic materials** are untested. Training passes no element index, so it now raises once a time step is set (before, every element used the history of element 0).
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 

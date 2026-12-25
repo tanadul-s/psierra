@@ -1,6 +1,6 @@
 # Contract: One Material per Region
 
-Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phases 2–4 are not started, and the user starts each phase. D5 is open and is only needed for phase 4.
+Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phase 2 on the same day; phases 3–4 are not started, and the user starts each phase. D5 is open and is only needed for phase 4.
 Scope: `src/psierra/domain/`, `mesh/volumetric.py`, `element/tet4_fbar.py`, `hyperreduction/`, `inverse/stress_free.py`.
 
 ---
@@ -111,6 +111,7 @@ The buoyancy shortcut that takes `solid_density` is valid for a single density o
 - Each distinct material object is initialized, committed, reverted and reset once, even if two regions share it.
 - Arrays stay indexed by global element (since 2026-12-25 by material point, e · points_per_element + q), so nothing is renumbered. Each viscoelastic region therefore stores rows it never uses.
 - One material: checkpoint keys stay `Q`, `S0_prev`, so old files still load. Several: `region<tag>_Q`, and so on. A material shared by several regions is stored under its lowest tag. Missing or unknown region keys raise on load.
+- Settled in phase 2: "one material" means one material *object*, so `{0: m, 1: m}` keeps the plain keys. A checkpoint without any history raises for a domain with several materials with history, and region keys raise for a domain with one material. A refused checkpoint leaves the domain unchanged.
 
 ### 4.2 Existing bugs in the same code (fixed 2026-12-25)
 Measured on a 48-element box on 2026-12-21. They affect single-material models too. The full suite passed with all three present; `tests/test_region_materials_phase1.py` now covers them.
@@ -131,9 +132,11 @@ Measured on a 48-element box on 2026-12-21. They affect single-material models t
 | Empty mapping, or non-integer tags | `ValueError` |
 | `material` and `element` have different tags, or only one of them is a mapping | `ValueError` |
 | `element[tag]` holds a different material object than `material[tag]` | `ValueError` naming the region |
-| Regions use different element classes | `ValueError` |
+| Regions use different element classes, or a different number of quadrature points | `ValueError` |
 | Two regions share one element object | `ValueError`: `Tet4Fbar` caches data per region. Sharing a material is allowed |
 | Single material on a tagged mesh | Allowed; `__repr__` shows that all regions share it |
+| `CoupledSolidShellDomain` whose shell material has a history (added in phase 2) | `ValueError`: shell elements keep no history. Before, the skin was silently elastic; with the forwarded time step, a material object shared with the solid would also have scaled the shell stiffness by η(Δt) |
+| "Region" array with non-integer values | `ValueError` from `mesh.regions` |
 | `domain.material` or `domain.element` with several regions | `ValueError` pointing to `materials` / `element_at` |
 
 ---
@@ -148,7 +151,7 @@ Written by the `tester` role, not by the author of the code.
 4. **Finite differences**: energy → force → tangent, relative error < 1e-5, with two hyperelastic materials, for TL, UL and F-bar.
 5. **Mass and gravity**: total mass = Σ ρ_r V_r; total gravity force = g Σ ρ_r V_r.
 6. **Order independence**: shuffling elements or renaming tags gives the same assembled matrices.
-7. **F-bar**: changing the material of one region leaves the other region's J̄ and forces unchanged at fixed u; measure locking at the interface at ν = 0.499 against Tet10 and report it.
+7. **F-bar**: changing the material of one region leaves the other region's J̄ and forces unchanged at fixed u; measure locking at the interface at ν = 0.499 against Tet10 and report it. Measured in phase 2 (cantilever, equal materials, compliance relative to a fine Tet10 mesh, 1 = no locking): averaging per region 0.80, over all elements 0.80, Tet4 0.24; one-cell checkerboard, the worst case, against Tet10 on the same mesh: 0.775 per region, 0.821 over all elements.
 8. **History**: viscoelastic tumor in an elastic brain; two different Prony series; a shared material object; checkpoint and restart gives the same trajectory; an old single-material checkpoint loads.
 9. **Reduced models**: ECSW with all elements at weight 1 and DEIM with all DOFs sampled both equal Φᵀf_int and ΦᵀKΦ, for solid and coupled domains.
 10. **Coupled domain**: solid block equals the `SolidDomain` matrices; the solid block of the tangent matches finite differences to < 1e-5. With `Shell3Corotational` the full tangent is limited by the shell (0.7–1.7 % measured in phase 1), so the remaining error must equal that of the shell alone.
@@ -160,7 +163,7 @@ Written by the `tester` role, not by the author of the code.
 ## 6. Phases
 
 1. **Fix the three bugs** (§4.2) with regression tests. Done 2026-12-25.
-2. **Core**: `regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history. Tests 1–8, 10, 12.
+2. **Core**: `regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history. Tests 1–8, 10, 12. Done 2026-12-25.
 3. **Reduced and inverse models**: ECSW, DEIM, contact-aware ECSW, stress-free. Tests 9, 11.
 4. **Example and docs**: `0403_brain_tumor.py` (brain and tumor under gravity, compared with a homogeneous brain), `docs/05`.
 

@@ -63,6 +63,8 @@ The smoothed Jacobian $\bar{J}_e$ is constructed from nodal volume patches to en
 
 Because the volumetric constraint is averaged at the nodes, the number of volumetric constraints drops from $N_{\text{elem}}$ (about $5N_{\text{node}}$ in a tetrahedral mesh) to about $N_{\text{node}}$, against $3N_{\text{node}}$ displacement unknowns. This relieves the over-constraint that locks linear tetrahedra (§5 measures how much).
 
+**Several materials.** $J$ may jump at the interface between two regions with different materials ([Chapter 5, §1.3](05_system_assembly_boundaries_and_domain_coupling.md)), so the average is taken separately in each region $r$: $\mathcal{E}_a$ above becomes $\mathcal{E}_a \cap \Omega_r$, and a node on the interface has one $J_a$ per region. $\bar{J}_e$ then never couples two regions. In the code, each region has its own `Tet4Fbar` object, and `SolidDomain` passes it the elements of its region (`element_ids`). Elements at the interface have fewer neighbours to average with, so they may lock more.
+
 ---
 
 ## 3. The F-bar Potential
@@ -124,7 +126,7 @@ The pressure is averaged over the nodal patches, as $J$ is. It is the projected 
 ## 4. Numerical Notes
 
 - Element kinematics ($\boldsymbol{F}_e$, $J_e$, $\partial J_e/\partial\boldsymbol{u}$, the element blocks) are vectorized with `einsum`. The material is evaluated in a Python loop over elements, as in `Tet4TotalLagrangian`.
-- The averaging operator $\boldsymbol{M}$ and the reference gradients are cached, and rebuilt when the mesh object or its node coordinates change (`Tet4Fbar._setup_cache`). The sparsity of $\boldsymbol{Y}^T\operatorname{diag}(\cdot)\boldsymbol{Y}$ (2-ring coupling) makes the tangent denser than a standard Tet4 matrix, which raises factorization cost on large meshes.
+- The averaging operator $\boldsymbol{M}$ and the reference gradients are cached, and rebuilt when the mesh object, its node coordinates or the element ids change (`Tet4Fbar._setup_cache`). The sparsity of $\boldsymbol{Y}^T\operatorname{diag}(\cdot)\boldsymbol{Y}$ (2-ring coupling) makes the tangent denser than a standard Tet4 matrix, which raises factorization cost on large meshes.
 - Materials without a stored energy (e.g. `Viscoelastic`) still get a force and tangent from the same chain rule. Only the energy raises `NotImplementedError`, and the solver then uses residual backtracking.
 
 ---

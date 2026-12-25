@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import functools
+import operator
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -23,27 +26,71 @@ class SolidDomain(Domain):
     """
     Continuum Solid Body in psierra.
 
-    Binds reference geometry (VolumetricMesh), constitutive law (MaterialModel),
+    Binds reference geometry (VolumetricMesh), constitutive law (Material),
     element formulation (Element), and kinematic state (Displacement, Velocity, Acceleration).
     Precomputes sparsity indices and manages assembly of global K, M, and F_int.
+
+    Several materials: the body is the union of disjoint regions r with energy Psi_r and
+    density rho_r, given by the tags ``mesh.regions``, and every quantity is a sum over regions:
+
+        Pi_int(u) = sum_r sum_{e in r} V_e Psi_r(F_e),
+        f_int = sum_r f_r,   K = sum_r K_r,   M = sum_r M_r(rho_r)
+
+    Regions share the nodes of their interface, so u is continuous there, and equilibrium makes
+    the traction continuous in the weak sense. Strain and the other stress components jump:
+    do not average cell fields across the interface (``smooth_to_nodes`` does).
+    Reference: Bathe, Finite Element Procedures, ch. 4.
+
+    Parameters:
+    -----------
+    mesh : VolumetricMesh
+    material : Material, or Mapping[int, Material]
+        One material for the whole mesh (also if the mesh has several regions), or one per region
+        tag. Two tags may share a material object.
+    element : Element, or Mapping[int, Element]
+        One element object, which is bound to ``material``; or one per region tag, each created
+        with the material of its region. All regions use the same element class. ``Tet4Fbar``
+        averages J inside each region only.
+
+    Example (brain = 0, tumor = 1):
+        SolidDomain(mesh, material={0: brain, 1: tumor},
+                    element={0: Tet4TotalLagrangian(brain), 1: Tet4TotalLagrangian(tumor)})
     """
 
     def __init__(
         self,
         mesh: VolumetricMesh,
-        material: Material,
-        element: Element,
+        material: Material | Mapping[int, Material],
+        element: Element | Mapping[int, Element],
     ) -> None:
         self.mesh = mesh
-        self.material = material
-        self.element = element
+        regions = mesh.regions
 
-        # Ensure element points to the correct material
-        self.element.material = self.material
+        # Groups (element object, ids of its elements); the element object holds the material
+        self._materials: dict[int, Material]
+        self._groups: list[tuple[Element, np.ndarray]]
+        if isinstance(material, Mapping) or isinstance(element, Mapping):
+            self._materials, elements = self._check_regions(regions, material, element)
+            self._groups = [(elements[tag], np.flatnonzero(regions == tag)) for tag in self._materials]
+        else:
+            element.material = material
+            self._materials = {int(tag): material for tag in np.unique(regions)}
+            self._groups = [(element, np.arange(mesh.n_elements))]
+        self._group_index = np.empty(mesh.n_elements, dtype=np.int64)  # group of each element
+        for g, (_, ids) in enumerate(self._groups):
+            self._group_index[ids] = g
 
-        # Initialize material internal history variables (viscoelasticity)
-        if hasattr(self.material, "initialize_history"):
-            self.material.initialize_history(self.mesh.n_elements, self.element.n_material_points)
+        # Material objects to update, each once, with the prefix of its checkpoint keys
+        distinct = {id(mat): (tag, mat) for tag, mat in reversed(self._materials.items())}  # lowest tag wins
+        self._history_owners: list[tuple[str, Material]] = [
+            ("" if len(distinct) == 1 else f"region{tag}_", mat)
+            for tag, mat in sorted(distinct.values(), key=operator.itemgetter(0))
+        ]
+
+        # Initialize material internal history variables (viscoelasticity), indexed by global element
+        for _, mat in self._history_owners:
+            if hasattr(mat, "initialize_history"):
+                mat.initialize_history(self.mesh.n_elements, self._groups[0][0].n_material_points)
 
         # 1. State vectors stored as pure 1D NumPy arrays (Solver-ready)
         self.u = np.zeros(self.mesh.n_dofs, dtype=np.float64)  # Displacement
@@ -51,15 +98,97 @@ class SolidDomain(Domain):
         self.a = np.zeros(self.mesh.n_dofs, dtype=np.float64)  # Acceleration
 
         # 2. Precompute Global DOF indices and COO Sparsity Pattern
-        self._element_dofs = compute_element_dofs(self.mesh.elements, dofs_per_node=self.element.dofs_per_node)
+        self._element_dofs = compute_element_dofs(self.mesh.elements, dofs_per_node=self.dofs_per_node)
         self._sparsity_rows, self._sparsity_cols = create_coo_sparsity_indices(self._element_dofs)
 
         # 3. Preallocated local element buffers for zero-allocation assembly
         n_elems = self.mesh.n_elements
-        n_elem_dofs = self.element.dofs_per_element
+        n_elem_dofs = self._groups[0][0].dofs_per_element
         self._k_local_buffer = np.zeros((n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64)
         self._m_local_buffer = np.zeros((n_elems, n_elem_dofs, n_elem_dofs), dtype=np.float64)
         self._f_local_buffer = np.zeros((n_elems, n_elem_dofs), dtype=np.float64)
+
+    @staticmethod
+    def _check_regions(
+        regions: np.ndarray,
+        material: Material | Mapping[int, Material],
+        element: Element | Mapping[int, Element],
+    ) -> tuple[dict[int, Material], dict[int, Element]]:
+        """Checks one material and one element object per region tag; returns both by ascending tag."""
+        if not (isinstance(material, Mapping) and isinstance(element, Mapping)):
+            raise ValueError("Give both material and element as {region tag: object}, or neither.")
+        for name, mapping in (("material", material), ("element", element)):
+            if not mapping:
+                raise ValueError(f"The {name} mapping is empty.")
+            bad = [tag for tag in mapping if isinstance(tag, bool) or not isinstance(tag, (int, np.integer))]
+            if bad:
+                raise ValueError(f"Region tags must be integers, got {bad} in the {name} mapping.")
+        if set(material) != set(element):
+            raise ValueError(f"Region tags differ: material has {sorted(material)}, element has {sorted(element)}.")
+
+        tags, counts = np.unique(regions, return_counts=True)
+        missing = {int(tag): int(n) for tag, n in zip(tags, counts, strict=True) if tag not in material}
+        if missing:
+            listed = ", ".join(f"{tag} ({n} elements)" for tag, n in missing.items())
+            raise ValueError(f"No material for region {listed}.")
+        unused = sorted(set(material) - set(tags.tolist()))
+        if unused:
+            raise ValueError(
+                f"The mesh has no region {unused}, only {tags.tolist()}. "
+                "Embedded parts are tagged by GmshMesher(embedded_regions=True)."
+            )
+
+        materials = {int(tag): material[tag] for tag in sorted(material)}
+        elements = {int(tag): element[tag] for tag in sorted(element)}
+        for tag, elem in elements.items():
+            if elem.material is not materials[tag]:
+                raise ValueError(
+                    f"Region {tag}: element[{tag}] was created with another material than material[{tag}]."
+                )
+        formulations = {(type(elem).__name__, elem.n_material_points) for elem in elements.values()}
+        if len(formulations) > 1:
+            raise ValueError(f"All regions must use the same element class and quadrature, got {sorted(formulations)}.")
+        if len({id(elem) for elem in elements.values()}) < len(elements):
+            raise ValueError("Two regions share one element object: create one per region (materials may be shared).")
+        return materials, elements
+
+    # =========================================================================
+    # Regions, Materials & Elements
+    # =========================================================================
+
+    @property
+    def materials(self) -> dict[int, Material]:
+        """Region tag -> material. With a single material, every tag of the mesh maps to it."""
+        return dict(self._materials)
+
+    @property
+    def material(self) -> Material:
+        """The material of a domain built with one; ValueError if it was built with several regions."""
+        return self._get_single_group("material").material
+
+    @property
+    def element(self) -> Element:
+        """The element object of a domain built with one; ValueError if it was built with several regions."""
+        return self._get_single_group("element")
+
+    def _get_single_group(self, name: str) -> Element:
+        if len(self._groups) > 1:
+            raise ValueError(
+                f"This domain has regions {list(self._materials)}, so 'domain.{name}' is not defined: "
+                "use 'materials' (by region tag) or 'element_at(e)' (by element index)."
+            )
+        return self._groups[0][0]
+
+    def element_at(self, elem_index: int) -> Element:
+        """The element object, with its material, of one element of the mesh."""
+        if not 0 <= elem_index < self.mesh.n_elements:
+            raise IndexError(f"Element {elem_index} is not in the mesh ({self.mesh.n_elements} elements).")
+        return self._groups[self._group_index[elem_index]][0]
+
+    @property
+    def dofs_per_node(self) -> int:
+        """Degrees of freedom per node (3 translations)."""
+        return self._groups[0][0].dofs_per_node
 
     # =========================================================================
     # Kinematic Properties (Zero-Copy Views)
@@ -128,39 +257,74 @@ class SolidDomain(Domain):
         self.u.fill(0.0)
         self.v.fill(0.0)
         self.a.fill(0.0)
-        if hasattr(self.material, "reset_state"):
-            self.material.reset_state()
+        for _, mat in self._history_owners:
+            if hasattr(mat, "reset_state"):
+                mat.reset_state()
 
     @property
     def has_material_history(self) -> bool:
-        """True for materials with a history to commit (e.g. viscoelastic)."""
-        return hasattr(self.material, "commit_state")
+        """True if any material has a history to commit (e.g. viscoelastic)."""
+        return any(hasattr(mat, "commit_state") for _, mat in self._history_owners)
 
     def set_time_step(self, dt: float) -> None:
         """Sets the active time increment for rate- and history-dependent materials."""
-        if hasattr(self.material, "set_time_step"):
-            self.material.set_time_step(dt)
+        for _, mat in self._history_owners:
+            if hasattr(mat, "set_time_step"):
+                mat.set_time_step(dt)
 
     def commit_state(self) -> None:
         """Commits the converged equilibrium state for history-dependent materials."""
-        if hasattr(self.material, "commit_state"):
-            self.material.commit_state()
+        for _, mat in self._history_owners:
+            if hasattr(mat, "commit_state"):
+                mat.commit_state()
 
     def revert_state(self) -> None:
         """Reverts trial state for history-dependent materials upon solver cutback."""
-        if hasattr(self.material, "revert_state"):
-            self.material.revert_state()
+        for _, mat in self._history_owners:
+            if hasattr(mat, "revert_state"):
+                mat.revert_state()
 
     def get_history_variables(self) -> dict[str, np.ndarray]:
-        """Returns material history variables for simulation checkpointing."""
-        if hasattr(self.material, "get_history_variables"):
-            return self.material.get_history_variables()
-        return {}
+        """
+        Returns material history variables for simulation checkpointing.
+
+        One material object: its own names (``Q``, ``S0_prev``). Several: with the prefix
+        ``region<tag>_``; a material shared by some of the regions is stored once, under
+        its lowest tag. Arrays always cover all elements of the mesh.
+        """
+        return {
+            prefix + name: array
+            for prefix, mat in self._history_owners
+            if hasattr(mat, "get_history_variables")
+            for name, array in mat.get_history_variables().items()
+        }
 
     def set_history_variables(self, vars: dict[str, np.ndarray]) -> None:
-        """Restores material history variables from checkpoint."""
-        if hasattr(self.material, "set_history_variables"):
-            self.material.set_history_variables(vars)
+        """
+        Restores material history variables from a checkpoint.
+
+        Raises ValueError if the checkpoint was written with other regions (missing or
+        unknown ``region<tag>_`` names) or if an array has another shape. The committed history of
+        every region is then the one from before the call.
+        """
+        if len(self._history_owners) > 1:
+            expected = set(self.get_history_variables())
+            missing, unknown = sorted(expected - set(vars)), sorted(set(vars) - expected)
+        else:
+            missing, unknown = [], sorted(name for name in vars if name.startswith("region"))
+        if missing or unknown:
+            raise ValueError(
+                f"The history does not fit the regions of this domain: missing {missing}, unknown {unknown}."
+            )
+        owners = [(prefix, mat) for prefix, mat in self._history_owners if hasattr(mat, "set_history_variables")]
+        previous = [mat.get_history_variables() for _, mat in owners]
+        try:
+            for prefix, mat in owners:
+                mat.set_history_variables({k[len(prefix) :]: v for k, v in vars.items() if k.startswith(prefix)})
+        except ValueError:
+            for (_, mat), history in zip(owners, previous, strict=True):
+                mat.set_history_variables(history)
+            raise
 
     # =========================================================================
     # Global Matrix & Vector Assembly
@@ -174,23 +338,18 @@ class SolidDomain(Domain):
         --------
         K : spsp.csr_matrix of shape (n_dofs, n_dofs)
         """
-        if hasattr(self.element, "assemble_stiffness_matrix"):
-            return self.element.assemble_stiffness_matrix(self.mesh)
+        if hasattr(self._groups[0][0], "assemble_stiffness_matrix"):
+            return functools.reduce(
+                operator.add, (element.assemble_stiffness_matrix(self.mesh, ids) for element, ids in self._groups)
+            )
 
-        if hasattr(self.element, "prepare_for_linear_assembly"):
-            self.element.prepare_for_linear_assembly(self.mesh)
-
-        supports_elem_index = getattr(self.element, "supports_element_indexing", False)
-        n_elems = self.mesh.n_elements
         nodes = self.mesh.nodes
         elements = self.mesh.elements
-
-        for e in range(n_elems):
-            coords = nodes[elements[e]]
-            if supports_elem_index:
-                self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(coords, elem_index=e)
-            else:
-                self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(coords)
+        for element, ids in self._groups:
+            supports_elem_index = getattr(element, "supports_element_indexing", False)
+            for e in ids.tolist():
+                index = {"elem_index": e} if supports_elem_index else {}
+                self._k_local_buffer[e] = element.compute_linear_stiffness_matrix(nodes[elements[e]], **index)
 
         return assemble_sparse_matrix(
             element_matrices=self._k_local_buffer,
@@ -207,11 +366,10 @@ class SolidDomain(Domain):
         --------
         M : spsp.csr_matrix of shape (n_dofs, n_dofs)
         """
-        n_elems = self.mesh.n_elements
         elem_volumes = self.mesh.volumes
-
-        for e in range(n_elems):
-            self._m_local_buffer[e] = self.element.compute_mass_matrix(elem_volumes[e])
+        for element, ids in self._groups:
+            for e in ids.tolist():
+                self._m_local_buffer[e] = element.compute_mass_matrix(elem_volumes[e])
 
         return assemble_sparse_matrix(
             element_matrices=self._m_local_buffer,
@@ -219,6 +377,21 @@ class SolidDomain(Domain):
             cols=self._sparsity_cols,
             total_dofs=self.mesh.n_dofs,
         )
+
+    def _compute_element_forces_and_tangents(self) -> None:
+        """Fills the element force and tangent buffers at the current displacement."""
+        nodes = self.mesh.nodes
+        elements = self.mesh.elements
+        disp = self.displacement
+        for element, ids in self._groups:
+            supports_elem_index = getattr(element, "supports_element_indexing", False)
+            for e in ids.tolist():
+                index = {"elem_index": e} if supports_elem_index else {}
+                self._k_local_buffer[e], self._f_local_buffer[e] = (
+                    element.compute_nonlinear_force_and_tangent_stiffness(
+                        nodes[elements[e]], disp[elements[e]], **index
+                    )
+                )
 
     def assemble_internal_force_vector(self) -> np.ndarray:
         """
@@ -228,28 +401,16 @@ class SolidDomain(Domain):
         --------
         f_int : np.ndarray of shape (n_dofs,)
         """
-        if hasattr(self.element, "assemble_internal_force_vector"):
-            return self.element.assemble_internal_force_vector(self.mesh, self.displacement)
+        if hasattr(self._groups[0][0], "assemble_internal_force_vector"):
+            return functools.reduce(
+                operator.add,
+                (
+                    element.assemble_internal_force_vector(self.mesh, self.displacement, ids)
+                    for element, ids in self._groups
+                ),
+            )
 
-        if hasattr(self.element, "prepare_for_assembly"):
-            self.element.prepare_for_assembly(self.mesh, self.displacement)
-
-        supports_elem_index = getattr(self.element, "supports_element_indexing", False)
-        n_elems = self.mesh.n_elements
-        nodes = self.mesh.nodes
-        elements = self.mesh.elements
-        disp = self.displacement
-
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            coords = nodes[elem_nodes]
-            u_elem = disp[elem_nodes]
-            if supports_elem_index:
-                _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem, elem_index=e)
-            else:
-                _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-            self._f_local_buffer[e] = f_int_elem
-
+        self._compute_element_forces_and_tangents()
         return assemble_vector(
             element_vectors=self._f_local_buffer,
             element_dofs=self._element_dofs,
@@ -264,28 +425,16 @@ class SolidDomain(Domain):
         --------
         K_tan : spsp.csr_matrix of shape (n_dofs, n_dofs)
         """
-        if hasattr(self.element, "assemble_tangent_stiffness_matrix"):
-            return self.element.assemble_tangent_stiffness_matrix(self.mesh, self.displacement)
+        if hasattr(self._groups[0][0], "assemble_tangent_stiffness_matrix"):
+            return functools.reduce(
+                operator.add,
+                (
+                    element.assemble_tangent_stiffness_matrix(self.mesh, self.displacement, ids)
+                    for element, ids in self._groups
+                ),
+            )
 
-        if hasattr(self.element, "prepare_for_assembly"):
-            self.element.prepare_for_assembly(self.mesh, self.displacement)
-
-        supports_elem_index = getattr(self.element, "supports_element_indexing", False)
-        n_elems = self.mesh.n_elements
-        nodes = self.mesh.nodes
-        elements = self.mesh.elements
-        disp = self.displacement
-
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            coords = nodes[elem_nodes]
-            u_elem = disp[elem_nodes]
-            if supports_elem_index:
-                k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem, elem_index=e)
-            else:
-                k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-            self._k_local_buffer[e] = k_tan_elem
-
+        self._compute_element_forces_and_tangents()
         return assemble_sparse_matrix(
             element_matrices=self._k_local_buffer,
             rows=self._sparsity_rows,
@@ -311,15 +460,18 @@ class SolidDomain(Domain):
         neighbouring elements (Tet4Fbar) provide ``assemble_strain_energy``.
         Raises NotImplementedError for materials without an energy (e.g. viscoelastic).
         """
-        if hasattr(self.element, "assemble_strain_energy"):
-            return self.element.assemble_strain_energy(self.mesh, self.displacement)
+        if hasattr(self._groups[0][0], "assemble_strain_energy"):
+            return sum(
+                element.assemble_strain_energy(self.mesh, self.displacement, ids) for element, ids in self._groups
+            )
         nodes = self.mesh.nodes
         elements = self.mesh.elements
         disp = self.displacement
         return float(
             sum(
-                self.element.compute_strain_energy(nodes[elements[e]], disp[elements[e]], elem_index=e)
-                for e in range(self.mesh.n_elements)
+                element.compute_strain_energy(nodes[elements[e]], disp[elements[e]], elem_index=e)
+                for element, ids in self._groups
+                for e in ids.tolist()
             )
         )
 
@@ -360,20 +512,21 @@ class SolidDomain(Domain):
         cauchy_voigt = np.zeros((n_elems, 6), dtype=np.float64)
         gl_strain_voigt = np.zeros((n_elems, 6), dtype=np.float64)
 
-        element_stresses = (
-            self.element.compute_cauchy_stresses(self.mesh, disp)
-            if hasattr(self.element, "compute_cauchy_stresses")
-            else None
-        )
+        element_stresses = None
+        if hasattr(self._groups[0][0], "compute_cauchy_stresses"):
+            element_stresses = np.empty((n_elems, 3, 3), dtype=np.float64)
+            for element, ids in self._groups:
+                element_stresses[ids] = element.compute_cauchy_stresses(self.mesh, disp, ids)
 
         for e in range(n_elems):
+            element = self._groups[self._group_index[e]][0]
             elem_nodes = elements[e]
             X_elem = nodes[elem_nodes]
             u_elem = disp[elem_nodes]
             x_elem = X_elem + u_elem
 
             # 1. Deformation gradient F
-            _, H = self.element.compute_volume_and_gradients(X_elem)
+            _, H = element.compute_volume_and_gradients(X_elem)
             F = x_elem.T @ H
             J = float(np.linalg.det(F))
             if J <= 0.0:
@@ -395,7 +548,7 @@ class SolidDomain(Domain):
             if element_stresses is not None:
                 sigma = element_stresses[e]
             else:
-                S = self.material.compute_stress(F, elem_index=e)
+                S = element.material.compute_stress(F, elem_index=e)
                 sigma = (1.0 / J) * (F @ S @ F.T)
             cauchy_voigt[e] = [
                 sigma[0, 0],
@@ -453,6 +606,7 @@ class SolidDomain(Domain):
             If True, automatically evaluates and attaches VonMises, Pressure, and Principal stresses.
         smooth_to_nodes : bool, default=False
             If True, interpolates cell stresses to point data for smooth gradient contours in ParaView.
+            This also averages across material interfaces, where stresses jump.
         include_cell_data : dict[str, np.ndarray], optional
             Extra custom element-wise arrays.
         """
@@ -511,10 +665,20 @@ class SolidDomain(Domain):
 
     def __repr__(self) -> str:
         max_disp = np.linalg.norm(self.displacement, axis=1).max() if self.u.any() else 0.0
+        if len(self._groups) == 1:
+            shared = f" (shared by regions {list(self._materials)})" if len(self._materials) > 1 else ""
+            material = f"\n  Material         : {self.material.__class__.__name__}{shared}"
+        else:
+            volumes = self.mesh.volumes
+            material = "".join(
+                f"\n  Region {tag:<10}: {element.material.__class__.__name__}, "
+                f"{len(ids)} elements, volume {volumes[ids].sum():.4e}"
+                for tag, (element, ids) in zip(self._materials, self._groups, strict=True)
+            )
         return (
             f"SolidDomain"
             f"\n  Mesh             : {self.mesh.n_nodes} nodes, {self.mesh.n_elements} elements"
-            f"\n  Material         : {self.material.__class__.__name__}"
-            f"\n  Element          : {self.element.__class__.__name__}"
+            f"{material}"
+            f"\n  Element          : {self._groups[0][0].__class__.__name__}"
             f"\n  Max Displacement : {max_disp:.4e} unit"
         )

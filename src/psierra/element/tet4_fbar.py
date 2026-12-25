@@ -27,6 +27,11 @@ class Tet4Fbar(Tet4TotalLagrangian):
         J_bar_e  = (1/4) sum_{a in e} J_node_a            (J_bar = M J, M sparse n_e x n_e)
         F_bar_e  = r_e F_e,   r_e = (J_bar_e / J_e)^(1/3)
 
+    With several regions the domain gives each region its own element object and calls the
+    domain-level methods with ``element_ids``, the elements of that region. E_a then holds
+    only those elements: J may jump at a material interface, so it is averaged separately on
+    each side, and J_bar never couples two regions. Below, "all elements" means this subset.
+
     Potential (hyperelastic materials):
         Pi_int(u) = sum_e V_e Psi(F_bar_e(F_e, J_bar_e))
 
@@ -69,30 +74,34 @@ class Tet4Fbar(Tet4TotalLagrangian):
         super().__init__(material)
         self._mesh: VolumetricMesh | None = None
         self._nodes: np.ndarray | None = None  # node coordinates the cache was built from
+        self._ids: np.ndarray | None = None  # elements the cache covers (n_e,), global indices
         self._H_list: np.ndarray | None = None
         self._V_list: np.ndarray | None = None
         self._el_dofs: np.ndarray | None = None
         self._rows: np.ndarray | None = None
         self._cols: np.ndarray | None = None
         self._M: spsp.csr_matrix | None = None
-        self._domain_J_bar: np.ndarray | None = None
+        self._domain_J_bar: np.ndarray | None = None  # (n_elements of the mesh,), NaN outside _ids
 
     # =========================================================================
     # Geometry & Topology Cache
     # =========================================================================
 
-    def _setup_cache(self, mesh: VolumetricMesh) -> None:
+    def _setup_cache(self, mesh: VolumetricMesh, element_ids: np.ndarray | None = None) -> np.ndarray:
         """
         Reference gradients H_e, volumes V_e, element DOFs and the averaging operator M.
 
-        Rebuilt when the mesh object or its node coordinates change; the coordinates are
-        compared by value, because ``mesh.nodes`` can be replaced on the same mesh object.
+        All arrays have one row per entry of ``element_ids`` (default: every element of the
+        mesh), which is returned as an array. Rebuilt when the mesh object, its node
+        coordinates or the element ids change; the coordinates are compared by value,
+        because ``mesh.nodes`` can be replaced on the same mesh object.
         """
         nodes = mesh.nodes  # a copy, so later changes to the mesh do not reach it
-        if self._mesh is mesh and np.array_equal(self._nodes, nodes):
-            return
-        n_e, n_n = mesh.n_elements, mesh.n_nodes
-        elements = mesh.elements
+        ids = np.arange(mesh.n_elements) if element_ids is None else np.array(element_ids, dtype=np.int64)
+        if self._mesh is mesh and np.array_equal(self._ids, ids) and np.array_equal(self._nodes, nodes):
+            return ids
+        n_e, n_n = len(ids), mesh.n_nodes
+        elements = mesh.elements[ids]
         H_list = np.zeros((n_e, 4, 3), dtype=np.float64)
         V_list = np.zeros(n_e, dtype=np.float64)
         for e in range(n_e):
@@ -111,7 +120,8 @@ class Tet4Fbar(Tet4TotalLagrangian):
         C = spsp.csr_matrix((np.full(4 * n_e, 0.25), (e_idx, a_idx)), shape=(n_e, n_n))
         self._M = (C @ W).tocsr()
         self._domain_J_bar = None  # belonged to the old geometry
-        self._mesh, self._nodes = mesh, nodes  # last, so a failed rebuild is not taken as valid
+        self._mesh, self._nodes, self._ids = mesh, nodes, ids  # last, so a failed rebuild is not taken as valid
+        return ids
 
     def _get_bulk_modulus(self) -> float:
         """Bulk modulus kappa from the material parameters or the small-strain C."""
@@ -202,7 +212,10 @@ class Tet4Fbar(Tet4TotalLagrangian):
         if J_bar is not None:
             return float(J_bar)
         if elem_index is not None and self._domain_J_bar is not None:
-            return float(self._domain_J_bar[elem_index])
+            J_bar = float(self._domain_J_bar[elem_index])
+            if np.isnan(J_bar):
+                raise ValueError(f"Element {elem_index} is not in the region of this element object.")
+            return J_bar
         return J
 
     def compute_nonlinear_force_and_tangent_stiffness(
@@ -259,50 +272,45 @@ class Tet4Fbar(Tet4TotalLagrangian):
     # =========================================================================
 
     def _compute_kinematics(
-        self, mesh: VolumetricMesh, displacement: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """F_e (n_e, 3, 3), J_e (n_e,), J_bar_e (n_e,) at the given displacement."""
-        self._setup_cache(mesh)
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Global element ids (n_e,), F_e (n_e, 3, 3), J_e (n_e,), J_bar_e (n_e,) at the given displacement."""
+        ids = self._setup_cache(mesh, element_ids)
         assert self._H_list is not None and self._M is not None
         disp = np.asarray(displacement, dtype=np.float64).reshape(-1, 3)
-        u_e = disp[mesh.elements]  # (n_e, 4, 3)
+        u_e = disp[mesh.elements[ids]]  # (n_e, 4, 3)
         F = np.eye(3) + np.einsum("eai,eaJ->eiJ", u_e, self._H_list)
         J = np.linalg.det(F)
         bad = np.flatnonzero(J <= 0.0)
         if bad.size:
             e = int(bad[0])
-            raise ValueError(f"Element inversion detected at element {e}: det(F) = {J[e]:.4e} <= 0.")
+            raise ValueError(f"Element inversion detected at element {ids[e]}: det(F) = {J[e]:.4e} <= 0.")
         J_bar = self._M @ J
-        self._domain_J_bar = J_bar
-        return F, J, J_bar
+        self._domain_J_bar = np.full(mesh.n_elements, np.nan)
+        self._domain_J_bar[ids] = J_bar
+        return ids, F, J, J_bar
 
-    def prepare_for_linear_assembly(self, mesh: VolumetricMesh) -> None:
-        """Initializes the geometry and topology cache."""
-        self._setup_cache(mesh)
-
-    def prepare_for_assembly(self, mesh: VolumetricMesh, displacement: np.ndarray) -> None:
-        """Updates the cached J_bar_e (used by the single-element interface with elem_index)."""
-        self._compute_kinematics(mesh, displacement)
-
-    def assemble_strain_energy(self, mesh: VolumetricMesh, displacement: np.ndarray) -> float:
+    def assemble_strain_energy(
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None = None
+    ) -> float:
         """Pi_int(u) = sum_e V_e Psi(F_bar_e) [F*L]; raises NotImplementedError without Psi."""
-        F, J, J_bar = self._compute_kinematics(mesh, displacement)
+        _, F, J, J_bar = self._compute_kinematics(mesh, displacement, element_ids)
         assert self._V_list is not None
         r = (J_bar / J) ** (1.0 / 3.0)
-        return float(
-            sum(self._material.compute_strain_energy(r[e] * F[e]) * self._V_list[e] for e in range(mesh.n_elements))
-        )
+        return float(sum(self._material.compute_strain_energy(r[e] * F[e]) * self._V_list[e] for e in range(len(J))))
 
     def _compute_all_point_derivatives(
-        self, mesh: VolumetricMesh, displacement: np.ndarray, at_rest: bool = False
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None, at_rest: bool = False
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        F, J, J_bar = self._compute_kinematics(mesh, displacement)
+        ids, F, J, J_bar = self._compute_kinematics(mesh, displacement, element_ids)
         assert self._V_list is not None
-        n_e = mesh.n_elements
+        n_e = len(ids)
         grads = np.zeros((n_e, 10))
         hesses = np.zeros((n_e, 10, 10))
         for e in range(n_e):
-            grads[e], hesses[e], _ = self._compute_point_derivatives(F[e], J_bar[e], self._V_list[e], e, at_rest)
+            grads[e], hesses[e], _ = self._compute_point_derivatives(
+                F[e], J_bar[e], self._V_list[e], int(ids[e]), at_rest
+            )
         return F, J, grads, hesses
 
     def _compute_dJ_du(self, F: np.ndarray, J: np.ndarray) -> np.ndarray:
@@ -311,18 +319,22 @@ class Tet4Fbar(Tet4TotalLagrangian):
         dJ_dF = J[:, None, None] * np.transpose(np.linalg.inv(F), (0, 2, 1))  # (n_e, 3, 3) iJ
         return np.einsum("eiJ,eaJ->eai", dJ_dF, self._H_list).reshape(-1, 12)
 
-    def assemble_internal_force_vector(self, mesh: VolumetricMesh, displacement: np.ndarray) -> np.ndarray:
+    def assemble_internal_force_vector(
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None = None
+    ) -> np.ndarray:
         """
         f_int = dPi_int/du (n_dofs,):  sum_e D_e^T psi_F,e + mu_e dJ_e/du_e,  mu = M^T psi_Jbar.
         """
-        F, J, grads, _ = self._compute_all_point_derivatives(mesh, displacement)
+        F, J, grads, _ = self._compute_all_point_derivatives(mesh, displacement, element_ids)
         assert self._H_list is not None and self._M is not None and self._el_dofs is not None
         mu = self._M.T @ grads[:, 9]
         f_local = np.einsum("eaJ,eiJ->eai", self._H_list, grads[:, :9].reshape(-1, 3, 3)).reshape(-1, 12)
         f_local += mu[:, None] * self._compute_dJ_du(F, J)
         return assemble_vector(f_local, self._el_dofs, mesh.n_dofs)
 
-    def compute_cauchy_stresses(self, mesh: VolumetricMesh, displacement: np.ndarray) -> np.ndarray:
+    def compute_cauchy_stresses(
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None = None
+    ) -> np.ndarray:
         """
         Cauchy stress (n_e, 3, 3) that does the work of the internal force; changes no material state.
 
@@ -334,28 +346,30 @@ class Tet4Fbar(Tet4TotalLagrangian):
         (Bonet & Wood, ch. 8), not the pressure of the material law at F_bar. Both agree
         when the deformation is homogeneous. Raises ValueError for inverted elements.
         """
-        F, J, J_bar = self._compute_kinematics(mesh, displacement)
+        ids, F, J, J_bar = self._compute_kinematics(mesh, displacement, element_ids)
         assert self._V_list is not None and self._M is not None
         F_bar = np.cbrt(J_bar / J)[:, None, None] * F
-        S = np.stack([self._material.compute_stress(F_bar[e], elem_index=e) for e in range(mesh.n_elements)])
+        S = np.stack([self._material.compute_stress(F_bar[k], elem_index=int(e)) for k, e in enumerate(ids)])
         tau_bar = F_bar @ S @ F_bar.transpose(0, 2, 1)
         mean = np.trace(tau_bar, axis1=1, axis2=2) / 3.0
         p = (self._M.T @ (self._V_list * mean / J_bar)) / self._V_list
         I3 = np.eye(3)
         return (tau_bar - mean[:, None, None] * I3) / J[:, None, None] + p[:, None, None] * I3
 
-    def assemble_tangent_stiffness_matrix(self, mesh: VolumetricMesh, displacement: np.ndarray) -> spsp.csr_matrix:
+    def assemble_tangent_stiffness_matrix(
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None = None
+    ) -> spsp.csr_matrix:
         """
         K = d2 Pi_int / du2 (n_dofs, n_dofs), symmetric; see the class docstring.
         """
-        return self._assemble_tangent(mesh, displacement)
+        return self._assemble_tangent(mesh, displacement, element_ids)
 
     def _assemble_tangent(
-        self, mesh: VolumetricMesh, displacement: np.ndarray, at_rest: bool = False
+        self, mesh: VolumetricMesh, displacement: np.ndarray, element_ids: np.ndarray | None, at_rest: bool = False
     ) -> spsp.csr_matrix:
-        F, J, grads, hesses = self._compute_all_point_derivatives(mesh, displacement, at_rest)
+        F, J, grads, hesses = self._compute_all_point_derivatives(mesh, displacement, element_ids, at_rest)
         assert self._H_list is not None and self._M is not None and self._el_dofs is not None
-        n_e, n_dofs = mesh.n_elements, mesh.n_dofs
+        n_e, n_dofs = len(J), mesh.n_dofs
         mu = self._M.T @ grads[:, 9]
         Finv = np.linalg.inv(F)
 
@@ -382,6 +396,6 @@ class Tet4Fbar(Tet4TotalLagrangian):
         K = K + PY + PY.T + Y.T @ spsp.diags(hesses[:, 9, 9]) @ Y
         return K.tocsr()
 
-    def assemble_stiffness_matrix(self, mesh: VolumetricMesh) -> spsp.csr_matrix:
+    def assemble_stiffness_matrix(self, mesh: VolumetricMesh, element_ids: np.ndarray | None = None) -> spsp.csr_matrix:
         """Small-strain stiffness: the tangent at u = 0 (includes the J_bar coupling), independent of any history."""
-        return self._assemble_tangent(mesh, np.zeros((mesh.n_nodes, 3)), at_rest=True)
+        return self._assemble_tangent(mesh, np.zeros((mesh.n_nodes, 3)), element_ids, at_rest=True)

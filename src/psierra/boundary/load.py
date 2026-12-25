@@ -407,7 +407,9 @@ class BuoyancyLoad(NeumannBoundaryCondition):
             Pre-assembled consistent mass matrix M. If provided along with solid_density
             and fluid_level is None, evaluates F = (rho_fluid / rho_solid) * M @ (-g).
         solid_density : float, optional
-            Solid mass density matching mass_matrix.
+            Solid mass density matching mass_matrix. Valid only if the whole body has this
+            density: with several regions of different density, leave it out, and the force is
+            computed from the element volumes.
 
         Returns:
         --------

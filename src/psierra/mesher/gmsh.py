@@ -42,7 +42,6 @@ class GmshMesher:
       stay in the mesh, so they limit its quality. Use `TetWildMesher` for surfaces that cannot
       be repaired.
     - One body per surface. Cavities, wound inward, are left empty.
-    - Regions are only labelled; `SolidDomain` still uses one material for the whole mesh.
 
     References:
     - Geuzaine & Remacle (2009), Gmsh: a 3-D finite element mesh generator with built-in pre- and

@@ -51,6 +51,12 @@ class CoupledSolidShellDomain(Domain):
                 "to parent VolumetricMesh nodes (e.g. from vmesh.surface)."
             )
 
+        if hasattr(self.shell_domain.material, "commit_state"):
+            raise ValueError(
+                f"Shell elements keep no material history, so {type(self.shell_domain.material).__name__} "
+                "cannot be used for the skin: give the shell an elastic material."
+            )
+
         self._n_solid_nodes = self.solid_domain.mesh.n_nodes
         self._n_surf_nodes = self.shell_domain.mesh.n_nodes
         self._n_solid_dofs = 3 * self._n_solid_nodes
@@ -155,6 +161,39 @@ class CoupledSolidShellDomain(Domain):
             self.a[:] = a
             self.solid_domain.update_state(a=self.a[: self._n_solid_dofs])
 
+    def reset_state(self) -> None:
+        """Resets displacement, velocity, acceleration and the material history to zero."""
+        zeros = np.zeros(self._n_dofs, dtype=np.float64)
+        self.update_state(u=zeros, v=zeros, a=zeros)
+        self.solid_domain.reset_state()
+
+    # The history belongs to the solid; shell elements have none (see __init__).
+
+    @property
+    def has_material_history(self) -> bool:
+        """True if a material of the solid has a history to commit (e.g. viscoelastic)."""
+        return self.solid_domain.has_material_history
+
+    def set_time_step(self, dt: float) -> None:
+        """Sets the active time increment for the materials of the solid."""
+        self.solid_domain.set_time_step(dt)
+
+    def commit_state(self) -> None:
+        """Commits the material history of the solid at the converged state."""
+        self.solid_domain.commit_state()
+
+    def revert_state(self) -> None:
+        """Returns the material history of the solid to the last committed state."""
+        self.solid_domain.revert_state()
+
+    def get_history_variables(self) -> dict[str, np.ndarray]:
+        """Returns the history variables of the solid (``SolidDomain.get_history_variables``)."""
+        return self.solid_domain.get_history_variables()
+
+    def set_history_variables(self, vars: dict[str, np.ndarray]) -> None:
+        """Restores the history variables of the solid (``SolidDomain.set_history_variables``)."""
+        self.solid_domain.set_history_variables(vars)
+
     # =========================================================================
     # Matrix Assemblies
     # =========================================================================
@@ -202,19 +241,8 @@ class CoupledSolidShellDomain(Domain):
         """
         Assembles and returns the unified monolithic sparse consistent mass matrix M.
         """
-        # 1. Solid mass
-        n_solid_elems = self.solid_domain.mesh.n_elements
-        elem_volumes = self.solid_domain.mesh.volumes
-
-        for e in range(n_solid_elems):
-            self.solid_domain._m_local_buffer[e] = self.solid_domain.element.compute_mass_matrix(elem_volumes[e])
-
-        M_solid = assemble_sparse_matrix(
-            self.solid_domain._m_local_buffer,
-            rows=self.solid_domain._sparsity_rows,
-            cols=self.solid_domain._sparsity_cols,
-            total_dofs=self._n_dofs,
-        )
+        # 1. Solid mass, with the density of each region
+        M_solid = self._expand_solid_matrix(self.solid_domain.assemble_mass_matrix())
 
         # 2. Shell mass
         n_shell_elems = self.shell_domain.mesh.n_elements

@@ -65,9 +65,13 @@ class SimulationCheckpoint:
                 group["f_ext"][:] = self.f_ext
             else:
                 group.create_dataset("f_ext", data=self.f_ext, compression="gzip")
+        elif "f_ext" in group:
+            del group["f_ext"]  # belongs to the checkpoint that is overwritten
 
         # History variables sub-group
         hist_group = group.require_group("history_variables")
+        for k in set(hist_group) - set(self.history_variables):
+            del hist_group[k]  # belongs to the checkpoint that is overwritten, e.g. of other regions
         for k, v in self.history_variables.items():
             if k in hist_group:
                 hist_group[k][:] = v
@@ -259,10 +263,10 @@ class SimulationCheckpoint:
         Applies this checkpoint's state (displacements, velocities, accelerations, and internal history)
         to a physical Domain.
         """
-        domain.update_state(u=self.u, v=self.v, a=self.a)
-
-        if self.history_variables and hasattr(domain, "set_history_variables"):
+        # History first: it raises if it does not fit the domain, which then keeps its state
+        if hasattr(domain, "set_history_variables"):
             domain.set_history_variables(self.history_variables)
+        domain.update_state(u=self.u, v=self.v, a=self.a)
 
         if hasattr(domain, "set_time_step"):
             domain.set_time_step(self.dt)

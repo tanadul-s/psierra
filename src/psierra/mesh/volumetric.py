@@ -113,6 +113,22 @@ class VolumetricMesh:
         return np.array(self._ugrid.cells_dict[self._cell_type], dtype=np.int64)
 
     @property
+    def regions(self) -> np.ndarray:
+        """
+        Region tag of every element, (n_elements,) int64, from the cell array "Region"
+        (written by ``GmshMesher(embedded_regions=True)``). All zeros if the mesh has no such array.
+        """
+        if "Region" not in self._ugrid.cell_data:
+            return np.zeros(self.n_elements, dtype=np.int64)
+        values = np.asarray(self._ugrid.cell_data["Region"])
+        is_integer = values.dtype.kind in "iu" or (
+            values.dtype.kind == "f" and np.all(np.isfinite(values)) and np.all(values == np.rint(values))
+        )
+        if values.shape != (self.n_elements,) or not is_integer:
+            raise ValueError('The cell array "Region" must hold one integer tag per element.')
+        return values.astype(np.int64)
+
+    @property
     def is_linear(self) -> bool:
         """True if mesh consists of linear Tet4 elements (order 1)."""
         return self.order == 1
