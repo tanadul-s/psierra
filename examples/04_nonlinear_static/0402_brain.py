@@ -5,10 +5,11 @@ Demonstrates:
 1. Ingesting MRI-segmented patient brain mesh (18,397 nodes, 90,586 elements) in native RAS coordinates.
 2. Clamping cranial base and posterior fossa support.
 3. Simulating static anatomical brain shift across surgical patient postures:
-   - Supine: Gravity pulling posteriorly along -Z
-   - Prone: Gravity pulling anteriorly along +Z
+   - Supine: Gravity pulling posteriorly along -Y
+   - Prone: Gravity pulling anteriorly along +Y
    - Left Lateral: Gravity pulling along -X
    - Right Lateral: Gravity pulling along +X
+   - Upright: Gravity pulling caudally along -Z
 4. Compressible Neo-Hookean hyperelastic parenchymal tissue model.
 5. Incremental Newton-Raphson nonlinear static solve with backtracking line search.
 6. Exporting deformed anatomical state to ParaView VTU.
@@ -91,7 +92,6 @@ def main() -> None:
         raise FileNotFoundError(f"Brain mesh not found: {brain_mesh_path}")
 
     mesh = VolumetricMesh(brain_mesh_path)
-    b = mesh.bounds
     console.print(f"  • Source Mesh File  : [cyan]{brain_mesh_path}[/cyan]")
     console.print(
         f"  • Nodes / Elements  : [green]{mesh.n_nodes}[/green] nodes | [green]{mesh.n_elements}[/green] Tet4 elements"
@@ -136,7 +136,7 @@ def main() -> None:
     solver = NonlinearStaticAnalysis(domain)
 
     t0 = time.perf_counter()
-    solver.solve(
+    result = solver.solve(
         dirichlet=dirichlet,
         f_ext=f_ext,
         n_steps=args.steps,
@@ -145,6 +145,8 @@ def main() -> None:
         verbose=True,
     )
     wall_time = time.perf_counter() - t0
+    if not result.converged:
+        raise RuntimeError(f"Stopped after {result.steps_completed}/{args.steps} load steps: {result.failure_reason}")
     console.print(f"  [green]✓ Static nonlinear equilibrium reached in {wall_time:.2f} s.[/green]")
 
     # 6. Verification

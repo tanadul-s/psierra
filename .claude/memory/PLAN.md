@@ -32,7 +32,8 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - [x] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints (`tests/test_region_materials_phase2.py`, 205 tests). `docs/05` §1.3 and `docs/11` §2.2 written. Done 2026-12-25.
   - [x] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver (`tests/test_region_materials_phase3.py`). Also: `HyperReducedDynamicSolver` follows the viscoelastic history; `Tet4Fbar` is refused by the reduced models (it was silently wrong); `SolidDomain.copy()`. Done 2026-12-25.
   - [x] 4. Example `0403_brain_tumor.py`, `docs/05` §1.3, `docs/07` §2.8. Tumor 3x as stiff as the brain, same density (D5). Done 2026-12-25.
-  - [ ] Found on the way: `0402_brain.py` prints "equilibrium reached" without checking `result.converged`. Measured on the 90 586-element brain (2 threads): one tangent assembly 12 s, one internal force 11 s, one factorization 11 s, so the Python element loops cost more than the solver.
+  - [x] Examples that reported a stopped or unconverged solve as a result now raise: `0402`, `0701`, `0702` (checked the first step only), `0903`, `1006`. Fixed 2026-12-25.
+  - [ ] Speed: measured on the 90 586-element brain (2 threads): one tangent assembly 12 s, one internal force 11 s, one factorization 11 s, so the Python element loops cost more than the solver.
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor (needs one material per region), falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 

@@ -175,9 +175,10 @@ def run_quasistatic_beam(
     )
     wall_time = time.perf_counter() - t0
 
-    if not res.converged and res.steps_completed == 0:
+    if not res.converged:
         raise RuntimeError(
-            "Quasi-static analysis failed to converge on the initial step. "
+            f"Quasi-static analysis stopped at t = {res.time_history[-1]:.4f} s of {total_time:.4f} s "
+            f"({res.steps_completed} steps completed): {res.failure_reason}. "
             "Consider reducing dt, increasing ramp_time, or checking load magnitude."
         )
 

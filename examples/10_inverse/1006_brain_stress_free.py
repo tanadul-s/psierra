@@ -216,6 +216,11 @@ def main() -> None:
     t0_inv = time.perf_counter()
     sf_result = solver.solve(scan_mesh_or_nodes=X_scan, verbose=True)
     t_inv = time.perf_counter() - t0_inv
+    if not sf_result.converged:
+        raise RuntimeError(
+            f"Stress-free inversion not converged after {sf_result.iterations} iterations: maximum nodal discrepancy "
+            f"{sf_result.residual_error:.4f} mm > tolerance {args.tolerance} mm. Increase --max-iters."
+        )
 
     X_0_star = sf_result.reference_nodes
     u_pre_sag = sf_result.displacement_3d

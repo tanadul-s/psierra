@@ -193,9 +193,10 @@ def run_brain_quasistatic(
     )
     wall_time = time.perf_counter() - t0
 
-    if not res.converged and res.steps_completed == 0:
+    if not res.converged:
         raise RuntimeError(
-            f"Quasi-static brain shift simulation failed to converge on the initial step for posture '{posture_key}'."
+            f"Quasi-static brain shift for posture '{posture_key}' stopped at t = {res.time_history[-1]:.4f} s of "
+            f"{total_time:.4f} s ({res.steps_completed} steps completed): {res.failure_reason}."
         )
 
     disp = domain.displacement

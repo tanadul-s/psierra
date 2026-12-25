@@ -177,7 +177,6 @@ def run_simulation(args: argparse.Namespace) -> None:
     u_snapshots: list[np.ndarray] = []
     f_snapshots: list[np.ndarray] = []
     fom_tip_trajectory: list[float] = []
-    fom_step_times: list[float] = []
 
     if args.format == "xdmf":
         fom_writer_path = out_dir / "beam_fom.xdmf"
@@ -231,6 +230,11 @@ def run_simulation(args: argparse.Namespace) -> None:
     )
     t_fom_total = time.perf_counter() - t_fom_start
     fom_writer.close()
+    if not fom_result.converged:
+        raise RuntimeError(
+            f"FOM stopped after {fom_result.steps_completed}/{args.steps} steps; "
+            "its snapshots do not cover the trajectory, so no reduced model is trained."
+        )
 
     fom_avg_ms = (t_fom_total / max(args.steps, 1)) * 1000.0
     fom_hz = 1000.0 / max(fom_avg_ms, 1e-6)
