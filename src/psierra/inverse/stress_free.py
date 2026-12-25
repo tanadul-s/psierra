@@ -55,7 +55,6 @@ References:
 
 from __future__ import annotations
 
-import copy
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -188,10 +187,11 @@ class StressFreeConfigurationSolver:
     Iteratively reconstructs the undeformed geometry X_0 from pre-sagged scans
     X_scan subjected to known physiological loads L_scan (Sellier 2011).
 
-    The solver works on copies of the mesh, material and element, so the state of
-    ``domain`` does not change. With a viscoelastic material every forward solve starts
-    from zero history and uses the time step set on the material for each load step;
-    without a time step the response is the instantaneous elastic one.
+    The solver works on a copy of the domain with the material and element of every
+    region (``SolidDomain.copy``), so the state of ``domain`` does not change. With a
+    viscoelastic material every forward solve starts from zero history and uses the time
+    step set on the material for each load step; without a time step the response is the
+    instantaneous elastic one.
 
     Parameters:
     -----------
@@ -356,12 +356,9 @@ class StressFreeConfigurationSolver:
             raise ValueError(f"initial_guess shape {X_0.shape} does not match X_scan shape {X_scan.shape}.")
 
         # 3. Setup isolated working domain and forward solver
-        work_mesh = self._domain.mesh.copy()
-        work_mesh.nodes = X_0.copy()
-        # Copies, so that the caller's material history and element caches stay untouched
-        work_material = copy.deepcopy(self._domain.material)
-        work_element = copy.copy(self._domain.element)  # SolidDomain binds it to work_material
-        work_domain = SolidDomain(work_mesh, work_material, work_element)
+        # (a copy with every region, so that the caller's material history and element caches stay untouched)
+        work_domain = self._domain.copy()
+        work_domain.mesh.nodes = X_0.copy()
 
         if self._analysis_type == "linear":
             forward_analysis = LinearStaticAnalysis(work_domain)

@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import scipy.linalg as spla
 
-from psierra.hyperreduction.dynamic import HyperReducedSolverStats
+from psierra.hyperreduction.dynamic import HyperReducedSolverStats, compute_current_internal_force
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
 
 
@@ -254,7 +254,7 @@ class HyperReducedQuasiStaticSolver:
         avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
         avg_nr = self.total_nr_iterations / self.steps_completed if self.steps_completed > 0 else 0.0
-        f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
+        f_int = compute_current_internal_force(self.model, self.u_r)
         strain_energy = float(0.5 * self.u_r.T @ f_int)
 
         return HyperReducedSolverStats(

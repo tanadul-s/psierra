@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import functools
 import operator
 from collections.abc import Mapping
@@ -189,6 +190,22 @@ class SolidDomain(Domain):
     def dofs_per_node(self) -> int:
         """Degrees of freedom per node (3 translations)."""
         return self._groups[0][0].dofs_per_node
+
+    def copy(self) -> SolidDomain:
+        """
+        An independent domain at rest: copies of the mesh, of every material and of every element.
+
+        A material that several regions share is copied once and stays shared. The copied
+        materials keep their time step but start without history.
+        """
+        materials = copy.deepcopy(self._materials)  # one call, so that shared objects stay shared
+        if len(self._groups) == 1:
+            return SolidDomain(self.mesh.copy(), next(iter(materials.values())), copy.copy(self._groups[0][0]))
+        elements: dict[int, Element] = {}
+        for tag, (element, _) in zip(materials, self._groups, strict=True):
+            elements[tag] = copy.copy(element)
+            elements[tag].material = materials[tag]
+        return SolidDomain(self.mesh.copy(), materials, elements)
 
     # =========================================================================
     # Kinematic Properties (Zero-Copy Views)

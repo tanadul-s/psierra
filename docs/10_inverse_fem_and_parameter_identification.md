@@ -186,7 +186,7 @@ $$\boldsymbol{X}_0^{(k+1)} = \boldsymbol{X}_0^{(k)} + \omega_k \boldsymbol{R}^{(
 
 where $\boldsymbol{R}^{(k)}$ is the spatial discrepancy residual, and $\omega_k \in (0, 1]$ is the relaxation parameter.
 
-The solver works on copies of the mesh, material and element, so the state of the given domain does not change. With a viscoelastic material every forward solve starts from zero history and uses the time step set on the material for each load step; without a time step the response is the instantaneous elastic one.
+The solver works on a copy of the domain with the material and element of every region ([`SolidDomain.copy`](../src/psierra/domain/solid.py)), so the state of the given domain does not change. Gravity uses the density of each region. With a viscoelastic material every forward solve starts from zero history and uses the time step set on the material for each load step; without a time step the response is the instantaneous elastic one.
 
 ---
 
@@ -215,7 +215,7 @@ The algorithms are validated across a two-tier verification hierarchy: **Tier 1 
 | **Tier 1: Dynamic Shape Sensing** | [`1001_beam_shape_sensing.py`](../examples/10_inverse/1001_beam_shape_sensing.py) (`--mode dynamic`) | Transient vibrating beam ($500$ steps) | Online tracking at $> 33{,}000\text{ Hz}$; deep target tracking $< 0.05\text{ mm}$ error; PVD export. |
 | **Tier 2: Clinical Brain Shift** | [`1002_brain_shape_sensing.py`](../examples/10_inverse/1002_brain_shape_sensing.py) | Anatomical brain ($55{,}191$ DOFs, $16$ markers) | Reconstructs $14.73\text{ mm}$ tumor drift with **$0.098\text{ mm}$ ($0.66\%$) precision** at $> 1{,}100\text{ Hz}$. |
 | **Tier 2: Brain Tissue Calibration** | [`1004_brain_param_identification.py`](../examples/10_inverse/1004_brain_param_identification.py) | Intraoperative cortical probe indentation | Recovers patient-specific $E = 3.00\text{ kPa}$ in **$88\ \mu\text{s}$** from $+233\%$ miscalibrated prior ($10.0\text{ kPa}$). |
-| **Tier 2: MRI Reference Inversion** | [`1006_brain_stress_free.py`](../examples/10_inverse/1006_brain_stress_free.py) | Supine pre-op MRI ($18{,}397$ nodes) | Eliminates **$10.44\text{ mm}$ deep tumor double-gravity error** and $18.68\text{ mm}$ cortical bias. |
+| **Tier 2: MRI Reference Inversion** | [`1006_brain_stress_free.py`](../examples/10_inverse/1006_brain_stress_free.py) | Supine pre-op MRI ($18{,}397$ nodes) | Eliminates **$10.53\text{ mm}$ deep tumor double-gravity error** and $18.79\text{ mm}$ cortical bias. |
 
 ---
 

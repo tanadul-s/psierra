@@ -1,6 +1,6 @@
 # Contract: One Material per Region
 
-Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phase 2 on the same day; phases 3–4 are not started, and the user starts each phase. D5 is open and is only needed for phase 4.
+Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phases 2 and 3 on the same day; phase 4 is not started, and the user starts it. D5 is open and is only needed for phase 4.
 Scope: `src/psierra/domain/`, `mesh/volumetric.py`, `element/tet4_fbar.py`, `hyperreduction/`, `inverse/stress_free.py`.
 
 ---
@@ -99,7 +99,7 @@ Internally the domain keeps groups `(element, element_ids)`. A single material g
 | `domain/solid.py` | Groups; all assembly, mass, energy and stress loops; history (§4.1); `__repr__` lists each region with its material, element count and volume |
 | `domain/coupled.py` | Solid K, M and tangent come from the `SolidDomain` methods, padded to the coupled size, instead of its own loops. Forward `set_time_step`, `commit_state`, `revert_state`, `has_material_history` and the history methods |
 | `element/tet4_fbar.py` | Domain-level methods take `element_ids`; the cache covers that subset |
-| `hyperreduction/ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`, `deim_model.py` | `domain.element` → `element_at(e)` for each solid element; drop the `default_form` fallback, which would hide a missing element |
+| `hyperreduction/ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`, `deim_model.py` | `domain.element` → `element_at(e)` for each solid element; drop the `default_form` fallback, which would hide a missing element. Added in phase 3: `Tet4Fbar` raises `ValueError` (§4.3) |
 | `inverse/stress_free.py` | Build the working domain with all regions (copies of each material and element, as for one material since 2026-12-25) |
 | `contact/surface.py` | Use `domain.dofs_per_node` |
 | `mesher/gmsh.py`, `docs/05`, PLAN | Remove the "one material" note; document §1 |
@@ -136,6 +136,7 @@ Measured on a 48-element box on 2026-12-21. They affect single-material models t
 | Two regions share one element object | `ValueError`: `Tet4Fbar` caches data per region. Sharing a material is allowed |
 | Single material on a tagged mesh | Allowed; `__repr__` shows that all regions share it |
 | `ShellDomain` whose material has a history (added in phase 2 for the coupled domain, moved here the same day) | `ValueError`: shell elements keep no history. Before, the skin was silently elastic; with the forwarded time step, a material object shared with the solid would also have scaled the shell stiffness by η(Δt) |
+| `Tet4Fbar` in ECSW, DEIM or their training (added in phase 3) | `ValueError`: J̄ couples neighbouring elements, which a reduced model does not evaluate. Before, it silently used the J̄ of the last full-order assembly (force 34 % off with every element at weight 1) |
 | "Region" array with non-integer values | `ValueError` from `mesh.regions` |
 | `domain.material` or `domain.element` with several regions | `ValueError` pointing to `materials` / `element_at` |
 
@@ -164,7 +165,7 @@ Written by the `tester` role, not by the author of the code.
 
 1. **Fix the three bugs** (§4.2) with regression tests. Done 2026-12-25.
 2. **Core**: `regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history. Tests 1–8, 10, 12. Done 2026-12-25.
-3. **Reduced and inverse models**: ECSW, DEIM, contact-aware ECSW, stress-free. Tests 9, 11.
+3. **Reduced and inverse models**: ECSW, DEIM, contact-aware ECSW, stress-free. Tests 9, 11. Done 2026-12-25, together with the history of viscoelastic materials in `HyperReducedDynamicSolver`.
 4. **Example and docs**: `0403_brain_tumor.py` (brain and tumor under gravity, compared with a homogeneous brain), `docs/05`.
 
 Each phase ends with the full test suite. All single-material tests must pass unmodified, except any that rely on a bug in §4.2.

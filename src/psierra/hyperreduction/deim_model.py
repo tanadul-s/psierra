@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import scipy.linalg as spla
@@ -19,7 +18,13 @@ import scipy.linalg as spla
 from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.base import Domain
+from psierra.element.base import Element
 from psierra.hyperreduction.deim import DEIMForceBasis, greedy_deim, q_deim
+from psierra.hyperreduction.elements import (
+    check_elements_are_local,
+    compute_element_force_and_tangent,
+    instantaneous_response,
+)
 from psierra.reduction.basis import PODBasis, SurfacePODBasis
 
 
@@ -31,7 +36,7 @@ class _CachedElementDEIM:
     nodes: np.ndarray
     coords: np.ndarray
     Phi_e: np.ndarray  # (n_elem_dofs, r)
-    elem_form: Any = None
+    elem_form: Element
     dofs_per_node: int = 3
     is_shell: bool = False
     # Scatter mapping from elemental DOFs to sampled DOFs (0..m_p - 1)
@@ -66,7 +71,7 @@ class HyperReducedDEIMModel:
     - Zero full-mesh iterations during online simulation: O(|E_sample|) << O(N_e).
     - Supports both Greedy DEIM and Q-DEIM interpolation.
     - Evaluates reduced tangent stiffness K_r_t(u_r) in microseconds with optional symmetrization.
-    - Seamlessly supports rate-dependent viscoelasticity history variables.
+    - Materials with history (viscoelastic): the sampled elements keep the history of their own points.
     """
 
     def __init__(
@@ -84,7 +89,8 @@ class HyperReducedDEIMModel:
         Parameters:
         -----------
         domain : Domain
-            Physical continuum domain (SolidDomain).
+            Physical domain (SolidDomain, also with several regions, ShellDomain or CoupledSolidShellDomain).
+            Every element keeps the material of its region. ``Tet4Fbar`` raises ValueError.
         basis : PODBasis
             Retained displacement modal basis Phi in R^(n_dofs x r).
         deim_basis : DEIMForceBasis
@@ -100,6 +106,7 @@ class HyperReducedDEIMModel:
         symmetrize_stiffness : bool, default=True
             Enforces floating-point symmetry on reduced tangent stiffness K_r_t = 0.5 * (K + K^T).
         """
+        check_elements_are_local(domain)
         self.domain = domain
         self.basis = basis
         self.deim_basis = deim_basis
@@ -134,7 +141,8 @@ class HyperReducedDEIMModel:
 
         # 4. Rayleigh Damping Matrix: C_r = alpha * M_r + beta * K_r_0
         self.damping = damping if damping is not None else RayleighDamping(0.0, 0.0)
-        K_lin_global = domain.assemble_stiffness_matrix()
+        with instantaneous_response(domain):  # as NonlinearDynamicAnalysis, also after a run with dt > 0
+            K_lin_global = domain.assemble_stiffness_matrix()
         K_lin_ff = K_lin_global[self.free_dofs, :][:, self.free_dofs]
         self.K_r_0 = (self.Phi_f.T @ (K_lin_ff @ self.Phi_f)).astype(np.float64)
         self.K_r_0 = 0.5 * (self.K_r_0 + self.K_r_0.T)
@@ -242,13 +250,11 @@ class HyperReducedDEIMModel:
 
         if is_coupled:
             solid_mesh = self.domain.solid_domain.mesh
-            solid_form = self.domain.solid_domain.element
             solid_elems = solid_mesh.elements
             solid_nodes = solid_mesh.nodes
             n_solid_elems = solid_mesh.n_elements
 
             shell_mesh = self.domain.shell_domain.mesh
-            shell_form = self.domain.shell_domain.element
             shell_elems = shell_mesh.elements
             shell_coupled_dofs = self.domain._shell_coupled_dofs
             shell_node_indices = shell_mesh.node_indices
@@ -281,7 +287,7 @@ class HyperReducedDEIMModel:
                             nodes=enodes,
                             coords=coords,
                             Phi_e=Phi_e,
-                            elem_form=solid_form,
+                            elem_form=self.domain.solid_domain.element_at(e),
                             dofs_per_node=3,
                             is_shell=False,
                             local_dof_indices=np.array(local_indices, dtype=np.int64),
@@ -311,7 +317,7 @@ class HyperReducedDEIMModel:
                             nodes=g_conn,
                             coords=coords,
                             Phi_e=Phi_e,
-                            elem_form=shell_form,
+                            elem_form=self.domain.shell_domain.element_at(s_idx),
                             dofs_per_node=6,
                             is_shell=True,
                             local_dof_indices=np.array(local_indices, dtype=np.int64),
@@ -320,8 +326,7 @@ class HyperReducedDEIMModel:
                     )
         else:
             mesh = self.domain.mesh
-            elem_form = self.domain.element
-            dofs_per_node = elem_form.dofs_per_node
+            dofs_per_node = self.domain.element_at(0).dofs_per_node
             elements = mesh.elements
             nodes = mesh.nodes
 
@@ -359,7 +364,7 @@ class HyperReducedDEIMModel:
                             nodes=elem_nodes,
                             coords=coords,
                             Phi_e=Phi_e,
-                            elem_form=elem_form,
+                            elem_form=self.domain.element_at(e),
                             dofs_per_node=dofs_per_node,
                             is_shell=False,
                             local_dof_indices=np.array(local_indices, dtype=np.int64),
@@ -423,12 +428,10 @@ class HyperReducedDEIMModel:
 
         f_sample = np.zeros(self.m_p, dtype=np.float64)
         K_sample_Phi = np.zeros((self.m_p, self.r), dtype=np.float64)
-        default_form = getattr(self.domain, "element", None)
 
         for entry in self._cached_elements:
             Phi_e = entry.Phi_e  # (n_elem_dofs, r)
             coords = entry.coords
-            form = entry.elem_form if entry.elem_form is not None else default_form
             dpn = entry.dofs_per_node
 
             # Local element displacement: u_elem = Phi_e * u_r
@@ -436,16 +439,7 @@ class HyperReducedDEIMModel:
             u_elem_nodes = u_elem_flat.reshape(-1, dpn)
 
             # Compute elemental nonlinear tangent stiffness and internal force
-            try:
-                k_tan_e, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(
-                    coords, u_elem_nodes, elem_index=entry.elem_idx
-                )
-            except (TypeError, ValueError) as err:
-                if isinstance(err, TypeError) or "elem_index" in str(err):
-                    k_tan_e, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem_nodes)
-                else:
-                    raise
-            f_int_e = f_int_e.ravel()
+            k_tan_e, f_int_e = compute_element_force_and_tangent(entry.elem_form, coords, u_elem_nodes, entry.elem_idx)
 
             loc_idx = entry.local_dof_indices
             samp_idx = entry.sample_indices
@@ -493,6 +487,11 @@ class HyperReducedDEIMModel:
         """Projects a full-order external load vector onto the reduced subspace."""
         f_arr = np.asarray(f_ext, dtype=np.float64).ravel()
         return self.Phi_f.T @ f_arr[self.free_dofs]
+
+    @property
+    def has_material_history(self) -> bool:
+        """Whether the internal force depends on the material history, not only on u_r."""
+        return self.domain.has_material_history
 
     def set_time_step(self, dt: float) -> None:
         """Sets active time increment for rate-dependent materials."""

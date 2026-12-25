@@ -28,6 +28,7 @@ from psierra.domain.solid import SolidDomain
 from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.elements import check_elements_are_local
 from psierra.reduction.basis import EnrichedPODBasis, PODBasis
 
 
@@ -192,7 +193,8 @@ class ContactAwareECSWTrainingMatrix:
         Parameters:
         -----------
         domain : SolidDomain
-            Physical continuum domain.
+            Physical continuum domain, also with several regions (each element uses its own material).
+            ``Tet4Fbar`` raises ValueError, as in ``ECSWTrainingMatrix.build``.
         basis : PODBasis or EnrichedPODBasis
             Reduced modal basis Phi in R^(n_dofs x r).
         snapshots : np.ndarray of shape (n_dofs, m) or sequence of (n_dofs,) vectors
@@ -219,6 +221,10 @@ class ContactAwareECSWTrainingMatrix:
         info : dict
             Diagnostic metrics (block row sizes, scaling factor alpha_c, contact element count).
         """
+        if not isinstance(domain, SolidDomain):
+            raise ValueError(f"build_joint supports SolidDomain only, got {type(domain).__name__}.")
+        check_elements_are_local(domain)
+
         # Format snapshot matrix
         if isinstance(snapshots, np.ndarray):
             snap_mat = snapshots if snapshots.ndim == 2 else snapshots.reshape(-1, 1)
@@ -237,8 +243,8 @@ class ContactAwareECSWTrainingMatrix:
         n_elems = domain.mesh.n_elements
         nodes = domain.mesh.nodes
         elements = domain.mesh.elements
-        elem_form = domain.element
-        dofs_per_node = elem_form.dofs_per_node
+        form_list = [domain.element_at(e) for e in range(n_elems)]
+        dofs_per_node = domain.dofs_per_node
         Phi = basis.basis_matrix
 
         # 1. Precompute elemental DOFs and elemental modal sub-bases Phi_e
@@ -267,7 +273,7 @@ class ContactAwareECSWTrainingMatrix:
                 coords = nodes[elem_nodes]
                 u_elem = u_k_nodes[elem_nodes]
 
-                _, f_int_e = elem_form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
+                _, f_int_e = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
                 f_int_e = f_int_e.ravel()
 
                 Phi_e = Phi_e_list[e]
@@ -362,11 +368,11 @@ class ContactAwareECSWTrainingMatrix:
             triu_idx = np.triu_indices(r)
             n_triu = len(triu_idx[0])
             A_stiff = np.zeros((n_triu, n_elems), dtype=np.float64)
-            u_zero = np.zeros((elem_form.nodes_per_element, elem_form.dofs_per_node), dtype=np.float64)
+            u_zero = np.zeros((elements.shape[1], dofs_per_node), dtype=np.float64)
 
             for e in range(n_elems):
                 coords = nodes[elements[e]]
-                K_0_e, _ = elem_form.compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
+                K_0_e, _ = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
                 Phi_e = Phi_e_list[e]
                 K_r_e = Phi_e.T @ K_0_e @ Phi_e
                 A_stiff[:, e] = K_r_e[triu_idx]

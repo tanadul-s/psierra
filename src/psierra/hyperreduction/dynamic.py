@@ -16,6 +16,7 @@ import numpy as np
 import scipy.linalg as spla
 
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.elements import instantaneous_response
 
 
 @dataclass
@@ -35,6 +36,20 @@ class HyperReducedSolverStats:
     total_energy: float = 0.0
 
 
+def compute_current_internal_force(model: HyperReducedECSWModel | Any, u_r: np.ndarray) -> np.ndarray:
+    """
+    Reduced internal force f_r_int (r,) at the last accepted u_r; changes no material history.
+
+    A plain evaluation after ``commit_state`` would relax a viscoelastic material by one more time step.
+    """
+    if not model.has_material_history:
+        return model.compute_forces_and_stiffness(u_r)[0]
+    with instantaneous_response(model.domain):
+        f_int, _ = model.compute_forces_and_stiffness(u_r)
+    model.revert_state()
+    return f_int
+
+
 class HyperReducedDynamicSolver:
     """
     Online hyper-reduced nonlinear dynamic solver using Generalized-alpha
@@ -51,6 +66,13 @@ class HyperReducedDynamicSolver:
     Where:
         K_eff_r = (1 - alpha_m) * a0 * M_r + (1 - alpha_f) * a1 * C_r + (1 - alpha_f) * K_r_t(u_r_mid)
         R_dyn   = f_r_ext - M_r * a_r_mid - C_r * v_r_mid - f_r_int(u_r_mid)
+
+    Materials with history (viscoelastic), as in ``NonlinearDynamicAnalysis``: the balance holds at
+    t_n + (1 - alpha_f) dt, so f_r_int(u_r_mid) advances the history by (1 - alpha_f) dt from the state
+    committed at t_n. After the iterations the force is evaluated once more at u_{n+1} with the full dt
+    and the history is committed there. A new solver starts at u_r = 0 and commits the history there: it
+    keeps earlier branch stresses, but a run cannot be continued by setting ``u_r`` on a new solver.
+    ``reset_state`` clears the history.
 
     A step that does not reach ``nr_tol`` within ``nr_max_iter`` iterations is still accepted, so that an
     interactive run keeps going, but it is not in equilibrium: ``last_converged`` is False and
@@ -94,6 +116,7 @@ class HyperReducedDynamicSolver:
         self.nr_max_iter = max(1, int(nr_max_iter))
         self.nr_tol = float(nr_tol)
         self.r = model.n_modes
+        self._has_history = model.has_material_history
 
         if contact is None:
             self.contacts = []
@@ -139,9 +162,17 @@ class HyperReducedDynamicSolver:
         self._total_nr_iterations = 0
 
     def _init_equilibrium_acceleration(self) -> None:
-        """Solves initial acceleration satisfying dynamic equilibrium at t=0."""
+        """
+        Solves initial acceleration satisfying dynamic equilibrium at t=0.
+
+        A strain that is not in the material history yet acts instantaneously (dt = 0).
+        """
         f_total = self.model.f_r_base + self._f_perturbation_r
+        if self._has_history:
+            self.model.set_time_step(0.0)
         f_int_0, _ = self.model.compute_forces_and_stiffness(self.u_r)
+        if self._has_history:
+            self.model.commit_state()
         res = f_total - self.model.C_r @ self.v_r - f_int_0
         try:
             self.a_r = spla.solve(self.model.M_r, res, assume_a="pos")
@@ -149,10 +180,12 @@ class HyperReducedDynamicSolver:
             self.a_r = spla.solve(self.model.M_r, res)
 
     def reset_state(self) -> None:
-        """Resets kinematic state and timers."""
+        """Resets kinematic state, material history and timers."""
         self.u_r.fill(0.0)
         self.v_r.fill(0.0)
         self._f_perturbation_r.fill(0.0)
+        if self._has_history:
+            self.model.reset_state()
         self._init_equilibrium_acceleration()
         self.last_converged = True
         self.last_rel_res = 0.0
@@ -207,6 +240,9 @@ class HyperReducedDynamicSolver:
         K_eff_const = (1.0 - self.alpha_m) * self.a0 * self.model.M_r + (1.0 - self.alpha_f) * self.a1 * self.model.C_r
 
         # 2. Newton-Raphson Corrector Iterations
+        if self._has_history:
+            # The history relaxes over (1 - alpha_f) dt up to the midpoint of the balance
+            self.model.set_time_step((1.0 - self.alpha_f) * self.dt)
         nr_iters = 0
         converged = False
         for it in range(self.nr_max_iter):
@@ -252,7 +288,11 @@ class HyperReducedDynamicSolver:
             a_next = self.a0 * (u_next - self.u_r) - self.a2 * self.v_r - self.a3 * self.a_r
             v_next = self.v_r + self.dt * ((1.0 - self.gamma) * self.a_r + self.gamma * a_next)
 
-        # 3. Commit state updates
+        # 3. Commit state updates; the material history at t_{n+1} needs the full dt and u_{n+1}
+        if self._has_history:
+            self.model.set_time_step(self.dt)
+            self.model.compute_forces_and_stiffness(u_next)
+            self.model.commit_state()
         self.u_r[:] = u_next
         self.v_r[:] = v_next
         self.a_r[:] = a_next
@@ -281,8 +321,8 @@ class HyperReducedDynamicSolver:
         return float(0.5 * self.v_r.T @ (self.model.M_r @ self.v_r))
 
     def compute_strain_energy(self) -> float:
-        """Approximates instantaneous elastic strain energy."""
-        f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
+        """0.5 * u_r^T * f_r_int(u_r): the strain energy of a linear elastic model, an estimate for others."""
+        f_int = compute_current_internal_force(self.model, self.u_r)
         return float(0.5 * self.u_r.T @ f_int)
 
     def compute_total_energy(self) -> float:

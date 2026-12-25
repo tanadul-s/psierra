@@ -314,8 +314,8 @@ def test_fbar_is_not_evaluated_with_the_inherited_tet4_batch(mesh: VolumetricMes
     assert _supports_batch_evaluation(Tet4TotalLagrangian(material))
     assert _supports_batch_evaluation(Shell3Corotational(material, thickness=0.1))
     domain = SolidDomain(mesh, material, form)
-    model = HyperReducedECSWModel(domain, _basis(domain.n_dofs), _rid(mesh.n_elements, 10))
-    assert model._batches == [] and len(model._loop_elements) == 10
+    with pytest.raises(ValueError, match="Tet4Fbar cannot be hyper-reduced"):
+        HyperReducedECSWModel(domain, _basis(domain.n_dofs), _rid(mesh.n_elements, 10))
 
 
 def test_model_propagates_element_inversion(mesh: VolumetricMesh) -> None:

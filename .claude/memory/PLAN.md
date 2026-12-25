@@ -27,10 +27,10 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).
   - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
-- [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, phases 1 and 2 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
+- [ ] **One material per region** (contract [`contracts/region_materials.md`](contracts/region_materials.md), approved 2026-12-21, phases 1–3 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
   - [x] 1. Three existing bugs fixed (contract §4.2; `tests/test_region_materials_phase1.py`, 66 tests, 47 fail on the old code): F-bar tangent and linear stiffness in `CoupledSolidShellDomain`; viscoelastic stress output (element index, and one extra Δt of relaxation after the commit); stale geometry in `Tet4Fbar`. Done 2026-12-25.
   - [x] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints (`tests/test_region_materials_phase2.py`, 205 tests). `docs/05` §1.3 and `docs/11` §2.2 written. Done 2026-12-25.
-  - [ ] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver. Until then they raise `ValueError` for several regions; replace `TestPhase3Consumers`.
+  - [x] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver (`tests/test_region_materials_phase3.py`). Also: `HyperReducedDynamicSolver` follows the viscoelastic history; `Tet4Fbar` is refused by the reduced models (it was silently wrong); `SolidDomain.copy()`. Done 2026-12-25.
   - [ ] 4. Example `0403_brain_tumor.py`. Needs tumor stiffness and density with a source (D5, from the user).
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor (needs one material per region), falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
@@ -75,8 +75,12 @@ Fixed 2026-12-25, second round (`tests/test_quasi_static_time_and_multibody_hist
 
 Open:
 
-- [ ] **The reduced dynamic solver** (`hyperreduction/dynamic.py`) never passes the time step to the material or commits its history, so a viscoelastic model responds elastically without a warning. A fix must evaluate the midpoint force with (1 − α_f) Δt and commit at $t_{n+1}$, as `NonlinearDynamicAnalysis` does.
-- [ ] **ECSW and DEIM with viscoelastic materials** are untested. Training passes no element index, so it now raises once a time step is set (before, every element used the history of element 0).
+- [ ] **ECSW training ignores the history of viscoelastic materials** (contract non-goal): it uses the instantaneous elastic force and raises once a time step was set on the material, so train on a new domain. The online models and the reduced dynamic solver follow the history since 2026-12-25 (`tests/test_region_materials_phase3.py`: with a complete basis they reproduce the full-order run).
+- [ ] **`Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
+- [ ] **Prescribed non-zero displacements in ECSW and DEIM models** (found 2026-12-25, older code): they enter only as the constant load −K_fp u_p, and the elements never see u_p. With a complete basis: 5.9 % error in u for an elastic pair (0.3 mm); 25–95 % for a viscoelastic one held at 0.3 mm, which should relax but creeps. With `f_ext_base=None` they are ignored. Fix: add u_p to the element displacements.
+- [ ] **`HyperReducedStaticSolver` with viscoelastic materials** never commits the history and uses the last time step set (1.52 mm instead of 1.92 mm with 4 increments, Δt = 0.1). `HyperReducedDynamicRelaxationSolver` has no history handling either.
+- [ ] **`HyperReducedQuasiStaticSolver.step`** keeps the failed iterate in `u_r` when an element inverts; the non-convergence path restores it.
+- [ ] **`NonlinearStaticAnalysis` can stall at round-off** with `nr_tol=1e-10` (`Tet4Fbar`, residual 1.7e-10 relative, reported as failed); 1e-9 passes.
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 
 ### 4.4 Code quality backlog

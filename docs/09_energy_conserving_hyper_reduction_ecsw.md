@@ -30,6 +30,10 @@ Differentiating with respect to generalized coordinates $\boldsymbol{u}_r$ yield
 $$\boldsymbol{K}_{r, t}(\boldsymbol{u}_r) = \frac{\partial \boldsymbol{f}_{r, \text{int}}}{\partial \boldsymbol{u}_r} \approx \sum_{e \in \tilde{\mathcal{E}}} w_e \boldsymbol{\Phi}_e^T \boldsymbol{K}_{t, e}(\boldsymbol{\Phi}_e \boldsymbol{u}_r) \boldsymbol{\Phi}_e$$
 where $\boldsymbol{K}_{t, e} = \frac{\partial \boldsymbol{f}_{\text{int}, e}}{\partial \boldsymbol{u}_e}$ is the elemental material and geometric tangent stiffness.
 
+**Several materials.** With one material per region ([Chapter 05, §1.3](05_system_assembly_boundaries_and_domain_coupling.md)) each $\boldsymbol{f}_{\text{int}, e}$ uses the material of its region, in the training as well as online (`domain.element_at(e)`). The method does not change: the regions only decide which law an element follows. The same holds for DEIM.
+
+**Local elements only.** Both ECSW and DEIM need $\boldsymbol{f}_{\text{int}, e}$ to depend on $\boldsymbol{u}_e$ alone. `Tet4Fbar` averages $J$ over neighbouring elements, so its force is not a sum of such terms and the reduced models raise `ValueError` for it ([`check_elements_are_local`](../src/psierra/hyperreduction/elements.py)).
+
 ---
 
 ### 1.3 Energy Conservation & Exact Tangent Symmetry
@@ -93,6 +97,8 @@ $$\boldsymbol{K}_{\text{eff}, r} = (1 - \alpha_m) a_0 \boldsymbol{M}_r + (1 - \a
 $$\boldsymbol{R}_{\text{dyn}} = \boldsymbol{f}_{r, \text{ext}} - \boldsymbol{M}_r \boldsymbol{a}_{r, \text{mid}} - \boldsymbol{C}_r \boldsymbol{v}_{r, \text{mid}} - \boldsymbol{f}_{r, \text{int}}(\boldsymbol{u}_{r, \text{mid}})$$
 Because each evaluation only touches $p$ elements ($p \ll N_e$), physics update rates reach **$> 2{,}000\text{--}10{,}000\text{ Hz}$** ($< 0.2\text{ ms/step}$). Implemented in [`HyperReducedDynamicSolver`](../src/psierra/hyperreduction/dynamic.py).
 
+**Materials with history (viscoelastic).** The steps are those of the full-order [`NonlinearDynamicAnalysis`](../src/psierra/analysis/nonlinear_dynamic.py): a strain present at the start acts instantaneously ($\Delta t = 0$); $\boldsymbol{f}_{r, \text{int}}(\boldsymbol{u}_{r, \text{mid}})$ advances the history by $(1 - \alpha_f)\Delta t$ from the state at $t_n$; after the iterations the force is evaluated once more at $\boldsymbol{u}_{r, n+1}$ with the full $\Delta t$, and the history is committed there. This costs one extra evaluation per step. $\boldsymbol{C}_r$ uses the instantaneous stiffness. The ECSW training ignores the history: it uses the instantaneous elastic force of each snapshot, so check the weights against a full-order run.
+
 A step that does not reach the Newton tolerance within `nr_max_iter` iterations is accepted so that interactive runs keep going, but it is not in equilibrium. `last_converged` and `unconverged_steps` (also in `get_stats`) report it.
 
 ---
@@ -105,6 +111,7 @@ A step that does not reach the Newton tolerance within `nr_max_iter` iterations 
 | **Training Matrix** | `ECSWTrainingMatrix` | [`psierra/hyperreduction/ecsw.py`](../src/psierra/hyperreduction/ecsw.py) | Assembles virtual work snapshot matrix $\boldsymbol{A} \in \mathbb{R}^{(m \cdot r) \times N_e}$ and target vector $\boldsymbol{b}$. |
 | **NNLS Optimizer** | `ECSWOptimizer` | [`psierra/hyperreduction/ecsw.py`](../src/psierra/hyperreduction/ecsw.py) | Greedy active-set selection with zero-weight pruning and `get_or_compute` auto-caching. |
 | **Hyper-Model** | `HyperReducedECSWModel` | [`psierra/hyperreduction/ecsw_model.py`](../src/psierra/hyperreduction/ecsw_model.py) | Pre-caches element sub-bases $\boldsymbol{\Phi}_e$ and evaluates $\boldsymbol{f}_{r, \text{int}}$ and $\boldsymbol{K}_{r, t}$. |
+| **Element Access** | `check_elements_are_local`, `compute_element_force_and_tangent`, `instantaneous_response` | [`psierra/hyperreduction/elements.py`](../src/psierra/hyperreduction/elements.py) | Shared by ECSW and DEIM: refuses non-local elements; evaluates one element with its own history; instantaneous moduli for $\boldsymbol{C}_r$. |
 | **Static Solver** | `HyperReducedStaticSolver` | [`psierra/hyperreduction/static.py`](../src/psierra/hyperreduction/static.py) | Dense $r \times r$ Newton-Raphson static equilibrium solver with load increments. |
 | **Dynamic Solver** | `HyperReducedDynamicSolver` | [`psierra/hyperreduction/dynamic.py`](../src/psierra/hyperreduction/dynamic.py) | Real-time Generalized-$\alpha$ dynamic integration with interactive impulse handling. |
 

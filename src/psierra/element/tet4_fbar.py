@@ -87,6 +87,11 @@ class Tet4Fbar(Tet4TotalLagrangian):
     # Geometry & Topology Cache
     # =========================================================================
 
+    @property
+    def is_local(self) -> bool:
+        """False: J_bar couples each element to the elements around its nodes."""
+        return False
+
     def _setup_cache(self, mesh: VolumetricMesh, element_ids: np.ndarray | None = None) -> np.ndarray:
         """
         Reference gradients H_e, volumes V_e, element DOFs and the averaging operator M.

@@ -73,6 +73,12 @@ class ShellDomain(Domain):
     # Properties
     # =========================================================================
 
+    def element_at(self, elem_index: int) -> Element:
+        """The element object of one element of the mesh; a shell domain has one for all."""
+        if not 0 <= elem_index < self.mesh.n_elements:
+            raise IndexError(f"Element {elem_index} is not in the mesh ({self.mesh.n_elements} elements).")
+        return self.element
+
     @property
     def n_dofs(self) -> int:
         """Total degrees of freedom in the shell domain (6 * N_nodes)."""

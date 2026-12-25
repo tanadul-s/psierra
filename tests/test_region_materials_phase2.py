@@ -9,8 +9,7 @@ Expected values come from sources outside the multi-region code:
   two-layer sphere;
 - central differences, mass and force balances.
 
-The tests of reduced and inverse models (``TestPhase3Consumers``) only check that they raise
-for several regions; phase 3 replaces them. Units: mm-g-s (stress in Pa, force in uN).
+Reduced and inverse models: ``test_region_materials_phase3.py``. Units: mm-g-s (stress in Pa, force in uN).
 """
 
 from __future__ import annotations
@@ -50,12 +49,6 @@ from psierra.element.tet10_total_lagrangian import Tet10TotalLagrangian
 from psierra.element.tet10_updated_lagrangian import Tet10UpdatedLagrangian
 from psierra.exchange.checkpoint import SimulationCheckpoint
 from psierra.exchange.writer import SimulationWriter
-from psierra.hyperreduction.contact_ecsw import ContactAwareECSWTrainingMatrix
-from psierra.hyperreduction.deim import DEIMForceBasis
-from psierra.hyperreduction.deim_model import HyperReducedDEIMModel
-from psierra.hyperreduction.ecsw import ECSWTrainingMatrix, ReducedIntegrationDomain
-from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
-from psierra.inverse.stress_free import StressFreeConfigurationSolver
 from psierra.material.base import Material
 from psierra.material.hookean import Hookean
 from psierra.material.mooney_rivlin import MooneyRivlin
@@ -63,7 +56,6 @@ from psierra.material.neohookean import NeoHookean
 from psierra.material.parameters import IsotropicElasticParameters, MooneyRivlinParameters
 from psierra.material.viscoelastic import Viscoelastic
 from psierra.mesh.volumetric import VolumetricMesh
-from psierra.reduction.basis import PODBasis
 
 BRAIN, TUMOR = 0, 1  # region tags
 E_BRAIN, NU_BRAIN, RHO_BRAIN = 3000.0, 0.45, 1040e-6  # Pa, -, g/mm^3
@@ -1733,54 +1725,3 @@ class TestInterface:
         single = ContactSurface.from_domain(SolidDomain(mesh, mat, Tet4TotalLagrangian(mat)))
         np.testing.assert_array_equal(several.faces, single.faces)
         assert several.mean_edge_length == single.mean_edge_length
-
-
-# =============================================================================
-# Reduced and inverse models: they must raise until phase 3
-# =============================================================================
-
-
-class TestPhase3Consumers:
-    """No silent fallback to one material (contract §0, goal 3). Replace by targets 9 and 11 in phase 3."""
-
-    MATCH = "has regions"
-
-    @staticmethod
-    def basis(n_dofs: int) -> PODBasis:
-        Phi, _ = np.linalg.qr(np.random.default_rng(0).normal(size=(n_dofs, 3)))
-        return PODBasis(Phi, np.ones(3), 1.0, 3.0)
-
-    def domain(self, coupled: bool) -> SolidDomain | CoupledSolidShellDomain:
-        solid = region_domain(make_box(), Tet4TotalLagrangian, elastic_pair())
-        return add_skin(solid) if coupled else solid
-
-    @pytest.mark.parametrize("coupled", [False, True], ids=["solid", "coupled"])
-    def test_ecsw(self, coupled: bool) -> None:
-        domain = self.domain(coupled)
-        basis = self.basis(domain.n_dofs)
-        with pytest.raises(ValueError, match=self.MATCH):
-            ECSWTrainingMatrix.build(domain, basis, 1e-3 * basis.basis_matrix)
-        n = domain.mesh.n_elements
-        with pytest.raises(ValueError, match=self.MATCH):
-            HyperReducedECSWModel(domain, basis, ReducedIntegrationDomain(np.arange(n), np.ones(n), n, 0.0))
-
-    @pytest.mark.parametrize("coupled", [False, True], ids=["solid", "coupled"])
-    def test_deim(self, coupled: bool) -> None:
-        domain = self.domain(coupled)
-        basis = self.basis(domain.n_dofs)
-        force_basis = DEIMForceBasis(basis.basis_matrix, np.arange(3), np.ones(3), 1.0, 3.0)
-        with pytest.raises(ValueError, match=self.MATCH):
-            HyperReducedDEIMModel(domain, basis, force_basis)
-
-    def test_contact_aware_ecsw(self) -> None:
-        domain = self.domain(coupled=False)
-        basis = self.basis(domain.n_dofs)
-        with pytest.raises(ValueError, match=self.MATCH):
-            ContactAwareECSWTrainingMatrix.build_joint(domain, basis, 1e-3 * basis.basis_matrix)
-
-    def test_stress_free(self) -> None:
-        domain = self.domain(coupled=False)
-        clamp = [DirichletConstraint(np.flatnonzero(domain.mesh.nodes[:, 0] < 3.0))]
-        solver = StressFreeConfigurationSolver(domain, GravityLoad((0.0, 0.0, -9810.0)), clamp)
-        with pytest.raises(ValueError, match=self.MATCH):
-            solver.solve(domain.mesh)

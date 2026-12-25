@@ -50,6 +50,11 @@ class Element:
         """Total degrees of freedom for the element (nodes_per_element * dofs_per_node)."""
         return self.nodes_per_element * self.dofs_per_node
 
+    @property
+    def is_local(self) -> bool:
+        """True if the force of an element depends only on the displacement of its own nodes."""
+        return True
+
     # =========================================================================
     # Linear FEM Interface
     # =========================================================================

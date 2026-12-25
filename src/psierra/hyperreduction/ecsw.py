@@ -20,6 +20,7 @@ import numpy as np
 import scipy.optimize as spopt
 
 from psierra.domain.base import Domain
+from psierra.hyperreduction.elements import check_elements_are_local
 from psierra.reduction.basis import PODBasis
 
 
@@ -193,10 +194,16 @@ class ECSWTrainingMatrix:
         """
         Constructs the ECSW virtual work training matrix A and target vector b.
 
+        Each element is evaluated with the material of its region. A viscoelastic material gives its
+        instantaneous elastic force: the training knows displacements only, not their history. Once
+        a time step has been set on such a material (any run does), it raises ValueError; train on a
+        new domain then.
+
         Parameters:
         -----------
         domain : Domain
-            Physical continuum domain (SolidDomain).
+            Physical domain (SolidDomain, also with several regions, ShellDomain or CoupledSolidShellDomain).
+            ``Tet4Fbar`` raises ValueError: its force is not a sum over single elements.
         basis : PODBasis
             Reduced modal basis Phi in R^{n x r}.
         snapshots : np.ndarray of shape (n_dofs, m) or list of (n_dofs,) vectors
@@ -223,6 +230,8 @@ class ECSWTrainingMatrix:
         b : np.ndarray of shape (A.shape[0],)
             Target projected full-order quantity vector across all snapshots.
         """
+        check_elements_are_local(domain)
+
         # Format snapshot matrix: (n_dofs, m)
         if isinstance(snapshots, np.ndarray):
             if snapshots.ndim == 2:
@@ -252,10 +261,8 @@ class ECSWTrainingMatrix:
             n_elems = n_solid_elems + n_shell_elems
             solid_nodes = domain.solid_domain.mesh.nodes
             solid_elems = domain.solid_domain.mesh.elements
-            solid_form = domain.solid_domain.element
 
             shell_elems = domain.shell_domain.mesh.elements
-            shell_form = domain.shell_domain.element
             shell_coupled_dofs = domain._shell_coupled_dofs
             shell_node_indices = domain.shell_domain.mesh.node_indices
 
@@ -268,7 +275,7 @@ class ECSWTrainingMatrix:
             for e in range(n_solid_elems):
                 enodes = solid_elems[e]
                 coords_list.append(solid_nodes[enodes])
-                form_list.append(solid_form)
+                form_list.append(domain.solid_domain.element_at(e))
                 dpn_list.append(3)
                 edofs = np.concatenate([np.arange(3 * nid, 3 * nid + 3) for nid in enodes])
                 dofs_list.append(edofs)
@@ -278,7 +285,7 @@ class ECSWTrainingMatrix:
                 s_conn = shell_elems[s]
                 g_conn = shell_node_indices[s_conn]
                 coords_list.append(solid_nodes[g_conn])
-                form_list.append(shell_form)
+                form_list.append(domain.shell_domain.element_at(s))
                 dpn_list.append(6)
                 edofs = shell_coupled_dofs[s]
                 dofs_list.append(edofs)
@@ -338,9 +345,8 @@ class ECSWTrainingMatrix:
         n_elems = domain.mesh.n_elements
         nodes = domain.mesh.nodes
         elements = domain.mesh.elements
-        elem_form = domain.element
-
-        dofs_per_node = elem_form.dofs_per_node
+        form_list = [domain.element_at(e) for e in range(n_elems)]
+        dofs_per_node = form_list[0].dofs_per_node
 
         M_rows = m_snapshots * r
         A = np.zeros((M_rows, n_elems), dtype=np.float64)
@@ -370,7 +376,7 @@ class ECSWTrainingMatrix:
                 u_elem = u_k_nodes[elem_nodes]
 
                 # Compute elemental internal force
-                _, f_int_e = elem_form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
+                _, f_int_e = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
                 f_int_e = f_int_e.ravel()
 
                 # Elemental contribution: c_e = Phi_e^T * f_int_e in R^r
@@ -387,11 +393,11 @@ class ECSWTrainingMatrix:
             triu_idx = np.triu_indices(r)
             n_triu = len(triu_idx[0])
             A_stiff = np.zeros((n_triu, n_elems), dtype=np.float64)
-            u_zero = np.zeros((elem_form.nodes_per_element, elem_form.dofs_per_node), dtype=np.float64)
+            u_zero = np.zeros((elements.shape[1], dofs_per_node), dtype=np.float64)
 
             for e in range(n_elems):
                 coords = nodes[elements[e]]
-                K_0_e, _ = elem_form.compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
+                K_0_e, _ = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
                 Phi_e = Phi_e_list[e]
                 K_r_e = Phi_e.T @ K_0_e @ Phi_e
                 A_stiff[:, e] = K_r_e[triu_idx]
