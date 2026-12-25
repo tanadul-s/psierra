@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -27,6 +28,8 @@ class SimulationStats:
     kinetic_energy: float = 0.0
     strain_energy: float = 0.0
     total_energy: float = 0.0
+    recovered_steps: int = 0  # steps solved again with full Newton and smaller internal steps
+    rejected_steps: int = 0  # steps given up: an element would invert in every internal step
 
 
 class InteractiveDynamicSimulation(Analysis):
@@ -43,6 +46,9 @@ class InteractiveDynamicSimulation(Analysis):
     - Live 3D visualization support: in-place PyVista/VTK vertex array mutation (polydata.points = sim.deformed_nodes) for non-blocking 60+ FPS rendering.
     - Comprehensive performance profiling: tracks wall-clock speed ratio (Sim Time / Real Time), average ms per step, and instantaneous energies.
 
+    - Inversion recovery (nonlinear mode): a step whose Newton correction would invert an element is solved
+      again with the full Newton method, if needed in up to 64 smaller internal steps. This is slower than real time.
+
     Parameters:
     -----------
     domain : Domain
@@ -50,7 +56,9 @@ class InteractiveDynamicSimulation(Analysis):
     damping : RayleighDamping, optional
         Rayleigh mass/stiffness proportional damping C = alpha * M + beta * K.
     dirichlet : DirichletManager or list of DirichletBoundaryCondition, optional
-        Prescribed essential displacement boundary conditions.
+        Prescribed essential displacement boundary conditions, constant in time. Non-zero
+        values act in full from t = 0; if they invert an element in the nonlinear mode,
+        the constructor raises ValueError.
     dt : float, default=0.005
         Fixed physics simulation time increment in seconds (e.g., 0.005s = 200 Hz).
     spectral_radius : float, default=0.8
@@ -95,12 +103,7 @@ class InteractiveDynamicSimulation(Analysis):
         self.beta = float(0.25 * (1.0 - self.alpha_m + self.alpha_f) ** 2)
 
         # Integration constants
-        self._a0 = 1.0 / (self.beta * self.dt**2)
-        self._a1 = self.gamma / (self.beta * self.dt)
-        self._a2 = 1.0 / (self.beta * self.dt)
-        self._a3 = 1.0 / (2.0 * self.beta) - 1.0
-        self._a4 = self.gamma / self.beta - 1.0
-        self._a5 = self.dt * 0.5 * (self.gamma / self.beta - 2.0)
+        self._a0, self._a1, self._a2, self._a3, self._a4, self._a5 = self._compute_newmark_constants(self.dt)
 
         # Physical damping
         self.damping = damping if damping is not None else RayleighDamping(alpha=0.0, beta=0.0)
@@ -153,6 +156,9 @@ class InteractiveDynamicSimulation(Analysis):
             + (1.0 - self.alpha_f) * self._a1 * self.C_ff
         ).tocsc()
 
+        # Force of the prescribed displacements on the free DOFs (linear mode)
+        self._f_prescribed = self.K[self.free_dofs, :][:, self.p_dofs] @ self.u_p
+
         # Pre-factorize K_eff ONCE via SuperLU for ultra-fast O(N) back-substitutions
         self._solve_step = spspla.factorized(self.K_eff)
 
@@ -171,11 +177,6 @@ class InteractiveDynamicSimulation(Analysis):
         self.u_f = self.domain.u[self.free_dofs].copy()
         self.v_f = self.domain.v[self.free_dofs].copy()
 
-        # Initial acceleration: M_ff * a0_f = F_ext_f - C_ff * v_f - K_ff * u_f
-        f_init_f = (self.f_ext_base + self.f_ext_dynamic)[self.free_dofs]
-        r0 = f_init_f - self.C_ff @ self.v_f - self.K_ff @ self.u_f
-        self.a_f = spspla.spsolve(self.M_ff.tocsc(), r0)
-
         # Full global state buffers
         self.u_full = np.zeros(self.domain.n_dofs, dtype=np.float64)
         self.v_full = np.zeros(self.domain.n_dofs, dtype=np.float64)
@@ -185,186 +186,331 @@ class InteractiveDynamicSimulation(Analysis):
             self.u_full[self.p_dofs] = self.u_p
         self.u_full[self.free_dofs] = self.u_f
         self.v_full[self.free_dofs] = self.v_f
-        self.a_full[self.free_dofs] = self.a_f
-        if self._has_history:
-            self._start_history()
+        self._start()
 
         # Simulation clock and performance telemetry
         self.current_time: float = 0.0
         self.step_count: int = 0
+        self.recovered_steps: int = 0
+        self.rejected_steps: int = 0
         self.total_wall_time: float = 0.0
         self._real_time_accumulator: float = 0.0
 
-    def _start_history(self) -> None:
-        """
-        Commits the material history at the initial displacement and sets the initial acceleration.
+    def _compute_newmark_constants(self, dt: float) -> tuple[float, float, float, float, float, float]:
+        """Newmark constants (a_0, ..., a_5) of a step dt, with a = a_0 du - a_2 v - a_3 a_n, v = a_1 du - a_4 v - a_5 a_n."""
+        beta, gamma = self.beta, self.gamma
+        return (
+            1.0 / (beta * dt**2),
+            gamma / (beta * dt),
+            1.0 / (beta * dt),
+            1.0 / (2.0 * beta) - 1.0,
+            gamma / beta - 1.0,
+            dt * 0.5 * (gamma / beta - 2.0),
+        )
 
-        A strain present at the start acts instantaneously (dt = 0), so the first step
-        relaxes it from its full elastic stress.
+    def _start(self) -> None:
+        """
+        Sets the domain to the initial state (prescribed values included) and the initial acceleration.
+
+        Material history is committed at u_0: a strain present at the start acts
+        instantaneously (dt = 0), so the first step relaxes it from its full elastic stress.
         """
         self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
-        self.domain.set_time_step(0.0)
-        f_int = self.domain.assemble_internal_force_vector()
-        self.domain.commit_state()
-        self.domain.set_time_step(self.dt)
-        r0 = (self.f_ext_base + self.f_ext_dynamic - f_int)[self.free_dofs] - self.C_ff @ self.v_f
-        self.a_f = spspla.spsolve(self.M_ff.tocsc(), r0)
+        if self._has_history:
+            self.domain.set_time_step(0.0)
+            self.domain.assemble_internal_force_vector()
+            self.domain.commit_state()
+            self.domain.set_time_step(self.dt)
+        self._update_acceleration()
+
+    def _update_acceleration(self) -> None:
+        """
+        Sets the acceleration of the current state from the balance of forces
+
+            M_ff a = f_ext,f - C_ff v - f_int,f(u),    f_int = K u in the linear mode,
+
+        and stores the load it belongs to.
+        """
+        if not self.nonlinear:
+            f_int = self.K @ self.u_full
+        elif self._has_history:
+            self.domain.set_time_step(0.0)  # the stress now, not relaxed by another step
+            f_int = self.domain.assemble_internal_force_vector()
+            self.domain.revert_state()
+            self.domain.set_time_step(self.dt)
+        else:
+            f_int = self.domain.assemble_internal_force_vector()
+        self._acceleration_load = self.f_ext_base + self.f_ext_dynamic
+        r = (self._acceleration_load - f_int)[self.free_dofs] - self.C_ff @ self.v_f
+        self.a_f = spspla.spsolve(self.M_ff.tocsc(), r)
         self.a_full[self.free_dofs] = self.a_f
         self.domain.update_state(a=self.a_full)
+
+    def _update_harmonic_forces(self) -> None:
+        """Sets the excited DOFs to A sin(2 pi f t + phi) at the current time."""
+        for src in self._harmonic_sources:
+            angle = 2.0 * np.pi * src["freq_hz"] * self.current_time + src["phase"]
+            self.f_ext_dynamic[src["dofs"]] = src["amplitude"] * np.sin(angle)
 
     def step(self) -> None:
         """
         Advances the physical simulation by one fixed time increment (dt) using
         the pre-factorized Generalized-alpha effective dynamic solver.
+
+        In the nonlinear mode a step whose correction would invert an element is
+        handled by ``_recover_step``; if that fails too, by ``_reject_step``.
         """
         t0 = time.perf_counter()
 
-        # Update harmonic excitations if configured
-        if self._harmonic_sources:
-            for src in self._harmonic_sources:
-                dofs = src["dofs"]
-                amp = src["amplitude"]
-                freq = src["freq_hz"]
-                phase = src["phase"]
-                val = amp * np.sin(2.0 * np.pi * freq * self.current_time + phase)
-                self.f_ext_dynamic[dofs] = val
+        self._update_harmonic_forces()
+        if self.step_count == 0 and not np.array_equal(self.f_ext_base + self.f_ext_dynamic, self._acceleration_load):
+            # A load set after the start acts from t = 0, like one given to the constructor
+            self._update_acceleration()
 
         # Total external load on free DOFs
         f_ext_f = (self.f_ext_base + self.f_ext_dynamic)[self.free_dofs]
 
         if not self.nonlinear:
-            # Generalized-alpha linear dynamic effective right-hand side vector:
-            f_eff = (
-                f_ext_f
-                - self.alpha_f * (self.K_ff @ self.u_f)
-                + self.M_ff
-                @ (
-                    (1.0 - self.alpha_m) * (self._a0 * self.u_f + self._a2 * self.v_f + self._a3 * self.a_f)
-                    - self.alpha_m * self.a_f
-                )
-                + self.C_ff
-                @ (
-                    (1.0 - self.alpha_f) * (self._a1 * self.u_f + self._a4 * self.v_f + self._a5 * self.a_f)
-                    - self.alpha_f * self.v_f
-                )
-            )
-
-            # Solve for endpoint displacement u_{n+1} via O(N) SuperLU back-substitution
-            u_next = self._solve_step(f_eff)
-            a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
-            v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
+            self._accept_step(self._solve_linear_step(f_ext_f), self.dt)
         else:
-            # Generalized-alpha nonlinear dynamic Newton-Raphson iteration
-            # A material with history relaxes over (1 - alpha_f) dt up to the midpoint of the balance
-            if self._has_history:
-                self.domain.set_time_step((1.0 - self.alpha_f) * self.dt)
-            u_next = self.u_f.copy()
-            constants = (self._a0, self._a1, self._a2, self._a3, self._a4, self._a5)
-
-            for _ in range(self.nr_max_iter):
-                a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
-                v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
-
-                u_mid_f = (1.0 - self.alpha_f) * u_next + self.alpha_f * self.u_f
-                v_mid_f = (1.0 - self.alpha_f) * v_next + self.alpha_f * self.v_f
-                a_mid_f = (1.0 - self.alpha_m) * a_next + self.alpha_m * self.a_f
-
-                self.u_full[self.free_dofs] = u_mid_f
-                self.v_full[self.free_dofs] = v_mid_f
-                self.a_full[self.free_dofs] = a_mid_f
-                self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
-
-                try:
-                    f_int = self.domain.assemble_internal_force_vector()
-                except ValueError:
-                    # Inversion recovery: restore previous displacement and dissipate velocity
-                    u_next = self.u_f.copy()
-                    self.v_f *= 0.5
-                    break
-
-                f_inertia, f_damping = self.M_ff @ a_mid_f, self.C_ff @ v_mid_f
-                r_eff = f_ext_f - f_inertia - f_damping - f_int[self.free_dofs]
-
-                force_scale = self._compute_force_scale(f_ext_f, f_int[self.free_dofs], f_inertia, f_damping)
-                roundoff = self._compute_dynamic_roundoff(
-                    self._K_abs,
-                    self._M_abs,
-                    self._C_abs,
-                    self.u_full,
-                    self._x_max,
-                    self.u_f,
-                    self.v_f,
-                    self.a_f,
-                    constants,
-                )
-                res_norm = float(np.linalg.norm(r_eff))
-                if res_norm <= self.nr_tol * force_scale:
-                    break
-
-                if self.modified_newton:
-                    du = self._solve_step(r_eff)
+            u_next = self._solve_nonlinear_step(f_ext_f)
+            if u_next is not None:
+                self._accept_step(u_next, self.dt)
+            else:
+                remaining = self._recover_step(f_ext_f)
+                if remaining > 0.0:
+                    self._reject_step(remaining)
                 else:
-                    K_tan = self.domain.assemble_tangent_stiffness_matrix()
-                    K_tan_ff = K_tan[self.free_dofs, :][:, self.free_dofs].tocsc()
-                    K_eff_dyn = (
-                        (1.0 - self.alpha_f) * K_tan_ff
-                        + (1.0 - self.alpha_m) * self._a0 * self.M_ff
-                        + (1.0 - self.alpha_f) * self._a1 * self.C_ff
-                    ).tocsc()
-                    du = spspla.spsolve(K_eff_dyn, r_eff)
-                step_motion = float(np.max(np.abs(u_next - self.u_f), initial=0.0))
-                if res_norm <= roundoff and self._is_negligible_motion(du, self._x_max, self.nr_tol * step_motion):
-                    break
+                    self.recovered_steps += 1
 
-                # Inversion safeguard: backtrack displacement increment if it inverts any element
-                alpha = 1.0
-                cand_accepted = False
-                for _ls in range(8):
-                    u_cand = u_next + alpha * du
-                    self.u_full[self.free_dofs] = u_cand
-                    self.domain.update_state(u=self.u_full)
+        # Increment simulation time and telemetry
+        self.current_time += self.dt
+        self.step_count += 1
+        self.total_wall_time += time.perf_counter() - t0
+
+    def _solve_linear_step(self, f_ext_f: np.ndarray) -> np.ndarray:
+        """End displacement of a linear step: K_eff u_{n+1} = f_eff, by O(N) SuperLU back-substitution."""
+        # Constant supports: their elastic coupling is the load -K_fp u_p
+        f_eff = (
+            f_ext_f
+            - self._f_prescribed
+            - self.alpha_f * (self.K_ff @ self.u_f)
+            + self.M_ff
+            @ (
+                (1.0 - self.alpha_m) * (self._a0 * self.u_f + self._a2 * self.v_f + self._a3 * self.a_f)
+                - self.alpha_m * self.a_f
+            )
+            + self.C_ff
+            @ (
+                (1.0 - self.alpha_f) * (self._a1 * self.u_f + self._a4 * self.v_f + self._a5 * self.a_f)
+                - self.alpha_f * self.v_f
+            )
+        )
+        return self._solve_step(f_eff)
+
+    def _compute_residual(
+        self, u_next: np.ndarray, f_ext_f: np.ndarray, constants: tuple[float, float, float, float, float, float]
+    ) -> tuple[np.ndarray, float]:
+        """
+        Residual of the generalized-alpha balance for the end displacement u_next, and its force scale.
+
+            R = f_ext,f - M_ff a_mid - C_ff v_mid - f_int,f(u_mid)
+
+        Leaves the domain at the midpoint. Raises ValueError if an element is inverted there.
+        """
+        a0, a1, a2, a3, a4, a5 = constants
+        a_next = a0 * (u_next - self.u_f) - a2 * self.v_f - a3 * self.a_f
+        v_next = a1 * (u_next - self.u_f) - a4 * self.v_f - a5 * self.a_f
+        u_mid_f = (1.0 - self.alpha_f) * u_next + self.alpha_f * self.u_f
+        v_mid_f = (1.0 - self.alpha_f) * v_next + self.alpha_f * self.v_f
+        a_mid_f = (1.0 - self.alpha_m) * a_next + self.alpha_m * self.a_f
+
+        self.u_full[self.free_dofs] = u_mid_f
+        self.v_full[self.free_dofs] = v_mid_f
+        self.a_full[self.free_dofs] = a_mid_f
+        self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
+        f_int_f = self.domain.assemble_internal_force_vector()[self.free_dofs]
+        f_inertia, f_damping = self.M_ff @ a_mid_f, self.C_ff @ v_mid_f
+        residual = f_ext_f - f_inertia - f_damping - f_int_f
+        return residual, self._compute_force_scale(f_ext_f, f_int_f, f_inertia, f_damping)
+
+    def _solve_tangent(
+        self, residual: np.ndarray, constants: tuple[float, float, float, float, float, float]
+    ) -> np.ndarray:
+        """Newton correction with the tangent stiffness of the current domain state (the midpoint)."""
+        K_tan = self.domain.assemble_tangent_stiffness_matrix()
+        K_eff = (
+            (1.0 - self.alpha_f) * K_tan[self.free_dofs, :][:, self.free_dofs]
+            + (1.0 - self.alpha_m) * constants[0] * self.M_ff
+            + (1.0 - self.alpha_f) * constants[1] * self.C_ff
+        ).tocsc()
+        return spspla.spsolve(K_eff, residual)
+
+    def _is_converged_at_roundoff(
+        self,
+        residual: np.ndarray,
+        du: np.ndarray,
+        u_next: np.ndarray,
+        constants: tuple[float, float, float, float, float, float],
+    ) -> bool:
+        """True if the residual is roundoff and the remaining correction du is negligible."""
+        roundoff = self._compute_dynamic_roundoff(
+            self._K_abs,
+            self._M_abs,
+            self._C_abs,
+            self.u_full,
+            self._x_max,
+            self.u_f,
+            self.v_f,
+            self.a_f,
+            constants,
+        )
+        step_motion = float(np.max(np.abs(u_next - self.u_f), initial=0.0))
+        return float(np.linalg.norm(residual)) <= roundoff and self._is_negligible_motion(
+            du, self._x_max, self.nr_tol * step_motion
+        )
+
+    def _is_admissible(self, u_next: np.ndarray) -> bool:
+        """True if no element is inverted at the end displacement u_next."""
+        self.u_full[self.free_dofs] = u_next
+        self.domain.update_state(u=self.u_full)
+        try:
+            self.domain.assemble_internal_force_vector()
+        except ValueError:
+            return False
+        return True
+
+    def _solve_nonlinear_step(self, f_ext_f: np.ndarray) -> np.ndarray | None:
+        """
+        End displacement after at most ``nr_max_iter`` Newton corrections; None if one of them inverts an element.
+
+        With few iterations (real-time use) a residual may remain. A material with
+        history relaxes over (1 - alpha_f) dt up to the midpoint of the balance.
+        """
+        constants = (self._a0, self._a1, self._a2, self._a3, self._a4, self._a5)
+        if self._has_history:
+            self.domain.set_time_step((1.0 - self.alpha_f) * self.dt)
+        u_next = self.u_f.copy()
+        for _ in range(self.nr_max_iter):
+            try:
+                residual, force_scale = self._compute_residual(u_next, f_ext_f, constants)
+            except ValueError:
+                return None
+            if np.linalg.norm(residual) <= self.nr_tol * force_scale:
+                break
+            du = self._solve_step(residual) if self.modified_newton else self._solve_tangent(residual, constants)
+            if self._is_converged_at_roundoff(residual, du, u_next, constants):
+                break
+            u_next = u_next + du
+            if not self._is_admissible(u_next):
+                return None
+        return u_next
+
+    def _solve_recovery_step(self, f_ext_f: np.ndarray, dt: float, max_iterations: int = 15) -> np.ndarray | None:
+        """
+        End displacement of an internal step dt by the full Newton method; None if it does not converge.
+
+        A correction is halved until no element is inverted and ||R|| <= (1 - 1e-4 alpha) ||R_old||,
+        as in ``NonlinearDynamicAnalysis``, so the residual never grows.
+        """
+        constants = self._compute_newmark_constants(dt)
+        if self._has_history:
+            self.domain.set_time_step((1.0 - self.alpha_f) * dt)
+        u_next = self.u_f.copy()
+        try:
+            residual, force_scale = self._compute_residual(u_next, f_ext_f, constants)
+            for _ in range(max_iterations):
+                norm = float(np.linalg.norm(residual))
+                if norm <= self.nr_tol * force_scale:
+                    return u_next
+                du = self._solve_tangent(residual, constants)
+                if not np.all(np.isfinite(du)):
+                    return None
+                if self._is_converged_at_roundoff(residual, du, u_next, constants):
+                    return u_next
+                for alpha in 0.5 ** np.arange(16):
+                    trial = u_next + alpha * du
+                    if not self._is_admissible(trial):
+                        continue
                     try:
-                        self.domain.assemble_internal_force_vector()
-                        cand_accepted = True
-                        u_next = u_cand
-                        break
+                        residual, force_scale = self._compute_residual(trial, f_ext_f, constants)
                     except ValueError:
-                        alpha *= 0.5
+                        continue
+                    if np.linalg.norm(residual) <= (1.0 - 1e-4 * alpha) * norm:
+                        u_next = trial
+                        break
+                else:
+                    return None
+        except (ValueError, RuntimeError):
+            return None
+        return None
 
-                if not cand_accepted:
-                    u_next = self.u_f.copy()
-                    self.v_f *= 0.5
-                    break
+    def _recover_step(self, f_ext_f: np.ndarray, max_halvings: int = 6) -> float:
+        """
+        Solves the step again with the full Newton method, in internal steps dt, dt/2, ..., dt/2^max_halvings.
 
-            a_next = self._a0 * (u_next - self.u_f) - self._a2 * self.v_f - self._a3 * self.a_f
-            v_next = self._a1 * (u_next - self.u_f) - self._a4 * self.v_f - self._a5 * self.a_f
+        The internal step is halved whenever it does not converge. The external load
+        is that of the step. Returns the time that could not be solved (0: recovered);
+        the state is then the last converged one inside the step.
+        """
+        units = remaining = 2**max_halvings  # integer time units, so that the internal steps add up to dt
+        size = units
+        while remaining > 0:
+            h = size / units * self.dt
+            u_next = self._solve_recovery_step(f_ext_f, h)
+            if u_next is not None:
+                self._accept_step(u_next, h)
+                remaining -= size
+            elif size > 1:
+                size //= 2
+            else:
+                break
+        return remaining / units * self.dt
 
-        # Update state vectors
-        self.u_f = u_next
-        self.v_f = v_next
-        self.a_f = a_next
+    def _reject_step(self, remaining: float) -> None:
+        """
+        Gives a step up: keeps the displacement for the ``remaining`` time and halves the velocity.
 
+        The motion is then not solved. ``rejected_steps`` counts these steps and the
+        first one of a run warns.
+        """
+        if self.rejected_steps == 0:
+            warnings.warn(
+                f"Step {self.step_count + 1} rejected (t = {self.current_time + self.dt:.4g} s): an element would "
+                "invert, also with smaller internal steps, so the displacement is kept. The motion is no longer "
+                "reliable; reduce dt or the load. Shown once per run, see rejected_steps.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+        self.rejected_steps += 1
+        self.v_f = 0.5 * self.v_f
+        self._set_state(remaining)
+        self._update_acceleration()
+
+    def _accept_step(self, u_next: np.ndarray, dt: float) -> None:
+        """Moves the state to the end of a step dt with the Newmark relations and commits the material history."""
+        a0, a1, a2, a3, a4, a5 = self._compute_newmark_constants(dt)
+        a_next = a0 * (u_next - self.u_f) - a2 * self.v_f - a3 * self.a_f
+        v_next = a1 * (u_next - self.u_f) - a4 * self.v_f - a5 * self.a_f
+        self.u_f, self.v_f, self.a_f = u_next, v_next, a_next
+        self._set_state(dt)
+
+    def _set_state(self, dt: float) -> None:
+        """Writes u_f, v_f, a_f to the domain and commits the material history over the elapsed time dt."""
         self.u_full[self.free_dofs] = self.u_f
         self.v_full[self.free_dofs] = self.v_f
         self.a_full[self.free_dofs] = self.a_f
-
-        # Update domain state
         self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
-
-        # Commit the material history at t_{n+1}: full dt and end-of-step displacement
         if self._has_history:
-            self.domain.set_time_step(self.dt)
+            self.domain.set_time_step(dt)
             try:
                 self.domain.assemble_internal_force_vector()
             except ValueError:
                 self.domain.revert_state()  # inverted element: keep the last history
         if hasattr(self.domain, "commit_state"):
             self.domain.commit_state()
-
-        # Increment simulation time and telemetry
-        self.current_time += self.dt
-        self.step_count += 1
-        self.total_wall_time += time.perf_counter() - t0
+        if self._has_history:
+            self.domain.set_time_step(self.dt)
 
     def advance_time(self, duration: float) -> int:
         """
@@ -588,36 +734,46 @@ class InteractiveDynamicSimulation(Analysis):
 
     @property
     def kinetic_energy(self) -> float:
-        """Returns the instantaneous physical kinetic energy: E_k = 0.5 * v^T * M * v in Joules."""
+        """Returns the instantaneous physical kinetic energy: E_k = 0.5 * v^T * M * v (nJ in mm-g-s units)."""
         return 0.5 * float(self.v_f @ (self.M_ff @ self.v_f))
 
     @property
     def strain_energy(self) -> float:
-        """Returns the instantaneous elastic strain energy in Joules."""
+        """
+        Returns the strain energy of the current state (nJ in mm-g-s units), prescribed displacements included.
+
+        Linear mode: 1/2 u^T K u. Nonlinear mode: ``Domain.compute_strain_energy``;
+        without a stored energy function (viscoelastic materials, ``Shell3Corotational``)
+        1/2 u^T f_int, which is the energy only for a linear response. 0 for an inverted element.
+        """
         if not self.nonlinear:
-            return 0.5 * float(self.u_f @ (self.K_ff @ self.u_f))
-        else:
-            try:
-                f_int = self.domain.assemble_internal_force_vector()
-                if hasattr(self.domain, "revert_state"):
-                    self.domain.revert_state()  # reading the energy must not change the trial history
-                return 0.5 * float(self.u_f @ f_int[self.free_dofs])
-            except ValueError:
-                return 0.0
+            return 0.5 * float(self.u_full @ (self.K @ self.u_full))
+        try:
+            return float(self.domain.compute_strain_energy())
+        except NotImplementedError:
+            pass
+        except ValueError:
+            return 0.0
+        try:
+            if self._has_history:
+                self.domain.set_time_step(0.0)  # the stress now, not relaxed by another step
+            return 0.5 * float(self.u_full @ self.domain.assemble_internal_force_vector())
+        except ValueError:
+            return 0.0
+        finally:
+            if self._has_history:
+                self.domain.revert_state()  # reading the energy must not change the trial history
+                self.domain.set_time_step(self.dt)
 
     @property
     def total_energy(self) -> float:
-        """Returns the total mechanical energy: E_total = E_k + U in Joules."""
+        """Returns the total mechanical energy: E_total = E_k + U (nJ in mm-g-s units)."""
         return self.kinetic_energy + self.strain_energy
 
     def reset(self) -> None:
-        """Resets the simulation to the initial resting state (t = 0.0, u = 0, v = 0, a = a0)."""
+        """Resets the simulation to rest at t = 0: u = 0 on the free DOFs, u_p on the prescribed ones, v = 0, a = a0."""
         self.u_f.fill(0.0)
         self.v_f.fill(0.0)
-
-        f_init_f = (self.f_ext_base + self.f_ext_dynamic)[self.free_dofs]
-        r0 = f_init_f - self.K_ff @ self.u_f
-        self.a_f = spspla.spsolve(self.M_ff.tocsc(), r0)
 
         self.u_full.fill(0.0)
         self.v_full.fill(0.0)
@@ -627,14 +783,15 @@ class InteractiveDynamicSimulation(Analysis):
             self.u_full[self.p_dofs] = self.u_p
         self.u_full[self.free_dofs] = self.u_f
         self.v_full[self.free_dofs] = self.v_f
-        self.a_full[self.free_dofs] = self.a_f
 
-        self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
         if self._has_history:
             self.domain.reset_state()
-            self._start_history()
         self.current_time = 0.0
+        self._update_harmonic_forces()  # the last force of the previous run must not enter a_0
+        self._start()
         self.step_count = 0
+        self.recovered_steps = 0
+        self.rejected_steps = 0
         self.total_wall_time = 0.0
         self._real_time_accumulator = 0.0
 
@@ -658,6 +815,8 @@ class InteractiveDynamicSimulation(Analysis):
             kinetic_energy=self.kinetic_energy,
             strain_energy=self.strain_energy,
             total_energy=self.total_energy,
+            recovered_steps=self.recovered_steps,
+            rejected_steps=self.rejected_steps,
         )
 
     def solve(

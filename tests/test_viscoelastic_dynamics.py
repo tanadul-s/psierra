@@ -401,12 +401,14 @@ class FailingDomain(SolidDomain):
     broken = False
     fail_at: frozenset[int] = frozenset()
     fail_at_dt: float | None = None
+    only_u: np.ndarray | None = None  # every other displacement fails
 
     def assemble_internal_force_vector(self) -> np.ndarray:
         self.evaluations += 1
         f = super().assemble_internal_force_vector()  # writes the trial history first, as a partial assembly would
         at_dt = self.fail_at_dt is not None and self.material.dt == self.fail_at_dt
-        if self.broken or at_dt or self.evaluations in self.fail_at:
+        elsewhere = self.only_u is not None and not np.array_equal(self.u, self.only_u)
+        if self.broken or at_dt or elsewhere or self.evaluations in self.fail_at:
             raise ValueError("Element inversion detected (injected).")
         return f
 
@@ -592,6 +594,22 @@ class TestInteractive:
             recorder.add_timestep(domain=simulation.domain)
         return recorder
 
+    @staticmethod
+    def record_states(simulation: InteractiveDynamicSimulation) -> tuple[Recorder, list[float]]:
+        """Every state committed from now on, internal steps of a recovery included, and its elapsed time."""
+        recorder, dts, write = Recorder(), [], simulation._set_state
+        recorder.add_timestep(domain=simulation.domain)
+
+        def wrapper(dt: float) -> None:
+            write(dt)
+            simulation.domain.set_time_step(dt)  # the reported stress belongs to the committed step
+            recorder.add_timestep(domain=simulation.domain)
+            simulation.domain.set_time_step(simulation.dt)
+            dts.append(dt)
+
+        simulation._set_state = wrapper
+        return recorder, dts
+
     @pytest.mark.parametrize("rho", SPECTRAL_RADII)
     def test_stress_follows_the_trajectory(self, rho: float) -> None:
         domain = cube_domain()
@@ -615,33 +633,61 @@ class TestInteractive:
             assert relative_error(played.stress[n], recorder.stress[n]) < 1e-7
 
     def test_real_inversion_keeps_the_history_consistent(self) -> None:
-        """A violent push: whatever displacement the recovery chooses, the stress is that of the played path."""
+        """
+        A violent push: whatever path the recovery chooses, the stress is that of the played path. The path has a
+        point for every internal step, with its own length.
+        """
         domain = cube_domain()
         simulation = interactive(domain, f_ext_base=pull(domain))
-        recorder = self.play(simulation, 3)
-        simulation.set_base_external_force(-3000.0 * pull(domain))
-        pushed = self.play(simulation, 3)
-        simulation.set_base_external_force(pull(domain))
-        after = self.play(simulation, 2)
-        path = Recorder()
-        path.u = recorder.u + pushed.u[1:] + after.u[1:]
-        path.stress = recorder.stress + pushed.stress[1:] + after.stress[1:]
+        path, dts = self.record_states(simulation)
+        for factor, n_steps in ((1.0, 3), (-3000.0, 3), (1.0, 2)):
+            simulation.set_base_external_force(factor * pull(domain))
+            for _ in range(n_steps):
+                simulation.step()
+        assert simulation.recovered_steps + simulation.rejected_steps > 0
         assert np.all(np.isfinite(path.u[-1]))
-        assert any(np.array_equal(p, q) for p, q in zip(pushed.u, pushed.u[1:], strict=False))  # recovery: u held
-        assert_stresses_follow_trajectory(domain, path, [DT] * 8)
+        assert sum(dts) == pytest.approx(8 * DT, rel=1e-13)
+        assert len(dts) > 8
+        assert domain.material.dt == DT
+        assert_stresses_follow_trajectory(domain, path, dts)
 
     def test_failure_in_the_newton_loop_holds_the_displacement(self) -> None:
-        """First force evaluation of step 4 fails: u stays, time advances, the stress relaxes at fixed strain."""
+        """Every new displacement of step 4 fails: u stays, time advances, the stress relaxes at fixed strain."""
         material = viscoelastic()
         domain = FailingDomain(make_box((1, 1, 1)), material, Tet4TotalLagrangian(material))
         simulation = interactive(domain, f_ext_base=pull(domain))
         before = self.play(simulation, 3)
-        domain.fail_at = frozenset({domain.evaluations + 1})
-        after = self.play(simulation, 3)
+        domain.only_u = domain.u.copy()
+        with pytest.warns(RuntimeWarning, match="rejected"):
+            simulation.step()
+        after = Recorder()
+        after.u, after.stress = [before.u[-1]], [before.stress[-1]]
+        after.add_timestep(domain=domain)
+        domain.only_u = None
+        assert (simulation.recovered_steps, simulation.rejected_steps) == (0, 1)
+        rest = self.play(simulation, 2)
+        after.u, after.stress = after.u + rest.u[1:], after.stress + rest.stress[1:]
         assert np.array_equal(after.u[1], before.u[-1])
         path = Recorder()
         path.u, path.stress = before.u + after.u[1:], before.stress + after.stress[1:]
         assert_stresses_follow_trajectory(domain, path, [DT] * 6)
+
+    def test_single_failure_in_the_newton_loop_is_recovered(self) -> None:
+        """One failed evaluation in step 4: the step is solved again, so the run equals one without the failure."""
+        runs = []
+        for fails in (False, True):
+            material = viscoelastic()
+            domain = FailingDomain(make_box((1, 1, 1)), material, Tet4TotalLagrangian(material))
+            simulation = interactive(domain, f_ext_base=pull(domain), nr_tol=1e-10)
+            before = self.play(simulation, 3)
+            if fails:
+                domain.fail_at = frozenset({domain.evaluations + 1})
+            after = self.play(simulation, 3)
+            assert (simulation.recovered_steps, simulation.rejected_steps) == (int(fails), 0)
+            runs.append((before.u + after.u[1:], before.stress + after.stress[1:]))
+        for n in range(1, 7):
+            assert relative_error(runs[1][0][n], runs[0][0][n]) < 1e-7
+            assert relative_error(runs[1][1][n], runs[0][1][n]) < 1e-7
 
     def test_failure_of_the_end_of_step_force_keeps_the_last_history(self) -> None:
         material = viscoelastic()

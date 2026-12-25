@@ -315,7 +315,8 @@ For surgical robotics training, interactive virtual reality, and haptic feedback
    In linear dynamics, the effective dynamic stiffness:
    $$\boldsymbol{K}_{\text{eff}} = (1 - \alpha_f) \boldsymbol{K}_{ff} + (1 - \alpha_m) a_0 \boldsymbol{M}_{ff} + (1 - \alpha_f) a_1 \boldsymbol{C}_{ff}$$
    remains strictly constant across all time steps. By computing its sparse LU factorization once at initialization (`scipy.sparse.linalg.factorized`), each subsequent physics time step reduces to a pure forward/backward substitution $\mathcal{O}(N)$:
-   $$\boldsymbol{u}_{n+1} = \boldsymbol{K}_{\text{eff}}^{-1} \boldsymbol{f}_{\text{eff}}$$
+   $$\boldsymbol{u}_{f,n+1} = \boldsymbol{K}_{\text{eff}}^{-1} \boldsymbol{f}_{\text{eff}}$$
+   where $\boldsymbol{f}_{\text{eff}}$ contains the constant load $-\boldsymbol{K}_{fp}\boldsymbol{u}_p$ of prescribed displacements,
    achieving physics calculation times under $85\,\mu\text{s}$ per step ($> 12,000 \text{ Hz}$).
 
 2. **Decoupled Physics & Rendering Clocks**:
@@ -333,7 +334,13 @@ For surgical robotics training, interactive virtual reality, and haptic feedback
    - `apply_perturbation_force(node_idx, [fx, fy, fz])`: localized point force disturbances.
    - `add_harmonic_excitation(node_idx, component, amp, freq_hz)`: continuous sinusoidal resonance driving.
    - `find_closest_node(point, deformed=True)`: closest node lookup for mouse clicks and surgical instruments.
-   - Real-time tracking of kinetic energy $E_k = \frac{1}{2} \boldsymbol{v}^T \boldsymbol{M} \boldsymbol{v}$, strain energy $U = \frac{1}{2} \boldsymbol{u}^T \boldsymbol{K} \boldsymbol{u}$, and wall-clock speed ratio $(\text{Sim Time} / \text{Wall Time})$.
+   - Real-time tracking of kinetic energy $E_k = \frac{1}{2} \boldsymbol{v}^T \boldsymbol{M} \boldsymbol{v}$, strain energy $U$ ($\frac{1}{2} \boldsymbol{u}^T \boldsymbol{K} \boldsymbol{u}$ over all DOFs in the linear mode, the stored energy of the material in the nonlinear mode), and wall-clock speed ratio $(\text{Sim Time} / \text{Wall Time})$.
+
+5. **Consistent Start**:
+   The initial acceleration follows from the balance at $t = 0$, $\boldsymbol{M}_{ff}\boldsymbol{a}_0 = \boldsymbol{f}_{ext,f} - \boldsymbol{C}_{ff}\boldsymbol{v}_0 - \boldsymbol{f}_{int,f}(\boldsymbol{u}_0)$, with the prescribed values in $\boldsymbol{u}_0$ and every load set before the first step (`InteractiveDynamicSimulation._update_acceleration`), as in `LinearDynamicAnalysis` and `NonlinearDynamicAnalysis`.
+
+6. **Inversion Recovery (nonlinear mode)**:
+   With few modified-Newton iterations and a large $\Delta t$, a correction can invert an element. The step is then solved again with the full Newton method and residual backtracking, in internal steps $\Delta t, \Delta t/2, \dots, \Delta t/64$, halved whenever one does not converge (`InteractiveDynamicSimulation._recover_step`). This is slower than real time; `SimulationStats.recovered_steps` counts such steps. If the smallest internal step fails too, the step is given up: the displacement is kept, the velocity is halved, a `RuntimeWarning` appears once per run and `rejected_steps` counts it.
 
 ---
 
