@@ -198,6 +198,11 @@ class XdmfWriter:
             disp_arr = np.asarray(displacement, dtype=np.float64)
         elif domain is not None:
             disp_arr = np.asarray(domain.displacement, dtype=np.float64)
+            if self.mesh is not None and len(disp_arr) != self.n_nodes:
+                raise ValueError(
+                    f"The domain has {len(disp_arr)} nodes, but the XDMF mesh has {self.n_nodes}. XDMF output holds "
+                    "one element type, so it cannot store solid and shell bodies together: use format='pvd'."
+                )
 
         if disp_arr is not None:
             if disp_arr.ndim == 1:
@@ -223,7 +228,7 @@ class XdmfWriter:
             and hasattr(domain, "v")
             and (np.any(domain.v != 0.0) or (hasattr(domain, "a") and np.any(domain.a != 0.0)))
         ):
-            vel_arr = np.asarray(domain.v, dtype=np.float64)
+            vel_arr = np.asarray(domain.velocity, dtype=np.float64)  # translations only (shells have 6 DOFs)
 
         if vel_arr is not None:
             if vel_arr.ndim == 1:
@@ -249,7 +254,7 @@ class XdmfWriter:
             and hasattr(domain, "a")
             and ((hasattr(domain, "v") and np.any(domain.v != 0.0)) or np.any(domain.a != 0.0))
         ):
-            acc_arr = np.asarray(domain.a, dtype=np.float64)
+            acc_arr = np.asarray(domain.acceleration, dtype=np.float64)
 
         if acc_arr is not None:
             if acc_arr.ndim == 1:

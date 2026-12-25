@@ -16,6 +16,7 @@ from psierra.utility.assembly import (
     assemble_sparse_matrix,
     create_coo_sparsity_indices,
 )
+from psierra.utility.export import missing_values
 
 
 class CoupledSolidShellDomain(Domain):
@@ -113,6 +114,16 @@ class CoupledSolidShellDomain(Domain):
     def displacement(self) -> np.ndarray:
         """Nodal translational displacements (N_solid_nodes, 3)."""
         return self.solid_domain.displacement
+
+    @property
+    def velocity(self) -> np.ndarray:
+        """Nodal translational velocities (N_solid_nodes, 3)."""
+        return self.solid_domain.velocity
+
+    @property
+    def acceleration(self) -> np.ndarray:
+        """Nodal translational accelerations (N_solid_nodes, 3)."""
+        return self.solid_domain.acceleration
 
     @property
     def current_nodes(self) -> np.ndarray:
@@ -441,12 +452,7 @@ class CoupledSolidShellDomain(Domain):
         # Solid cell data; no value on the shell cells
         for name, array in grid_solid.cell_data.items():
             values = np.asarray(array)
-            if values.dtype.kind in "biu":
-                values, fill = values.astype(np.int64), -1
-            else:
-                fill = np.nan if values.dtype.kind == "f" else ""
-            shell_values = np.full((n_shell_cells, *values.shape[1:]), fill, dtype=values.dtype)
-            unified_grid.cell_data[name] = np.concatenate([values, shell_values])
+            unified_grid.cell_data[name] = np.concatenate([values, missing_values(values, n_shell_cells)])
 
         # Label domains for ParaView thresholding
         domain_id = np.concatenate(

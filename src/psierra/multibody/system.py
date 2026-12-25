@@ -19,6 +19,7 @@ import scipy.sparse as spsp
 from psierra.domain.base import Domain, check_history_names
 from psierra.exchange.writer import SimulationWriter
 from psierra.material.base import Material
+from psierra.utility.export import fill_missing_arrays
 
 
 class MultiBodySystem(Domain):
@@ -267,6 +268,16 @@ class MultiBodySystem(Domain):
                 disps.append(self.u[sl].reshape(-1, 3))
         return np.vstack(disps) if disps else np.empty((0, 3), dtype=np.float64)
 
+    @property
+    def velocity(self) -> np.ndarray:
+        """Nodal translational velocities of all bodies, stacked (N_total_nodes, 3)."""
+        return np.vstack([body.velocity for body in self._bodies])
+
+    @property
+    def acceleration(self) -> np.ndarray:
+        """Nodal translational accelerations of all bodies, stacked (N_total_nodes, 3)."""
+        return np.vstack([body.acceleration for body in self._bodies])
+
     # =========================================================================
     # Kinematic State Updates
     # =========================================================================
@@ -415,6 +426,7 @@ class MultiBodySystem(Domain):
     def to_pyvista(
         self,
         factor: float = 0.0,
+        include_cell_data: dict[str, np.ndarray] | None = None,
         **kwargs,
     ) -> pv.UnstructuredGrid:
         """
@@ -423,8 +435,22 @@ class MultiBodySystem(Domain):
 
         Nodes and elements are stacked in the order of the bodies, as in ``nodes`` and
         ``displacement``. Bodies that touch keep their own nodes, with their own displacement.
+
+        If any body moves, all get 'Velocity' and 'Acceleration' (zero for a body at rest).
+        Other arrays that a body does not have (stresses and 'Rotation' depend on the kind of
+        body) are NaN there, or -1 for integers such as 'Region'.
+
+        Parameters:
+        -----------
+        factor : float, default=0.0
+            Displacement magnification factor for coordinate warping.
+        include_cell_data : dict[str, np.ndarray], optional
+            Extra element-wise arrays over the elements of all bodies, stacked.
+        kwargs :
+            Passed to ``to_pyvista`` of every body (``include_stresses``, ``smooth_to_nodes``).
         """
         grids: list[pv.UnstructuredGrid] = []
+        moving = bool(np.any(self.v != 0.0) or np.any(self.a != 0.0))
 
         for i, body in enumerate(self._bodies):
             if hasattr(body, "to_pyvista"):
@@ -438,6 +464,10 @@ class MultiBodySystem(Domain):
             else:
                 continue
 
+            if moving:
+                g.point_data["Velocity"] = body.velocity
+                g.point_data["Acceleration"] = body.acceleration
+
             # Tag cells with Body ID
             g.cell_data["Body ID"] = np.full(g.n_cells, i, dtype=np.int32)
             grids.append(g)
@@ -447,7 +477,10 @@ class MultiBodySystem(Domain):
 
         merged = grids[0]
         if len(grids) > 1:
+            fill_missing_arrays(grids)
             merged = merged.merge(grids[1:], merge_points=False)
+        for name, array in (include_cell_data or {}).items():
+            merged.cell_data[name] = array
 
         if "Displacement" in merged.point_data:
             merged.set_active_scalars("Displacement")

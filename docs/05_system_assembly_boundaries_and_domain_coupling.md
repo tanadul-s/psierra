@@ -225,6 +225,8 @@ For a multi-body system the DOF offset of body $i$ is the cumulative sum of the 
 
 The system also passes the time step and the commit, revert and reset of the material history to every body, so viscoelastic bodies relax inside it. Its checkpoint names are those of the bodies with the prefix `body<index>_`. The history is stored in the material object: two bodies that share one with history raise `ValueError`.
 
+[`MultiBodySystem.to_pyvista`](../src/psierra/multibody/system.py) puts all bodies in one grid, labelled by `Body ID`. Each body keeps its own nodes, also where bodies touch. Fields that a body does not have are NaN there, or −1 in integer arrays such as `Region`; velocity and acceleration of a body at rest are zero. A system with solid and separate shell bodies needs `format="pvd"`, because XDMF output holds one element type.
+
 ### 5.3 What changed with respect to earlier versions of this chapter
 
 Node-to-segment contact, mortar contact, vertex pseudonormal smoothing, the elastoplastic stick-slip return map and Augmented Lagrangian multipliers were removed together with the modules that implemented them. Friction is now the lagged smoothed-Coulomb potential of Chapter 12 (Section 6), solved inside a lagging loop of the Newton solver instead of a state machine with history.

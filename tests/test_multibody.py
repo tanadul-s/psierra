@@ -20,12 +20,18 @@ import pyvista as pv
 
 from psierra.analysis import NonlinearStaticAnalysis
 from psierra.boundary import DirichletConstraint, DirichletManager, GravityLoad
-from psierra.domain import SolidDomain
-from psierra.element import Tet4Linear, Tet4TotalLagrangian
+from psierra.domain import CoupledSolidShellDomain, ShellDomain, SolidDomain
+from psierra.element import Shell3Linear, Tet4Linear, Tet4TotalLagrangian
 from psierra.exchange.writer import SimulationWriter
 from psierra.material import Hookean, IsotropicElasticParameters
 from psierra.mesh import VolumetricMesh
 from psierra.multibody import MultiBodySystem
+
+
+def make_parameters() -> IsotropicElasticParameters:
+    params = IsotropicElasticParameters()
+    params.set_from_youngs_poisson(1000.0, 0.3, 1.0)
+    return params
 
 
 class TestMultiBodySystemBasics:
@@ -265,3 +271,114 @@ class TestMultiBodySolverIntegration:
         )
         with pytest.raises(ValueError):
             system.add_contact(wrong)
+
+
+class TestExportOfUnlikeBodies:
+    """Bodies with different fields in one grid: a solid at rest, a moving shell, and a solid with a skin."""
+
+    @staticmethod
+    def solid(mesh: VolumetricMesh, x: float, regions: bool = False) -> SolidDomain:
+        mesh = mesh.copy()
+        mesh.nodes = mesh.nodes + np.array([x, 0.0, 0.0])
+        if regions:
+            mesh.ugrid.cell_data["Region"] = np.arange(mesh.n_elements) % 2
+        mat = Hookean(make_parameters())
+        return SolidDomain(mesh, mat, Tet4Linear(mat))
+
+    @staticmethod
+    def skin(solid: SolidDomain) -> ShellDomain:
+        mat = Hookean(make_parameters())
+        return ShellDomain(solid.mesh.surface, mat, Shell3Linear(mat, thickness=0.05))
+
+    @pytest.fixture
+    def system(self, five_tet_cube_mesh: VolumetricMesh) -> MultiBodySystem:
+        core = self.solid(five_tet_cube_mesh, 6.0, regions=True)
+        bodies = {
+            "rest": self.solid(five_tet_cube_mesh, 0.0),
+            "shell": self.skin(self.solid(five_tet_cube_mesh, 3.0)),
+            "coupled": CoupledSolidShellDomain(core, self.skin(core)),
+        }
+        system = MultiBodySystem(bodies)
+        rng = np.random.default_rng(2)
+        u, v, a = (0.01 * rng.normal(size=system.n_dofs) for _ in range(3))
+        v[system.get_body_dof_slice("rest")] = 0.0
+        a[system.get_body_dof_slice("rest")] = 0.0
+        system.update_state(u=u, v=v, a=a)
+        return system
+
+    @staticmethod
+    def check(grid: pv.UnstructuredGrid, system: MultiBodySystem) -> None:
+        """Every field of every body, from its DOF vector: 3 per solid node, 6 per shell node."""
+        rest, shell, coupled = system.values()
+        n = np.cumsum([0, rest.mesh.n_nodes, shell.mesh.n_nodes, coupled.mesh.n_nodes])
+        assert grid.n_points == n[-1]
+        for name, state in (("Displacement", "u"), ("Velocity", "v"), ("Acceleration", "a")):
+            expected = np.vstack(
+                [
+                    getattr(rest, state).reshape(-1, 3),
+                    getattr(shell, state).reshape(-1, 6)[:, :3],
+                    getattr(coupled, state)[: 3 * coupled.mesh.n_nodes].reshape(-1, 3),
+                ]
+            )
+            np.testing.assert_allclose(grid.point_data[name], expected, rtol=1e-6, atol=1e-12)
+        assert not grid.point_data["Velocity"][: n[1]].any()  # at rest: zero, not missing
+
+        rotation = grid.point_data["Rotation"]
+        assert np.isnan(rotation[: n[1]]).all()
+        np.testing.assert_allclose(rotation[n[1] : n[2]], shell.u.reshape(-1, 6)[:, 3:], rtol=1e-6)
+        assert np.isfinite(rotation[n[2] :]).all()
+
+    def test_every_body_keeps_its_fields(self, system: MultiBodySystem, tmp_path: Path) -> None:
+        system.save_state(tmp_path / "s.vtu", include_stresses=True)
+        rest, _, coupled = system.values()
+        for grid in (system.to_pyvista(include_stresses=True), pv.read(tmp_path / "s.vtu")):
+            self.check(grid, system)
+            body = np.asarray(grid.cell_data["Body ID"])
+            tets = np.asarray(grid.celltypes) == pv.CellType.TETRA
+            stress, region = grid.cell_data["Cauchy Stress"], np.asarray(grid.cell_data["Region"])
+            for i, solid in ((0, rest), (2, coupled.solid_domain)):
+                expected = solid.compute_element_stresses()["Cauchy Stress"]
+                np.testing.assert_allclose(stress[tets & (body == i)], expected, rtol=1e-6)
+            assert np.isnan(stress[~tets]).all()
+            np.testing.assert_array_equal(region[tets & (body == 2)], coupled.mesh.regions)
+            assert (region[~tets] == -1).all() and (region[body == 0] == -1).all()
+
+    def test_pvd_time_series(self, system: MultiBodySystem, tmp_path: Path) -> None:
+        extra = np.arange(system.to_pyvista().n_cells, dtype=float)
+        with SimulationWriter(tmp_path / "run.pvd", mesh=system.mesh, format="pvd") as writer:
+            writer.add_timestep(time=0.0, domain=system, step_index=0, cell_data={"Extra": extra})
+        grid = pv.read(next(tmp_path.rglob("*.vtu")))
+        self.check(grid, system)
+        np.testing.assert_array_equal(grid.cell_data["Extra"], extra)
+
+    @pytest.mark.parametrize("file_format", ["pvd", "xdmf"])
+    @pytest.mark.parametrize("name", ["shell", "coupled"])
+    def test_time_series_of_one_body_with_rotations(
+        self, system: MultiBodySystem, name: str, file_format: str, tmp_path: Path
+    ) -> None:
+        """The velocity file holds the translations, although the DOF vector also has rotations."""
+        body = system[name]
+        with SimulationWriter(tmp_path / f"run.{file_format}", mesh=body.mesh, format=file_format) as writer:
+            writer.add_timestep(time=0.0, domain=body, step_index=0)
+        grid = pv.read(next(tmp_path.rglob("*.vtu")) if file_format == "pvd" else tmp_path / "run.xdmf")
+        grid = grid[0] if isinstance(grid, pv.MultiBlock) else grid
+        n = body.mesh.n_nodes
+        for field, state in (("Velocity", body.v), ("Acceleration", body.a)):
+            expected = state.reshape(-1, 6)[:, :3] if name == "shell" else state[: 3 * n].reshape(-1, 3)
+            np.testing.assert_allclose(grid.point_data[field], expected, rtol=1e-6)
+
+    def test_xdmf_refuses_solid_and_shell_bodies_together(self, system: MultiBodySystem, tmp_path: Path) -> None:
+        with (
+            SimulationWriter(tmp_path / "run.xdmf", mesh=system.mesh, format="xdmf") as writer,
+            pytest.raises(ValueError, match="pvd"),
+        ):
+            writer.add_timestep(time=0.0, domain=system, step_index=0)
+
+    def test_arrays_that_do_not_match_are_left_out_with_a_warning(self, five_tet_cube_mesh: VolumetricMesh) -> None:
+        a, b = self.solid(five_tet_cube_mesh, 0.0), self.solid(five_tet_cube_mesh, 3.0)
+        a.mesh.ugrid.cell_data["Fibre"] = np.ones((a.mesh.n_elements, 3))
+        b.mesh.ugrid.cell_data["Fibre"] = np.ones(b.mesh.n_elements)
+        with pytest.warns(UserWarning, match="Fibre"):
+            grid = MultiBodySystem([a, b]).to_pyvista()
+        assert "Fibre" not in grid.cell_data
+        assert "Fibre" in a.mesh.ugrid.cell_data  # the bodies keep their data

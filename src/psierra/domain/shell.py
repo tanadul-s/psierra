@@ -84,6 +84,16 @@ class ShellDomain(Domain):
         return self.u.reshape(-1, 6)[:, :3]
 
     @property
+    def velocity(self) -> np.ndarray:
+        """Nodal translational velocities (N_nodes, 3) as a zero-copy view."""
+        return self.v.reshape(-1, 6)[:, :3]
+
+    @property
+    def acceleration(self) -> np.ndarray:
+        """Nodal translational accelerations (N_nodes, 3) as a zero-copy view."""
+        return self.a.reshape(-1, 6)[:, :3]
+
+    @property
     def rotation(self) -> np.ndarray:
         """Nodal rotational angles (N_nodes, 3) as a zero-copy view."""
         return self.u.reshape(-1, 6)[:, 3:]
@@ -224,7 +234,13 @@ class ShellDomain(Domain):
     # Visualization & Export
     # =========================================================================
 
-    def to_pyvista(self, factor: float = 0.0) -> pv.UnstructuredGrid:
+    def to_pyvista(
+        self,
+        factor: float = 0.0,
+        include_stresses: bool = False,
+        smooth_to_nodes: bool = False,
+        include_cell_data: dict[str, np.ndarray] | None = None,
+    ) -> pv.UnstructuredGrid:
         """
         Creates a PyVista UnstructuredGrid representing the shell.
 
@@ -235,12 +251,25 @@ class ShellDomain(Domain):
             When 0.0 (default), exports the initial reference mesh geometry, allowing
             users to apply 'Warp By Vector' in ParaView to inspect both initial and
             deformed states interactively.
+        include_stresses : bool, default=False
+            Accepted as in ``SolidDomain.to_pyvista``, but adds nothing: there is no shell stress output.
+        smooth_to_nodes : bool, default=False
+            If True, interpolates cell data to point data.
+        include_cell_data : dict[str, np.ndarray], optional
+            Extra element-wise arrays.
         """
         deformed_poly = self.mesh.polydata.copy(deep=True)
         if factor != 0.0:
             deformed_poly.points = self.mesh.nodes + factor * self.displacement
         deformed_poly.point_data["Displacement"] = self.displacement
         deformed_poly.point_data["Rotation"] = self.rotation
+        if np.any(self.v != 0.0) or np.any(self.a != 0.0):
+            deformed_poly.point_data["Velocity"] = self.velocity
+            deformed_poly.point_data["Acceleration"] = self.acceleration
+        for name, array in (include_cell_data or {}).items():
+            deformed_poly.cell_data[name] = array
+        if smooth_to_nodes:
+            deformed_poly = deformed_poly.cell_data_to_point_data()
         deformed_poly.set_active_scalars("Displacement")
 
         if isinstance(deformed_poly, pv.PolyData):

@@ -135,13 +135,13 @@ class PvdWriter:
             elif hasattr(domain, "v") and (
                 np.any(domain.v != 0.0) or (hasattr(domain, "a") and np.any(domain.a != 0.0))
             ):
-                ugrid.point_data["Velocity"] = np.asarray(domain.v, dtype=np.float64).reshape(-1, 3)
+                ugrid.point_data["Velocity"] = np.asarray(domain.velocity, dtype=np.float64)
 
             # Acceleration: attach if passed explicitly or if dynamic fields are present on domain
             if acceleration is not None:
                 ugrid.point_data["Acceleration"] = np.asarray(acceleration, dtype=np.float64).reshape(-1, 3)
             elif hasattr(domain, "a") and (np.any(domain.v != 0.0) or np.any(domain.a != 0.0)):
-                ugrid.point_data["Acceleration"] = np.asarray(domain.a, dtype=np.float64).reshape(-1, 3)
+                ugrid.point_data["Acceleration"] = np.asarray(domain.acceleration, dtype=np.float64)
 
             if point_data:
                 for k, v in point_data.items():
