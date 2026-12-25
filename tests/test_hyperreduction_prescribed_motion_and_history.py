@@ -468,10 +468,8 @@ class TestDynamic:
         scale = 0.3 if name.startswith("Tet10") else 1.0
         full, reduced = Moved(name, load, scale), Moved(name, load, scale)
         model = reduced.model(kind, damping=damping)
-        # Without a load the full-order tolerance is absolute (reference force 1 uN), so give it the same scale
-        reference = 1.0 if full.full_load.any() else np.linalg.norm(model.f_r_prescribed)
         result = NonlinearDynamicAnalysis(full.domain, damping=damping, spectral_radius=rho).solve(
-            full.dirichlet, full.full_load, dt, n, nr_tol=1e-10 * reference, verbose=False
+            full.dirichlet, full.full_load, dt, n, nr_tol=1e-10, verbose=False
         )
         assert result.converged
         solver = HyperReducedDynamicSolver(model, dt, rho, nr_max_iter=30, nr_tol=1e-10)

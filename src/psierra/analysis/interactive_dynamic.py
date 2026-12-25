@@ -285,7 +285,7 @@ class InteractiveDynamicSimulation(Analysis):
                 f_inertia, f_damping = self.M_ff @ a_mid_f, self.C_ff @ v_mid_f
                 r_eff = f_ext_f - f_inertia - f_damping - f_int[self.free_dofs]
 
-                force_scale = self._compute_force_scale(f_ext_f, f_int, f_inertia, f_damping)
+                force_scale = self._compute_force_scale(f_ext_f, f_int[self.free_dofs], f_inertia, f_damping)
                 roundoff = self._compute_dynamic_roundoff(
                     self._K_abs,
                     self._M_abs,
@@ -297,7 +297,8 @@ class InteractiveDynamicSimulation(Analysis):
                     self.a_f,
                     constants,
                 )
-                if np.linalg.norm(r_eff) <= max(self.nr_tol * force_scale, roundoff):
+                res_norm = float(np.linalg.norm(r_eff))
+                if res_norm <= self.nr_tol * force_scale:
                     break
 
                 if self.modified_newton:
@@ -311,6 +312,9 @@ class InteractiveDynamicSimulation(Analysis):
                         + (1.0 - self.alpha_f) * self._a1 * self.C_ff
                     ).tocsc()
                     du = spspla.spsolve(K_eff_dyn, r_eff)
+                step_motion = float(np.max(np.abs(u_next - self.u_f), initial=0.0))
+                if res_norm <= roundoff and self._is_negligible_motion(du, self._x_max, self.nr_tol * step_motion):
+                    break
 
                 # Inversion safeguard: backtrack displacement increment if it inverts any element
                 alpha = 1.0

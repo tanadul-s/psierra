@@ -56,13 +56,54 @@ class Analysis(ABC):
 
         ``load`` is the external load on the free DOFs. A run without one (prescribed
         displacement, initial velocity, release from a deformed state) has no load to
-        compare with, so the forces acting in the body set the scale. They may include
-        the reactions at prescribed DOFs, which do not vanish at equilibrium.
+        compare with, so the forces acting in the body set the scale. Pass their free
+        rows only: reactions inside a strained, stiff prescribed body never enter the
+        residual, and would hide the motion of a soft body next to it.
         """
         load_norm = float(np.linalg.norm(load))
         if load_norm > 0.0:
             return load_norm
         return max((float(np.linalg.norm(f)) for f in forces), default=0.0)
+
+    @staticmethod
+    def _is_negligible_motion(motion: np.ndarray, x_max: float, reference: float = 0.0) -> bool:
+        """max|motion| ≤ max(10³ eps · x_max, reference): below the resolution of the coordinates, or below ``reference``.
+
+        A residual at roundoff level counts as converged only if the remaining Newton
+        correction is negligible too. The roundoff of a force is an upper estimate, and
+        a small force can still belong to a large motion (rigid motion of a stiff body,
+        bending of a slender one).
+        """
+        limit = max(1e3 * float(np.finfo(float).eps) * x_max, reference)
+        return float(np.max(np.abs(motion), initial=0.0)) <= limit
+
+    @classmethod
+    def _compute_static_imbalance(
+        cls,
+        residual: float,
+        load: float,
+        peak_force: float,
+        roundoff: float,
+        step_motion: np.ndarray,
+        x_max: float,
+    ) -> float:
+        """Relative static residual of the steady-state test.
+
+        ``residual`` / ``load``, or without an external load ``residual`` / ``peak_force``
+        (the largest static force reached so far). Without a load a residual at roundoff
+        level is equilibrium (0) if the body moves by a negligible ``step_motion`` = v dt,
+        and no equilibrium (inf) otherwise, e.g. in free flight.
+        """
+        if load > 0.0:
+            return residual / load
+        if residual <= roundoff:
+            return 0.0 if cls._is_negligible_motion(step_motion, x_max) else float("inf")
+        return residual / peak_force
+
+    @staticmethod
+    def _compute_static_roundoff(K_abs: spsp.spmatrix, u: np.ndarray, x_max: float) -> float:
+        """Roundoff of the internal force on the free DOFs: eps ‖ |K| (10³ |u| + x_max) ‖ (``newton.py``, step 5)."""
+        return float(np.finfo(float).eps * np.linalg.norm(K_abs @ (1e3 * np.abs(u) + x_max)))
 
     @staticmethod
     def _compute_dynamic_roundoff(

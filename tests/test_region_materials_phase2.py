@@ -1373,7 +1373,7 @@ class TestCreepAnalyses:
     def test_interactive(self, element: type[Element], coupled: bool, elastic: tuple[int, ...]) -> None:
         bar = CreepBar(element, coupled, elastic)
         bar.start_loaded()
-        # nr_tol is relative to max(|f|, 1 uN), and the load is 30 uN
+        # nr_tol is relative to the load, 30 uN
         simulation = InteractiveDynamicSimulation(
             bar.domain,
             dirichlet=bar.supports,

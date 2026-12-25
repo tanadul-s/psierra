@@ -75,13 +75,15 @@ Fixed 2026-12-25, second round (`tests/test_quasi_static_time_and_multibody_hist
 
 Fixed 2026-12-25, reduced models (`tests/test_hyperreduction_prescribed_motion_and_history.py`): prescribed non-zero displacements now move the elements of ECSW and DEIM models (before, only a constant linear load: 6–27 % error for elastic, up to 95 % for viscoelastic materials), and the static and quasi-static solvers ramp them with the load; the reduced static and dynamic relaxation solvers commit the viscoelastic history; a failed static or quasi-static step restores the last converged state; the velocity predictor of the reduced dynamic solver matches its acceleration predictor (with damping the first iterate was far off, 3.6 instead of 0.21 mm in a test, and could invert elements). With a complete basis all reduced solvers reproduce the full-order ones.
 
+Fixed 2026-12-25, solvers (`tests/test_solver_roundoff_and_force_scale.py`): the surface output of `ReducedLinearModel` includes prescribed displacements; the static Newton solver no longer rejects good steps when the energy decrease is below the roundoff of the energy, which is now measured (74 of 240 runs with small loads or tight tolerances failed before, some at `nr_tol=1e-6`; none now); without an external load the tolerance of the nonlinear dynamic solvers and the steady-state tests are relative to the forces in the body instead of 1 µN.
+
 Open:
 
+- [ ] **Static force scale includes reactions** (`newton.py` step 5, older): a stiff prescribed body strained by 1e-3 next to loaded brain leaves an error of 4.4e-3 at `nr_tol=1e-6`, reported as converged. Tighten `nr_tol` in such models. The dynamic solvers use the free DOFs only.
+- [ ] **`InteractiveDynamicSimulation` with prescribed non-zero displacement** differs by 5–6 % from `NonlinearDynamicAnalysis` after 5 steps (older). Likely the initial acceleration (and the load of the linear mode) lacks $K_{fp}u_p$; not confirmed.
+- [ ] **Barrier contact from a start with a far too small gap**: the large first residual sets the force scale, so one solve gives a contact force 2 % off at 1 mm/s² and useless at 1e-6 mm/s² (older). A second solve from the result is right.
 - [ ] **ECSW training ignores the history of viscoelastic materials** (contract non-goal): it uses the instantaneous elastic force and raises once a time step was set on the material, so train on a new domain. The online models and the reduced dynamic solver follow the history since 2026-12-25 (`tests/test_region_materials_phase3.py`: with a complete basis they reproduce the full-order run).
 - [ ] **`Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
-- [ ] **`ReducedLinearModel.reconstruct_surface_displacement`** leaves out prescribed non-zero displacements: the moved boundary is drawn with the basis rows only. The volume reconstruction and the solution are right.
-- [ ] **`NonlinearStaticAnalysis` can stall before a tight tolerance**: `Tet4Fbar` at `nr_tol=1e-10` (residual 1.7e-10 relative), and an elastic pair with 0.8 mm prescribed and no load at 1e-8 (residual 1e-7). The step is reported as failed. Likely cause: the energy line search cannot resolve the decrease.
-- [ ] **`NonlinearDynamicAnalysis` has no force scale without an external load**: `nr_tol` is then absolute (1 µN). The reduced solvers use `compute_reference_force`.
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 
 ### 4.4 Code quality backlog

@@ -129,7 +129,8 @@ class LinearDynamicAnalysis(Analysis):
         steady_state_tol : float, optional
             Relative static residual tolerance ||F_reduced - K_ff*u_f|| /
             ||F_reduced||, where F_reduced = F_f - K_fp*u_p. Without a reduced
-            load the denominator is the largest ||K_ff*u_f|| reached so far.
+            load the denominator is the largest ||K_ff*u_f|| reached so far
+            (``Analysis._compute_static_imbalance``).
             When specified, stops the dynamic solver early once equilibrium is reached.
             If None (default), steady-state checking is ignored.
         kinetic_energy_tol : float, optional
@@ -221,6 +222,8 @@ class LinearDynamicAnalysis(Analysis):
         # contributes the reduced load F_f - K_fp u_p (Bathe, ch. 9).
         f_ext_f = f_ext[free_dofs] - K[free_dofs, :][:, p_dofs] @ u_p
         # Largest elastic force so far: scale of the steady-state test without load
+        K_abs = abs(K[free_dofs, :])
+        x_max = float(np.max(np.abs(self.domain.current_nodes), initial=0.0))
         peak_static_force = float(np.linalg.norm(K_ff @ self.domain.u[free_dofs]))
 
         # 4. Form Effective Dynamic Tangent Matrix K_eff (Constant in Linear Dynamics!)
@@ -327,8 +330,14 @@ class LinearDynamicAnalysis(Analysis):
                 f_static = K_ff @ u_f
                 r_static = f_ext_f - f_static
                 peak_static_force = max(peak_static_force, float(np.linalg.norm(f_static)))
-                static_scale = float(np.linalg.norm(f_ext_f)) or peak_static_force
-                rel_res_static = float(np.linalg.norm(r_static)) / static_scale if static_scale > 0.0 else 0.0
+                rel_res_static = self._compute_static_imbalance(
+                    float(np.linalg.norm(r_static)),
+                    float(np.linalg.norm(f_ext_f)),
+                    peak_static_force,
+                    self._compute_static_roundoff(K_abs, u_full, x_max),
+                    v_f * dt,
+                    x_max,
+                )
 
                 ke_current = 0.5 * float(v_f @ (M_ff @ v_f))
                 max_kinetic_energy = max(max_kinetic_energy, ke_current)

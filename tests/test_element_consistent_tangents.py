@@ -573,12 +573,16 @@ class DecrementRecorder:
         monkeypatch.setattr(IncrementalPotentialSolver, "_solve_descent", wrapped)
 
     def split(self, newton_history: list) -> list[tuple[list[float], list[bool]]]:
-        """Per load step: one recorded direction per accepted line search."""
+        """
+        Per load step: the directions that were followed by a step. The last direction of a load step may
+        only have been computed to check that the remaining correction is negligible (residual at roundoff).
+        """
         out, i = [], 0
         for nh in newton_history:
             n = len(nh.step_history)
             out.append((self.decrements[i : i + n], self.regularized[i : i + n]))
-            i += n
+            assert len(nh.hessian_history) - n in (0, 1)
+            i += len(nh.hessian_history)
         assert i == len(self.decrements)
         return out
 

@@ -62,9 +62,12 @@ Per iteration:
 5. Convergence: d_p = 0, ‖g_f‖ ≤ tol_r · max(‖f_ext‖, ‖f_int‖, ‖f_c‖, ‖A u − A ũ‖)
    (norms over all DOFs, so reactions set the scale in displacement control;
    the first-iteration residual is included so an unloaded problem converges
-   by relative reduction; a roundoff floor eps · ‖(|K| (10³ |u| + max|x|))_free‖ applies
-   when every force is at roundoff level), and ‖d‖_∞ ≤ tol_u · h (h: smallest contact mean edge
-   length, or ``length_scale``).
+   by relative reduction), and ‖d‖_∞ ≤ tol_u · h (h: smallest contact mean edge
+   length, or ``length_scale``). A residual below the roundoff level
+   eps · ‖(|K| (10³ |u| + max|x|))_free‖ also counts, if the remaining correction
+   is negligible: ‖d‖_∞ ≤ max(tol_r ‖u‖_∞, 10³ eps · max|x|). The second condition
+   is needed because the level is an upper estimate, and a small force can still
+   bend a slender body or move a loose one.
 
 If the projected K_ff d is not a descent direction (gᵀd ≥ 0, possible when K_int is
 indefinite), K_ff is regularized by τ I with τ increased by 10× up to five
@@ -381,9 +384,7 @@ class IncrementalPotentialSolver:
             x_max = float(np.max(np.abs(potential.set_state(u)), initial=0.0))
             row_bound = np.abs(K[free]) @ (1e3 * np.abs(u) + x_max) if free.size else np.zeros(0)
             floor = np.finfo(float).eps * float(np.linalg.norm(row_bound))
-            residual_ok = (
-                r_norm <= max(s.residual_tolerance * scale, floor) if (scale > 0.0 or floor > 0.0) else r_norm == 0.0
-            )
+            residual_ok = r_norm <= s.residual_tolerance * scale
             if not predictor and residual_ok and not np.isfinite(h):
                 # No displacement criterion (no contact length scale): converged
                 # without another linear solve.
@@ -411,6 +412,10 @@ class IncrementalPotentialSolver:
             result.hessian_history.append("exact" if exact else "projected")
 
             step_inf = float(np.max(np.abs(d))) if d.size else 0.0
+            negligible = max(
+                s.residual_tolerance * float(np.max(np.abs(u), initial=0.0)), 1e3 * np.finfo(float).eps * x_max
+            )
+            residual_ok = residual_ok or (r_norm <= floor and step_inf <= negligible)
             displacement_ok = (not np.isfinite(h)) or step_inf <= s.displacement_tolerance * h
             if verbose:
                 print(
