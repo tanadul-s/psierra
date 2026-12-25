@@ -146,11 +146,11 @@ def run_quasistatic_beam(
     def load_schedule(t_cur: float) -> float:
         return min(1.0, t_cur / max(ramp_time, 1e-6))
 
-    history_disp: list[float] = []
+    held: list[tuple[float, float]] = []  # (time, max displacement) of the steps under full load
 
     def callback_step(step: int, t_cur: float, u_vec: np.ndarray) -> None:
-        u_mag = float(np.linalg.norm(u_vec.reshape(-1, 3), axis=1).max())
-        history_disp.append(u_mag)
+        if t_cur >= ramp_time - 1e-9:
+            held.append((t_cur, float(np.linalg.norm(u_vec.reshape(-1, 3), axis=1).max())))
 
     if verbose:
         console.print(
@@ -185,11 +185,8 @@ def run_quasistatic_beam(
     tip_nodes = select_nodes_by_plane(mesh, plane="xy", bound="max", tolerance=1e-3)
     tip_sag_final = float(-domain.displacement[tip_nodes, 1].mean())
 
-    ramp_step = int(round(ramp_time / dt))
-    if 0 < ramp_step <= len(history_disp):
-        disp_ramp = history_disp[ramp_step - 1]
-    else:
-        disp_ramp = disp_final
+    # First step under full load; the adaptive steps need not end exactly at ramp_time
+    t_full_load, disp_ramp = held[0] if held else (res.time_history[-1], disp_final)
     creep_factor = disp_final / max(disp_ramp, 1e-9)
 
     out_file = run_out_dir / f"result.{fmt}"
@@ -199,6 +196,8 @@ def run_quasistatic_beam(
         "g1": g1,
         "tau1_s": tau1,
         "steps": res.steps_completed,
+        "t_full_load_s": t_full_load,
+        "t_final_s": res.time_history[-1],
         "disp_ramp_mm": disp_ramp,
         "disp_final_mm": disp_final,
         "tip_sag_mm": tip_sag_final,
@@ -292,8 +291,10 @@ def main() -> None:
         table.add_row("Prony Relative Modulus (g1)", f"{res['g1']:.2f}")
         table.add_row("Prony Relaxation Time (tau1)", f"{res['tau1_s']:.3f} s")
         table.add_row("Time Increments Completed", f"{res['steps']} steps")
-        table.add_row("Instantaneous Deflection (t_ramp)", f"{res['disp_ramp_mm']:.4f} mm")
-        table.add_row("Long-Term Equilibrium Deflection", f"{res['disp_final_mm']:.4f} mm")
+        table.add_row(
+            f"Max Displacement at Full Load (t = {res['t_full_load_s']:.3f} s)", f"{res['disp_ramp_mm']:.4f} mm"
+        )
+        table.add_row(f"Max Displacement at the End (t = {res['t_final_s']:.3f} s)", f"{res['disp_final_mm']:.4f} mm")
         table.add_row("Final Tip Sag", f"{res['tip_sag_mm']:.4f} mm")
         table.add_row("Viscoelastic Creep Amplification", f"{res['creep_factor']:.3f}x")
         table.add_row("Solver Runtime", f"{res['runtime_s']:.2f} s")

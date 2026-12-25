@@ -185,14 +185,14 @@ The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from
 
 - **Script**: [`0701_beam.py`](../examples/07_quasi_static/0701_beam.py).
 - **Setup**: Neo-Hookean beam with one Prony term ($g_1 = 0.5$, $\tau_1 = 0.2$ s): the long-term modulus is half the instantaneous one. Gravity ramps up over 0.2 s, then is held to 1.0 s; $\Delta t = 0.05$ s; [`QuasiStaticAnalysis`](../src/psierra/analysis/quasi_static.py) solves equilibrium without inertia at each time.
-- **Result**: 15 increments, 28 s. Tip sag 50.2 mm at the end of the ramp, 73.5 mm at $t = 1.0$ s, and 76.2 mm for the long-term (fully relaxed) equilibrium: a creep ratio of 1.52. At $t = 1.0$ s (4 relaxation times after the ramp) the beam has covered 90 % of the creep.
+- **Result**: 15 increments, about 35 s. The maximum displacement grows from 50.2 mm at the end of the ramp to 76.1 mm at $t = 1.0$ s, a creep ratio of 1.51; the tip sag is then 73.3 mm. The run ends 4 relaxation times after the ramp, so this is not yet the long-term equilibrium. (Before 2026-12-25 the adaptive steps overshot the end time, and this section called the last value the long-term one.)
 - Halving the modulus does not double the sag here because the response is geometrically nonlinear.
 
 ### 2.13 `0702` Quasi-static brain relaxation
 
 - **Script**: [`0702_brain.py`](../examples/07_quasi_static/0702_brain.py).
 - **Setup**: brain mesh, viscoelastic parenchyma (Franceschini et al. Prony spectrum), supine gravity ramp then hold, 3 increments of 0.05 s.
-- **Result**: 268 s. Peak sag 13.7 mm after the ramp, 16.0 mm relaxed (creep ratio 1.17); the tumor centroid moves 8.5 mm. Three increments is a coarse time discretization; refine with `--dt`, `--ramp-time` and `--total-time` before using the relaxation curve quantitatively.
+- **Result**: 268 s. Peak sag 13.7 mm after the ramp and 15.1 mm at the end, $t = 0.15$ s (creep ratio 1.11); the tumor centroid moves 8.1 mm. (Before 2026-12-25 the adaptive steps overshot the end time: 16.0 mm and 8.5 mm.) Three increments is a coarse time discretization; refine with `--dt`, `--ramp-time` and `--total-time` before using the relaxation curve quantitatively.
 
 ### 2.14 `1101` Interactive cantilever
 
@@ -226,8 +226,8 @@ The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from
 | `0502` | `0502_brain.py --steps 20` | nonlinear dynamic, brain | 17.0 mm at 0.1 s (overshoot of static 10.7 mm) | 20/20 steps; default 200 steps ≈ 1.5 h |
 | `0601` | `0601_beam.py` | dynamic relaxation | 228.9 mm vs Newton 228.0 mm | converged, 698 steps |
 | `0602` | `0602_brain.py` | dynamic relaxation, brain | aperture +3.1 mm | converged (tol 10⁻²) |
-| `0701` | `0701_beam.py` | quasi-static viscoelastic | 50.2 → 73.5 mm (long-term 76.2) | 15 steps |
-| `0702` | `0702_brain.py` | quasi-static viscoelastic, brain | 13.7 → 16.0 mm, tumor 8.5 mm | 3 steps |
+| `0701` | `0701_beam.py` | quasi-static viscoelastic | max displacement 50.2 → 76.1 mm at 1.0 s | 15 steps |
+| `0702` | `0702_brain.py` | quasi-static viscoelastic, brain | 13.7 → 15.1 mm at 0.15 s, tumor 8.1 mm | 3 steps |
 | `1101` | `1101_beam.py --headless` | interactive dynamic | 10 kHz linear; 8 Hz nonlinear | linear result unphysical on this beam |
 
 ### 3.1 Problems found while writing this chapter (2026-12-02)

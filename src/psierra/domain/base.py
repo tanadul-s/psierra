@@ -1,10 +1,24 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 import scipy.sparse as spsp
+
+from psierra.material.base import Material
+
+
+def check_history_names(given: Iterable[str], expected: Iterable[str]) -> None:
+    """Raises ValueError unless a checkpoint holds exactly the history variables that a domain expects."""
+    given, expected = set(given), set(expected)
+    missing, unknown = sorted(expected - given), sorted(given - expected)
+    if missing or unknown:
+        raise ValueError(
+            f"The history does not fit the materials of this domain: missing {missing}, unknown {unknown}. "
+            "To start from the displacement only, without history, use reset_state() and update_state()."
+        )
 
 
 class Domain(ABC):
@@ -42,9 +56,26 @@ class Domain(ABC):
         ...
 
     @property
+    def history_materials(self) -> list[Material]:
+        """The material objects of this domain that keep a history (e.g. viscoelastic), each once."""
+        return []
+
+    @property
     def has_material_history(self) -> bool:
-        """Whether the internal force depends on the material history, not only on u (e.g. viscoelastic)."""
-        return False
+        """Whether the internal force depends on the material history, not only on u."""
+        return bool(self.history_materials)
+
+    def get_history_variables(self) -> dict[str, np.ndarray]:
+        """Material history variables for checkpoints; empty for materials without history."""
+        return {}
+
+    def set_history_variables(self, vars: dict[str, np.ndarray]) -> None:
+        """
+        Restores the variables of ``get_history_variables``; ValueError if the names differ.
+
+        This default has nothing to restore, so it only refuses the history of another domain.
+        """
+        check_history_names(vars, self.get_history_variables())
 
     def compute_strain_energy(self) -> float:
         """

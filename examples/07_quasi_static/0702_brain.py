@@ -166,11 +166,11 @@ def run_brain_quasistatic(
     def load_schedule(t_cur: float) -> float:
         return min(1.0, t_cur / max(ramp_time, 1e-6))
 
-    history_disp: list[float] = []
+    held: list[tuple[float, float]] = []  # (time, max displacement) of the steps under full load
 
     def callback_step(step: int, t_cur: float, u_vec: np.ndarray) -> None:
-        u_mag = float(np.linalg.norm(u_vec.reshape(-1, 3), axis=1).max())
-        history_disp.append(u_mag)
+        if t_cur >= ramp_time - 1e-9:
+            held.append((t_cur, float(np.linalg.norm(u_vec.reshape(-1, 3), axis=1).max())))
 
     if verbose:
         console.print(f"  • Simulating quasi-static brain shift: [bold cyan]{case_tag}[/bold cyan] ({posture_desc})")
@@ -210,11 +210,8 @@ def run_brain_quasistatic(
     else:
         lesion_drift = 0.0
 
-    ramp_step = int(round(ramp_time / dt))
-    if 0 < ramp_step <= len(history_disp):
-        disp_ramp = history_disp[ramp_step - 1]
-    else:
-        disp_ramp = max_disp
+    # First step under full load; the adaptive steps need not end exactly at ramp_time
+    t_full_load, disp_ramp = held[0] if held else (res.time_history[-1], max_disp)
     creep_factor = max_disp / max(disp_ramp, 1e-9)
 
     out_file = run_out_dir / f"result.{fmt}"
@@ -223,6 +220,8 @@ def run_brain_quasistatic(
         "case": case_tag,
         "posture": posture_key.upper(),
         "steps": res.steps_completed,
+        "t_full_load_s": t_full_load,
+        "t_final_s": res.time_history[-1],
         "disp_ramp_mm": disp_ramp,
         "disp_final_mm": max_disp,
         "cortical_sag_mm": max_cort_sag,
@@ -311,8 +310,8 @@ def main() -> None:
         table.add_column("Observed Value", style="cyan")
         table.add_row("Surgical Posture", str(res["posture"]))
         table.add_row("Quasi-Static Increments", f"{res['steps']} steps (dt={args.dt:.3f} s)")
-        table.add_row("Post-Ramp Peak Sag", f"{res['disp_ramp_mm']:.4f} mm")
-        table.add_row("Relaxed Equilibrium Sag", f"{res['disp_final_mm']:.4f} mm")
+        table.add_row(f"Peak Sag at Full Load (t = {res['t_full_load_s']:.3f} s)", f"{res['disp_ramp_mm']:.4f} mm")
+        table.add_row(f"Peak Sag at the End (t = {res['t_final_s']:.3f} s)", f"{res['disp_final_mm']:.4f} mm")
         table.add_row("Cortical Surface Sag", f"{res['cortical_sag_mm']:.4f} mm")
         table.add_row("Deep Subcortical Tumor Drift", f"{res['tumor_drift_mm']:.4f} mm")
         table.add_row("Viscoelastic Creep Ratio", f"{res['creep_factor']:.3f}x")

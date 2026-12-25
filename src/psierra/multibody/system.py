@@ -16,8 +16,9 @@ import numpy as np
 import pyvista as pv
 import scipy.sparse as spsp
 
-from psierra.domain.base import Domain
+from psierra.domain.base import Domain, check_history_names
 from psierra.exchange.writer import SimulationWriter
+from psierra.material.base import Material
 
 
 class MultiBodySystem(Domain):
@@ -33,6 +34,9 @@ class MultiBodySystem(Domain):
     - Block-diagonal tangent stiffness matrix: K_tan = diag(K_1, K_2, ...).
     - Concatenated internal force vector: F_int = [F_int,1; F_int,2; ...].
     - Contact potentials registered with system.add_contact(SurfaceContact | ObstacleContact).
+    - Material history (viscoelastic bodies): time step, commit, revert, reset and checkpoint
+      variables of every body. The history is stored in the material object, so two bodies
+      cannot share a material that has one.
     - Transparent solver compatibility with NonlinearStaticAnalysis and NonlinearDynamicAnalysis.
     """
 
@@ -78,6 +82,16 @@ class MultiBodySystem(Domain):
 
         if not self._bodies:
             raise ValueError("MultiBodySystem requires at least one body domain.")
+
+        owners: dict[int, str] = {}  # material with history -> body
+        for name, body in zip(self._names, self._bodies, strict=True):
+            for mat in body.history_materials:
+                if id(mat) in owners:
+                    raise ValueError(
+                        f"Bodies '{owners[id(mat)]}' and '{name}' share one {type(mat).__name__} object, which "
+                        "stores the history of a single body: create one material per body."
+                    )
+                owners[id(mat)] = name
 
         self._n_bodies = len(self._bodies)
         self._contacts: list[Any] = list(contacts) if contacts is not None else []
@@ -280,6 +294,68 @@ class MultiBodySystem(Domain):
             body_v = self.v[sl] if v is not None else None
             body_a = self.a[sl] if a is not None else None
             body.update_state(u=body_u, v=body_v, a=body_a)
+
+    def reset_state(self) -> None:
+        """Resets displacement, velocity, acceleration and the material history of every body to zero."""
+        zeros = np.zeros(self._n_dofs, dtype=np.float64)
+        self.update_state(u=zeros, v=zeros, a=zeros)
+        for body in self._history_bodies.values():
+            body.reset_state()
+
+    # =========================================================================
+    # Material History
+    # =========================================================================
+
+    @property
+    def _history_bodies(self) -> dict[str, Domain]:
+        """Prefix of the checkpoint names -> body, for the bodies with a material history."""
+        return {f"body{i}_": body for i, body in enumerate(self._bodies) if body.has_material_history}
+
+    @property
+    def history_materials(self) -> list[Material]:
+        """The materials of all bodies that keep a history (e.g. viscoelastic)."""
+        return [mat for body in self._bodies for mat in body.history_materials]
+
+    def set_time_step(self, dt: float) -> None:
+        """Sets the active time increment for the materials of every body."""
+        for body in self._history_bodies.values():
+            body.set_time_step(dt)
+
+    def commit_state(self) -> None:
+        """Commits the material history of every body at the converged state."""
+        for body in self._history_bodies.values():
+            body.commit_state()
+
+    def revert_state(self) -> None:
+        """Returns the material history of every body to the last committed state."""
+        for body in self._history_bodies.values():
+            body.revert_state()
+
+    def get_history_variables(self) -> dict[str, np.ndarray]:
+        """History variables of every body, with the prefix ``body<index>_`` (e.g. ``body0_Q``)."""
+        return {
+            prefix + name: array
+            for prefix, body in self._history_bodies.items()
+            for name, array in body.get_history_variables().items()
+        }
+
+    def set_history_variables(self, vars: dict[str, np.ndarray]) -> None:
+        """
+        Restores the history variables of every body from a checkpoint.
+
+        Raises ValueError if the names differ from ``get_history_variables`` or an array has
+        another shape; the committed history of every body is then the one from before the call.
+        """
+        bodies = self._history_bodies
+        previous = {prefix: body.get_history_variables() for prefix, body in bodies.items()}
+        check_history_names(vars, (prefix + name for prefix, names in previous.items() for name in names))
+        try:
+            for prefix, body in bodies.items():
+                body.set_history_variables({k[len(prefix) :]: v for k, v in vars.items() if k.startswith(prefix)})
+        except ValueError:
+            for prefix, body in bodies.items():
+                body.set_history_variables(previous[prefix])
+            raise
 
     # =========================================================================
     # Global Matrix & Force Assembly

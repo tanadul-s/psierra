@@ -10,6 +10,7 @@ from psierra.domain.base import Domain
 from psierra.domain.shell import ShellDomain
 from psierra.domain.solid import SolidDomain
 from psierra.exchange.writer import SimulationWriter
+from psierra.material.base import Material
 from psierra.mesh.volumetric import VolumetricMesh
 from psierra.utility.assembly import (
     assemble_sparse_matrix,
@@ -49,12 +50,6 @@ class CoupledSolidShellDomain(Domain):
             raise ValueError(
                 "ShellDomain surface mesh must have 'node_indices' mapping surface nodes "
                 "to parent VolumetricMesh nodes (e.g. from vmesh.surface)."
-            )
-
-        if hasattr(self.shell_domain.material, "commit_state"):
-            raise ValueError(
-                f"Shell elements keep no material history, so {type(self.shell_domain.material).__name__} "
-                "cannot be used for the skin: give the shell an elastic material."
             )
 
         self._n_solid_nodes = self.solid_domain.mesh.n_nodes
@@ -167,12 +162,12 @@ class CoupledSolidShellDomain(Domain):
         self.update_state(u=zeros, v=zeros, a=zeros)
         self.solid_domain.reset_state()
 
-    # The history belongs to the solid; shell elements have none (see __init__).
+    # The history belongs to the solid; shell elements have none (see ShellDomain).
 
     @property
-    def has_material_history(self) -> bool:
-        """True if a material of the solid has a history to commit (e.g. viscoelastic)."""
-        return self.solid_domain.has_material_history
+    def history_materials(self) -> list[Material]:
+        """The materials of the solid that keep a history (e.g. viscoelastic)."""
+        return self.solid_domain.history_materials
 
     def set_time_step(self, dt: float) -> None:
         """Sets the active time increment for the materials of the solid."""
@@ -405,7 +400,11 @@ class CoupledSolidShellDomain(Domain):
         smooth_to_nodes : bool, default=False
             If True, projects cell stresses to nodal averages.
         include_cell_data : dict[str, np.ndarray] | None, default=None
-            Additional cell-wise attributes to attach.
+            Additional cell-wise attributes of the solid elements to attach.
+
+        The cell arrays of the solid (stresses, "Region", ``include_cell_data``) have no value on
+        the shell elements, which get NaN, or -1 in integer arrays. Use 'Domain ID' to tell
+        the two apart, not the value -1.
         """
         grid_solid = self.solid_domain.to_pyvista(
             factor=factor,
@@ -438,6 +437,16 @@ class CoupledSolidShellDomain(Domain):
         )
 
         unified_grid = pv.UnstructuredGrid(combined_cells, combined_types, grid_solid.points)
+
+        # Solid cell data; no value on the shell cells
+        for name, array in grid_solid.cell_data.items():
+            values = np.asarray(array)
+            if values.dtype.kind in "biu":
+                values, fill = values.astype(np.int64), -1
+            else:
+                fill = np.nan if values.dtype.kind == "f" else ""
+            shell_values = np.full((n_shell_cells, *values.shape[1:]), fill, dtype=values.dtype)
+            unified_grid.cell_data[name] = np.concatenate([values, shell_values])
 
         # Label domains for ParaView thresholding
         domain_id = np.concatenate(

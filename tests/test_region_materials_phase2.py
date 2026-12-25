@@ -1671,9 +1671,8 @@ class TestInputErrors:
     def test_shell_material_with_history(self) -> None:
         solid = region_domain(make_box(), Tet4TotalLagrangian, elastic_pair())
         skin = Viscoelastic(Hookean(elastic_parameters(E_BRAIN, 0.3)), PRONY_BRAIN)
-        shell = ShellDomain(solid.mesh.surface, skin, Shell3Linear(skin, thickness=1.0))
         with pytest.raises(ValueError, match="history"):
-            CoupledSolidShellDomain(solid, shell)
+            ShellDomain(solid.mesh.surface, skin, Shell3Linear(skin, thickness=1.0))
 
     def test_non_integer_region_array_with_mappings(self) -> None:
         mesh = make_box()

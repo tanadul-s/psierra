@@ -111,7 +111,7 @@ The buoyancy shortcut that takes `solid_density` is valid for a single density o
 - Each distinct material object is initialized, committed, reverted and reset once, even if two regions share it.
 - Arrays stay indexed by global element (since 2026-12-25 by material point, e · points_per_element + q), so nothing is renumbered. Each viscoelastic region therefore stores rows it never uses.
 - One material: checkpoint keys stay `Q`, `S0_prev`, so old files still load. Several: `region<tag>_Q`, and so on. A material shared by several regions is stored under its lowest tag. Missing or unknown region keys raise on load.
-- Settled in phase 2: "one material" means one material *object*, so `{0: m, 1: m}` keeps the plain keys. A checkpoint without any history raises for a domain with several materials with history, and region keys raise for a domain with one material. A refused checkpoint leaves the domain unchanged.
+- Settled in phase 2: "one material" means one material *object*, so `{0: m, 1: m}` keeps the plain keys. Since 2026-12-25 every domain needs exactly the names it writes itself, so a checkpoint without history raises for any domain with a viscoelastic material, and one with history raises for an elastic domain. A refused checkpoint leaves the domain unchanged.
 
 ### 4.2 Existing bugs in the same code (fixed 2026-12-25)
 Measured on a 48-element box on 2026-12-21. They affect single-material models too. The full suite passed with all three present; `tests/test_region_materials_phase1.py` now covers them.
@@ -135,7 +135,7 @@ Measured on a 48-element box on 2026-12-21. They affect single-material models t
 | Regions use different element classes, or a different number of quadrature points | `ValueError` |
 | Two regions share one element object | `ValueError`: `Tet4Fbar` caches data per region. Sharing a material is allowed |
 | Single material on a tagged mesh | Allowed; `__repr__` shows that all regions share it |
-| `CoupledSolidShellDomain` whose shell material has a history (added in phase 2) | `ValueError`: shell elements keep no history. Before, the skin was silently elastic; with the forwarded time step, a material object shared with the solid would also have scaled the shell stiffness by η(Δt) |
+| `ShellDomain` whose material has a history (added in phase 2 for the coupled domain, moved here the same day) | `ValueError`: shell elements keep no history. Before, the skin was silently elastic; with the forwarded time step, a material object shared with the solid would also have scaled the shell stiffness by η(Δt) |
 | "Region" array with non-integer values | `ValueError` from `mesh.regions` |
 | `domain.material` or `domain.element` with several regions | `ValueError` pointing to `materials` / `element_at` |
 

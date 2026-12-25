@@ -71,12 +71,12 @@ Fixed 2026-12-25 (`tests/test_material_history_and_fbar_stress.py`, 134 tests): 
 
 Fixed 2026-12-25 (`tests/test_viscoelastic_dynamics.py`): generalized-α committed the viscoelastic history at the midpoint, so the reported stress lagged by α_f Δt (first order). It is now committed at $t_{n+1}$ (second order); `0501 --material viscoelastic` moves by 0.01 mm. Fixed with it: an initial strain acts at once (Δt = 0) instead of being spread over the first step; Rayleigh damping uses the instantaneous stiffness; a raised force error restores the history; `InteractiveDynamicSimulation.reset()` clears the history and its linear mode rejects viscoelastic materials; the linear stiffness of `Tet4Fbar` no longer uses or changes the history.
 
+Fixed 2026-12-25, second round (`tests/test_quasi_static_time_and_multibody_history.py`): `QuasiStaticAnalysis` ends at `initial_time` + duration (it stopped early with `initial_time` > 0 or after a cutback, and overshot when steps grew, always with `converged=True`); `MultiBodySystem` forwards time step, commit, revert, reset and history; a checkpoint must hold exactly the history the materials expect; the `.vtu` of `CoupledSolidShellDomain` carries the solid cell data; `ShellDomain` refuses materials with history.
+
 Open:
 
-- [ ] **`MultiBodySystem` and the reduced dynamic solver** (`hyperreduction/dynamic.py`) never pass the time step to the material or commit its history, so a viscoelastic body responds elastically without a warning (creep ratio 1.0001 instead of 1.464, measured 2026-12-25). `CoupledSolidShellDomain` had the same gap, fixed in region materials phase 2. A fix must also forward `has_material_history` (without it, generalized-α would advance the history by only (1 − α_f) Δt per step).
-- [ ] **`QuasiStaticAnalysis(initial_time=t0)`** stops too early: `total_duration` leaves out t0 but is compared with absolute time (`analysis/quasi_static.py`). With t0 = 0.02, dt = 0.005 and 6 steps it does 2 steps and reports convergence; with 4 steps it raises `UnboundLocalError`.
-- [ ] **A viscoelastic domain with one material accepts a checkpoint without history** and keeps its old history (several materials raise).
-- [ ] **`CoupledSolidShellDomain.to_pyvista(include_stresses=True)`** drops the stresses and `Region`, so the default `.vtu` has neither. `save_solid_state` keeps them.
+- [ ] **`MultiBodySystem.to_pyvista` merges coincident nodes of bodies that touch** (`merge` in `multibody/system.py`): two unit cubes sharing a face export 12 nodes instead of 16, and the displacement of one body replaces that of the other on that face. `system.mesh` uses the same grid.
+- [ ] **The reduced dynamic solver** (`hyperreduction/dynamic.py`) never passes the time step to the material or commits its history, so a viscoelastic model responds elastically without a warning. A fix must evaluate the midpoint force with (1 − α_f) Δt and commit at $t_{n+1}$, as `NonlinearDynamicAnalysis` does.
 - [ ] **ECSW and DEIM with viscoelastic materials** are untested. Training passes no element index, so it now raises once a time step is set (before, every element used the history of element 0).
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 

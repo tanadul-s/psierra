@@ -29,6 +29,8 @@ class ShellDomain(Domain):
     Degrees of Freedom per Node (6 DOFs):
       [u_x, u_y, u_z, theta_x, theta_y, theta_z]
     Total DOFs: 6 * N_nodes.
+
+    Shell elements keep no material history, so a material with one (viscoelastic) raises ValueError.
     """
 
     def __init__(
@@ -37,6 +39,11 @@ class ShellDomain(Domain):
         material: Material,
         element: Element,
     ) -> None:
+        if hasattr(material, "commit_state"):
+            raise ValueError(
+                f"Shell elements keep no material history, so {type(material).__name__} would respond "
+                "elastically: give the shell an elastic material."
+            )
         self.mesh = mesh
         self.material = material
         self.element = element

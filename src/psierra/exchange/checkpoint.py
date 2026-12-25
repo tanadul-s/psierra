@@ -245,7 +245,7 @@ class SimulationCheckpoint:
         u = domain.u.copy()
         v = domain.v.copy()
         a = domain.a.copy()
-        hist_vars = domain.get_history_variables() if hasattr(domain, "get_history_variables") else {}
+        hist_vars = domain.get_history_variables()
         return cls(
             step=step,
             time=time,
@@ -261,11 +261,17 @@ class SimulationCheckpoint:
     def apply_to_domain(self, domain: Domain) -> None:
         """
         Applies this checkpoint's state (displacements, velocities, accelerations, and internal history)
-        to a physical Domain.
+        to a physical Domain. Raises ValueError, and leaves the domain unchanged, if the number of DOFs
+        differs or the history does not fit the materials, e.g. a checkpoint of an elastic run for a
+        viscoelastic domain.
         """
-        # History first: it raises if it does not fit the domain, which then keeps its state
-        if hasattr(domain, "set_history_variables"):
-            domain.set_history_variables(self.history_variables)
+        for name, values in (("u", self.u), ("v", self.v), ("a", self.a)):
+            if np.shape(values) != (domain.n_dofs,):
+                raise ValueError(
+                    f"The checkpoint is from another domain: '{name}' has shape {np.shape(values)}, "
+                    f"expected ({domain.n_dofs},)."
+                )
+        domain.set_history_variables(self.history_variables)  # raises, without changes, if it does not fit
         domain.update_state(u=self.u, v=self.v, a=self.a)
 
         if hasattr(domain, "set_time_step"):

@@ -113,11 +113,12 @@ class QuasiStaticAnalysis(Analysis):
         f_ext : np.ndarray or callable (t) -> np.ndarray, optional
             External load vector or time-dependent callable.
         total_time : float, default=1.0
-            Total simulation physical duration in seconds.
+            Simulated duration in seconds (> 0), counted from ``initial_time``.
         dt : float, default=0.05
-            Default physical time increment in seconds.
+            Default physical time increment in seconds (> 0). Without adaptive stepping,
+            total_time / dt is rounded to a whole number of steps.
         time_steps : Sequence of float, optional
-            Explicit list of time steps dt to execute sequentially.
+            Explicit list of time steps dt to execute sequentially; replaces total_time and dt.
         load_schedule : callable (t) -> float, optional
             Scalar load multiplier function applied to static f_ext.
         contact : ContactPotential or Sequence, optional
@@ -129,7 +130,10 @@ class QuasiStaticAnalysis(Analysis):
         nr_tol : float, default=1e-4
             tol_r: ||R_free|| <= tol_r * max(||f_ext||, ||f_int||, ||f_c||).
         adaptive_stepping : bool, default=False
-            Enable automatic time step cutback on divergence.
+            Cut the time step when Newton fails, and grow it after easy steps. The run ends
+            exactly at initial_time + total_time (or + the sum of ``time_steps``): the last
+            step is shortened, and steps are added after a cutback. After an easy step the next
+            one is gamma_grow times the last one, also if ``time_steps`` lists another value.
         dt_min : float, default=1e-5
             Minimum allowable time step under adaptive cutback.
         dt_max : float, optional
@@ -142,6 +146,7 @@ class QuasiStaticAnalysis(Analysis):
         verbose : bool, default=True
         writer : SimulationWriter, optional
         initial_time : float, default=0.0
+            Time at the start, e.g. of a restart; loads and constraints get absolute times.
         nr_displacement_tol : float, default=1e-6
             With contact also ||du||_inf <= tol * h̄.
         friction_lag_tol, friction_lag_iterations :
@@ -153,6 +158,22 @@ class QuasiStaticAnalysis(Analysis):
         QuasiStaticResult
         """
         t0_wall = time.perf_counter()
+
+        # Time step list
+        if not np.all(np.isfinite([initial_time, total_time, dt, *(time_steps if time_steps is not None else ())])):
+            raise ValueError("initial_time, total_time, dt and time_steps must be finite.")
+        if time_steps is not None:
+            target_dts = [float(s) for s in time_steps]
+        elif dt > 0.0 and total_time > 0.0:
+            target_dts = [float(dt)] * max(1, int(round(total_time / dt)))
+        else:
+            raise ValueError(f"total_time and dt must be positive, got {total_time} and {dt}.")
+        if not target_dts or min(target_dts) <= 0.0:
+            raise ValueError(f"time_steps must hold at least one step and only positive steps, got {target_dts}.")
+        total_duration = float(sum(target_dts)) if time_steps is not None else float(total_time)
+        t_end = float(initial_time) + total_duration
+        # Round-off of the summed steps: it grows with the size of t and the number of steps
+        time_tolerance = 1e-9 * min(target_dts) + len(target_dts) * float(np.spacing(abs(t_end)))
 
         # 1. Contact potentials and Newton solver
         if contact is None:
@@ -196,6 +217,14 @@ class QuasiStaticAnalysis(Analysis):
         else:
             f_ext_base = np.zeros(self.domain.n_dofs, dtype=np.float64)
 
+        def load_at(t: float) -> np.ndarray:
+            """External load vector at time t."""
+            if callable(f_ext):
+                return f_ext(t)
+            if load_schedule is not None:
+                return float(load_schedule(t)) * f_ext_base
+            return f_ext_base.copy()
+
         # 4. Simulation Writer Initialization
         created_internal_writer = False
         save_dir = Path(save_directory) if save_directory is not None else None
@@ -217,15 +246,6 @@ class QuasiStaticAnalysis(Analysis):
 
             if writer is not None:
                 writer.add_timestep(time=initial_time, domain=self.domain, step_index=0)
-
-        # 5. Build time step list
-        if time_steps is not None:
-            target_dts = [float(s) for s in time_steps]
-            total_duration = float(sum(target_dts))
-        else:
-            n_planned_steps = max(1, int(round(total_time / dt)))
-            target_dts = [float(dt)] * n_planned_steps
-            total_duration = float(total_time)
 
         max_dt_allowed = float(dt_max) if dt_max is not None else 2.0 * float(dt)
 
@@ -249,8 +269,11 @@ class QuasiStaticAnalysis(Analysis):
         f_int_accepted: np.ndarray | None = None  # internal force and load of the last accepted step
         f_ext_accepted: np.ndarray | None = None
 
-        while current_time < total_duration - 1e-12 and step_idx < len(target_dts):
-            dt_step = target_dts[step_idx]
+        dt_next = target_dts[0]
+        while current_time < t_end - time_tolerance if adaptive_stepping else step_idx < len(target_dts):
+            dt_step = dt_next
+            if adaptive_stepping and current_time + dt_step > t_end - time_tolerance:
+                dt_step = t_end - current_time
             step_converged = False
 
             while not step_converged:
@@ -282,12 +305,7 @@ class QuasiStaticAnalysis(Analysis):
                     target_p = np.asarray(u_p, dtype=np.float64)
 
                 # Compute external load for this step
-                if callable(f_ext):
-                    f_step = f_ext(t_target)
-                elif load_schedule is not None:
-                    f_step = float(load_schedule(t_target)) * f_ext_base
-                else:
-                    f_step = f_ext_base.copy()
+                f_step = load_at(t_target)
 
                 if verbose:
                     print(
@@ -338,13 +356,12 @@ class QuasiStaticAnalysis(Analysis):
                             step_index=steps_completed,
                         )
 
-                    # Dynamic growth under adaptive stepping
-                    if adaptive_stepping and total_nr_iters <= 4:
-                        next_dt = min(max_dt_allowed, dt_step * gamma_grow)
-                        if step_idx + 1 < len(target_dts):
-                            target_dts[step_idx + 1] = next_dt
-
+                    # Next step: growth under adaptive stepping, else the planned one
                     step_idx += 1
+                    if adaptive_stepping and total_nr_iters <= 4:
+                        dt_next = min(max_dt_allowed, dt_step * gamma_grow)
+                    elif step_idx < len(target_dts):
+                        dt_next = target_dts[step_idx]
                 else:
                     # Step failed: cutback or terminate
                     if hasattr(self.domain, "revert_state"):
@@ -370,10 +387,13 @@ class QuasiStaticAnalysis(Analysis):
         # Reactions of the last accepted step, with the force of its Newton solve: evaluating
         # it again after commit_state would start another step of a history-dependent material.
         self.domain.update_state(u=u_current)
-        if f_int_accepted is None:  # no accepted step: force of the start state
-            f_int_accepted, f_ext_accepted = self.domain.assemble_internal_force_vector(), f_step
-            if hasattr(self.domain, "revert_state"):
+        if f_int_accepted is None:  # no accepted step: force and load of the start state
+            if self.domain.has_material_history:
+                self.domain.set_time_step(0.0)  # no relaxation since the last commit
+            f_int_accepted, f_ext_accepted = self.domain.assemble_internal_force_vector(), load_at(current_time)
+            if self.domain.has_material_history:
                 self.domain.revert_state()
+                self.domain.set_time_step(dt_step)
         x_final = np.asarray(self.domain.current_nodes, dtype=np.float64)
         contact_gradient = np.zeros(self.domain.n_dofs, dtype=np.float64)
         for c in contact_list:

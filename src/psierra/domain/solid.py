@@ -9,7 +9,7 @@ import numpy as np
 import pyvista as pv
 import scipy.sparse as spsp
 
-from psierra.domain.base import Domain
+from psierra.domain.base import Domain, check_history_names
 from psierra.element.base import Element
 from psierra.material.base import Material
 from psierra.mesh.surface import SurfaceMesh
@@ -262,9 +262,9 @@ class SolidDomain(Domain):
                 mat.reset_state()
 
     @property
-    def has_material_history(self) -> bool:
-        """True if any material has a history to commit (e.g. viscoelastic)."""
-        return any(hasattr(mat, "commit_state") for _, mat in self._history_owners)
+    def history_materials(self) -> list[Material]:
+        """The material objects that keep a history (e.g. viscoelastic), each once."""
+        return [mat for _, mat in self._history_owners if hasattr(mat, "commit_state")]
 
     def set_time_step(self, dt: float) -> None:
         """Sets the active time increment for rate- and history-dependent materials."""
@@ -303,19 +303,11 @@ class SolidDomain(Domain):
         """
         Restores material history variables from a checkpoint.
 
-        Raises ValueError if the checkpoint was written with other regions (missing or
-        unknown ``region<tag>_`` names) or if an array has another shape. The committed history of
-        every region is then the one from before the call.
+        ``vars`` must have exactly the names of ``get_history_variables`` (none for elastic
+        materials) and arrays of the same shape, otherwise ValueError: the checkpoint is from
+        other materials or regions. The committed history is then the one from before the call.
         """
-        if len(self._history_owners) > 1:
-            expected = set(self.get_history_variables())
-            missing, unknown = sorted(expected - set(vars)), sorted(set(vars) - expected)
-        else:
-            missing, unknown = [], sorted(name for name in vars if name.startswith("region"))
-        if missing or unknown:
-            raise ValueError(
-                f"The history does not fit the regions of this domain: missing {missing}, unknown {unknown}."
-            )
+        check_history_names(vars, self.get_history_variables())
         owners = [(prefix, mat) for prefix, mat in self._history_owners if hasattr(mat, "set_history_variables")]
         previous = [mat.get_history_variables() for _, mat in owners]
         try:
@@ -635,6 +627,9 @@ class SolidDomain(Domain):
         # Smooth cell data to nodal point data for beautiful rainbow contours
         if smooth_to_nodes:
             grid = grid.cell_data_to_point_data()
+            if "Region" in self.mesh.cell_data:  # a tag, not a field to average
+                del grid.point_data["Region"]
+                grid.cell_data["Region"] = self.mesh.cell_data["Region"]
 
         return grid
 

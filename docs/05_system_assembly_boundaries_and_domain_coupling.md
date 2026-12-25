@@ -179,7 +179,7 @@ This guarantees:
 - Symmetric, positive-definite global tangent stiffness matrices.
 - Direct solution using standard sparse direct SuperLU factorization via `LinearStaticAnalysis`.
 
-$\boldsymbol{K}_{\text{solid}}$ and $\boldsymbol{M}_{\text{solid}}$ are those of the `SolidDomain`, so regions with their own materials (§1.3) work unchanged. The time step and the material history are passed on to the solid. Shell elements keep no history, so a viscoelastic shell material raises `ValueError`.
+$\boldsymbol{K}_{\text{solid}}$ and $\boldsymbol{M}_{\text{solid}}$ are those of the `SolidDomain`, so regions with their own materials (§1.3) work unchanged. The time step and the material history are passed on to the solid. Shell elements keep no history, so [`ShellDomain`](../src/psierra/domain/shell.py) raises `ValueError` for a viscoelastic material.
 
 ### 4.3 Unified Domain Labeling & ParaView Thresholding
 Instead of forcing users to export and manage separate solid and shell `.vtu` files, `CoupledSolidShellDomain` exports a **single unified `.vtu` mesh** containing both heterogeneous element types (`VTK_TETRA` and `VTK_TRIANGLE`):
@@ -188,6 +188,7 @@ Instead of forcing users to export and manage separate solid and shell `.vtu` fi
   - `Domain ID = 0`: Solid continuum elements.
   - `Domain ID = 1`: Shell skin elements.
   - `Domain Name`: `"Solid"` or `"Shell"`.
+  - The cell data of the solid (stresses with `include_stresses=True`, `Region`) is included. It has no value on the shell elements, which get NaN, or −1 in integer arrays.
 - **ParaView Workflow**:
   - Open `beam_coupled.vtu`.
   - Apply the **Threshold** filter on `Domain ID`:
@@ -221,6 +222,8 @@ For a multi-body system the DOF offset of body $i$ is the cumulative sum of the 
 ### 5.2 Registering contact in a `MultiBodySystem`
 
 [`MultiBodySystem.add_contact`](../src/psierra/multibody/system.py#L228) accepts a built `SurfaceContact` or `ObstacleContact` and raises `ValueError` if its `n_dofs` differs from the system's. Analyses use `system.contacts` when no `contact=` argument is passed. A single `SurfaceContact` over several surfaces replaces the old pair registry: pair exclusion is topological (a vertex never pairs with its own faces or edges), so no master/slave roles, normal thresholds or exclusion rings exist.
+
+The system also passes the time step and the commit, revert and reset of the material history to every body, so viscoelastic bodies relax inside it. Its checkpoint names are those of the bodies with the prefix `body<index>_`. The history is stored in the material object: two bodies that share one with history raise `ValueError`.
 
 ### 5.3 What changed with respect to earlier versions of this chapter
 
