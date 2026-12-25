@@ -39,6 +39,7 @@
 # ------------------------------------------------------------------------------
 0401    # 0401_beam.py (Finite-strain beam bending: TL, UL, CR, SVK, Tet4/Tet10, F-bar)
 0402    # 0402_brain.py (Nonlinear static brain gravity sag across surgical postures)
+0403    # 0403_brain_tumor.py (Brain with a stiffer tumor, one material per region, against a homogeneous brain)
 
 # ------------------------------------------------------------------------------
 # 05_nonlinear_dynamic: Large-Deformation Dynamic Integration

@@ -146,7 +146,7 @@ flowchart TD
 - Walkthroughs with results measured on 2026-12-02 (mm–g–s units):
   - `02_linear_static` (`0201`–`0203`): linear cantilever (Tet4 vs Tet10 vs Timoshenko), Shell3/Shell6 plate, solid beam with a shell skin.
   - `03_linear_dynamic` (`0301`, `0302`): sudden gravity on the beam and the MRI brain.
-  - `04_nonlinear_static` (`0401`, `0402`): kinematic formulations (TL = UL; open issues with CR, SVK, F-bar) and static brain shift.
+  - `04_nonlinear_static` (`0401`–`0403`): kinematic formulations (TL = UL; SVK limit point), static brain shift, brain with a stiffer tumor (one material per region).
   - `05_nonlinear_dynamic` (`0501`, `0502`): formulations, integrators and materials; dynamic brain shift.
   - `06_dynamic_relaxation` (`0601`, `0602`) and `07_quasi_static` (`0701`, `0702`): DR vs Newton, burr-hole brain shift, viscoelastic creep.
   - `1101`: interactive cantilever (linear engine > 1 kHz; nonlinear 8 Hz).

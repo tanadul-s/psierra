@@ -54,6 +54,7 @@ python examples/03_linear_dynamic/0301_beam.py
 # Nonlinear static large deflection (Saint Venant-Kirchhoff, Total/Updated Lagrangian, Corotational)
 python examples/04_nonlinear_static/0401_beam.py
 python examples/04_nonlinear_static/0402_brain.py
+python examples/04_nonlinear_static/0403_brain_tumor.py  # one material per region
 
 # Nonlinear dynamic transient vibration & brain shift
 python examples/05_nonlinear_dynamic/0501_beam.py

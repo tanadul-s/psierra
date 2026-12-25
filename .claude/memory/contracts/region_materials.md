@@ -1,6 +1,6 @@
 # Contract: One Material per Region
 
-Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phases 2 and 3 on the same day; phase 4 is not started, and the user starts it. D5 is open and is only needed for phase 4.
+Status: **APPROVED** by the user on 2026-12-21 (decisions D1–D4, §7). Phase 1 was implemented on 2026-12-25; phases 2, 3 and 4 on the same day. D5 was settled on 2026-12-25 (§7).
 Scope: `src/psierra/domain/`, `mesh/volumetric.py`, `element/tet4_fbar.py`, `hyperreduction/`, `inverse/stress_free.py`.
 
 ---
@@ -182,4 +182,4 @@ D1–D4 approved on 2026-12-21.
 | D2 | F-bar at the interface | Average inside each region only |
 | D3 | Single material on a tagged mesh | Allow it |
 | D4 | The three bugs | Fix them first, as phase 1 |
-| D5 | Tumor stiffness and density in example 0403 | **Open.** Needed from the user, with a source; the library gets no default |
+| D5 | Tumor stiffness and density in example 0403 | **Settled 2026-12-25** by the user's rule: use the estimate of 10x the brain only if the literature agrees, otherwise the literature. It does not agree, so E_tumor = 3 E_brain (brain-shift models, e.g. SlicerCBM 2023; measured ratios 1.6–4.5, Chauvet et al. 2016), same ν, ρ = 1040e-6 g/mm³. Sources in the docstring of example 0403; the library has no default |

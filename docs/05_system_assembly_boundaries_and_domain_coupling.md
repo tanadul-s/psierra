@@ -62,6 +62,8 @@ All regions use the same element class. A tag without a material, a material wit
 
 The reduced models (ECSW, DEIM, [Chapter 09, §1.2](09_energy_conserving_hyper_reduction_ecsw.md)) and the stress-free solver ([Chapter 10, §3.2](10_inverse_fem_and_parameter_identification.md)) accept such a domain unchanged.
 
+Example: [`0403_brain_tumor.py`](../examples/04_nonlinear_static/0403_brain_tumor.py) meshes a segmented brain with its tumor, gives the tumor its own stiffness, and compares the result with a homogeneous brain on the same mesh (setup and results in [Chapter 07, §2.8](07_simulation_tutorials_and_verification.md)).
+
 #### Physical Meaning of the Interface
 - Regions share the nodes of their interface: the displacement is continuous, and no sliding or debonding is possible.
 - Equilibrium makes the traction $\boldsymbol{P}\boldsymbol{N}$ continuous in the weak sense. Strain and the other stress components **jump**, so do not average cell stresses to the nodes across an interface (`smooth_to_nodes=True` does).
