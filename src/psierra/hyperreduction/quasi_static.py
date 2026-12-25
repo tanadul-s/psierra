@@ -16,6 +16,7 @@ import scipy.linalg as spla
 
 from psierra.hyperreduction.dynamic import HyperReducedSolverStats, compute_current_internal_force
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.elements import compute_reference_force
 
 
 class HyperReducedQuasiStaticSolver:
@@ -80,12 +81,14 @@ class HyperReducedQuasiStaticSolver:
         self.last_res_norm = 0.0
         self.last_rel_res = 1.0
         self.model.reset_state()
+        self.model.prescribed_factor = 1.0
 
     def step(
         self,
         dt: float,
         f_ext_r: np.ndarray | None = None,
         verbose: bool = False,
+        prescribed_factor: float = 1.0,
     ) -> np.ndarray:
         """
         Advances the hyper-reduced quasi-static equilibrium by one physical time increment dt.
@@ -98,11 +101,16 @@ class HyperReducedQuasiStaticSolver:
             Target external load vector in reduced coordinates. If None, uses model.f_r_base.
         verbose : bool, default=False
             Print iteration residuals.
+        prescribed_factor : float, default=1.0
+            Factor lambda on the prescribed displacements of the model at the end of the step.
 
         Returns:
         --------
         u_r : np.ndarray of shape (r,)
             Converged reduced displacement coordinates.
+
+        If the step fails (no convergence, or an inverted element), u_r, lambda and the material history
+        go back to the start of the step and the error is raised.
         """
         t_start = time.perf_counter()
         if dt <= 0.0:
@@ -113,9 +121,32 @@ class HyperReducedQuasiStaticSolver:
         f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.model.f_r_base
         if f_target.size != self.r:
             raise ValueError(f"Target load size ({f_target.size}) must match reduced dimension ({self.r}).")
-        f_ref_norm = max(float(np.linalg.norm(f_target)), 1.0)
 
-        u_r_prev = self.u_r.copy()
+        u_r_prev, factor_prev = self.u_r.copy(), self.model.prescribed_factor
+        self.model.prescribed_factor = float(prescribed_factor)
+        try:
+            n_iters = self._iterate(f_target, verbose)
+        except Exception:
+            self.model.revert_state()
+            self.u_r[:] = u_r_prev
+            self.model.prescribed_factor = factor_prev
+            raise
+
+        # Commit history state
+        self.model.commit_state()
+
+        t_elapsed = time.perf_counter() - t_start
+        self._total_step_time += t_elapsed
+        self.wall_time += t_elapsed
+        self.steps_completed += 1
+        self.sim_time += self.dt
+        self.total_nr_iterations += n_iters
+
+        return self.u_r
+
+    def _iterate(self, f_target: np.ndarray, verbose: bool) -> int:
+        """Newton iterations on ``u_r`` at the load f_target; returns their number, raises if not converged."""
+        f_ref_norm = compute_reference_force(self.model, f_target)
         converged = False
         n_iters = 0
 
@@ -139,7 +170,7 @@ class HyperReducedQuasiStaticSolver:
 
             if verbose:
                 print(
-                    f"  [Quasi-Static Step {self.steps_completed + 1} (t={self.sim_time + dt:.4f}s) | Iter {it:2d}] "
+                    f"  [Quasi-Static Step {self.steps_completed + 1} (t={self.sim_time + self.dt:.4f}s) | Iter {it:2d}] "
                     f"||r_r|| = {res_norm:.3e} | Rel = {rel_res:.3e}"
                 )
 
@@ -156,24 +187,11 @@ class HyperReducedQuasiStaticSolver:
             self.u_r += delta_u_r
 
         if not converged:
-            self.model.revert_state()
-            self.u_r[:] = u_r_prev
             raise RuntimeError(
                 f"Hyper-reduced quasi-static step did not converge within {self.max_iter} iterations "
                 f"(rel_res = {self.last_rel_res:.3e} > tol {self.tol:.1e})."
             )
-
-        # Commit history state
-        self.model.commit_state()
-
-        t_elapsed = time.perf_counter() - t_start
-        self._total_step_time += t_elapsed
-        self.wall_time += t_elapsed
-        self.steps_completed += 1
-        self.sim_time += self.dt
-        self.total_nr_iterations += n_iters
-
-        return self.u_r
+        return n_iters
 
     def solve(
         self,
@@ -199,7 +217,8 @@ class HyperReducedQuasiStaticSolver:
         f_ext_r : np.ndarray or Callable(t) -> np.ndarray, optional
             Reduced external force vector or time-dependent callable.
         load_schedule : Callable(t) -> float, optional
-            Scalar load multiplier function over time (e.g. ramp or hold).
+            Scalar multiplier over time (e.g. ramp or hold) of the load and of the prescribed
+            displacements, as in ``QuasiStaticAnalysis``.
         verbose : bool, default=False
             Print iteration telemetry.
         callback : Callable(step, t, u_r) -> None, optional
@@ -231,10 +250,12 @@ class HyperReducedQuasiStaticSolver:
             else:
                 f_step = self.model.f_r_base.copy()
 
+            factor = 1.0
             if load_schedule is not None:
-                f_step = float(load_schedule(t_current)) * f_step
+                factor = float(load_schedule(t_current))
+                f_step = factor * f_step
 
-            self.step(dt=step_dt, f_ext_r=f_step, verbose=verbose)
+            self.step(dt=step_dt, f_ext_r=f_step, verbose=verbose, prescribed_factor=factor)
 
             if callback is not None:
                 callback(step_idx + 1, self.sim_time, self.u_r)
@@ -250,7 +271,11 @@ class HyperReducedQuasiStaticSolver:
         return self.model.reconstruct_surface_displacement(self.u_r)
 
     def get_stats(self) -> HyperReducedSolverStats:
-        """Returns execution performance and convergence telemetry."""
+        """
+        Returns execution performance and convergence telemetry.
+
+        ``strain_energy`` is 0.5 * u_r^T * f_r_int, without the work of the reactions at moved boundaries.
+        """
         avg_ms = (self._total_step_time / self.steps_completed) * 1000.0 if self.steps_completed > 0 else 0.0
         eff_hz = 1000.0 / avg_ms if avg_ms > 0.0 else 0.0
         avg_nr = self.total_nr_iterations / self.steps_completed if self.steps_completed > 0 else 0.0

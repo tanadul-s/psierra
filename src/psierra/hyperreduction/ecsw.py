@@ -209,7 +209,9 @@ class ECSWTrainingMatrix:
         snapshots : np.ndarray of shape (n_dofs, m) or list of (n_dofs,) vectors
             Displacement snapshot field vectors.
         free_dofs : np.ndarray, optional
-            Free unconstrained degrees of freedom. If None, assumes full domain DOFs.
+            Free unconstrained degrees of freedom. The basis rows of the other DOFs are taken as 0, as
+            in the reduced models. Needed if the snapshots contain a non-zero prescribed motion; if
+            None, all DOFs count as free.
         include_stiffness : bool, default=False
             If True, augments the training matrix with the upper-triangular entries of
             the linear stiffness projection Phi_e^T * K_{0, e} * Phi_e (Farhat et al. 2014,
@@ -253,6 +255,9 @@ class ECSWTrainingMatrix:
 
         r = basis.n_modes
         Phi = basis.basis_matrix  # (n_dofs, r)
+        if free_dofs is not None:  # as in the models: no modal part at prescribed DOFs
+            Phi = np.zeros_like(basis.basis_matrix)
+            Phi[free_dofs, :] = basis.basis_matrix[free_dofs, :]
         is_coupled = hasattr(domain, "solid_domain") and hasattr(domain, "shell_domain")
 
         if is_coupled:

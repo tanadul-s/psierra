@@ -12,6 +12,7 @@ import numpy as np
 import scipy.linalg as spla
 
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.elements import compute_reference_force
 
 
 class HyperReducedStaticSolver:
@@ -24,6 +25,15 @@ class HyperReducedStaticSolver:
     Because the system is reduced to r dimensions (r << n) and evaluated on a sparse
     cubature sub-mesh of elements (|RID| << N_e), each iteration takes < 0.05 ms,
     converging in 2-5 iterations without assembling full-order sparse matrices.
+
+    The increments ramp the load and the prescribed displacements together, as in
+    ``NonlinearStaticAnalysis``. An increment that does not reach the tolerance is still accepted for
+    materials without history, but ``last_converged`` is False then.
+
+    Materials with history (viscoelastic): every increment advances the history by the time step that is
+    set on the model (``model.set_time_step``; without one the response is instantaneous) and commits it.
+    An increment that does not converge raises RuntimeError. After any error ``u_r`` and the prescribed
+    factor are those of the last converged increment.
     """
 
     def __init__(
@@ -41,7 +51,7 @@ class HyperReducedStaticSolver:
         max_iter : int, default=25
             Maximum Newton-Raphson iterations per load step.
         tol : float, default=1e-6
-            Relative residual convergence tolerance ||r_r|| / max(||f_r_ext||, 1).
+            Relative residual convergence tolerance ||r_r|| / max(||f_r_ext||, prescribed force, 1), see ``compute_reference_force``.
         contact : ReducedObstacleContact or Sequence, optional
             Active contact operators enforcing non-penetration constraints.
         """
@@ -59,6 +69,8 @@ class HyperReducedStaticSolver:
 
         # State in reduced coordinates
         self.u_r = np.zeros(self.r, dtype=np.float64)
+        self._has_history = getattr(model, "has_material_history", False)
+        self.last_converged = True  # False if an increment of the last solve did not reach the tolerance
 
     def solve(
         self,
@@ -88,45 +100,65 @@ class HyperReducedStaticSolver:
             raise ValueError(f"Target load size ({f_target.size}) must match reduced dimension ({self.r}).")
 
         n_inc = max(1, int(n_increments))
+        self.last_converged = True
 
         for inc in range(1, n_inc + 1):
             factor = float(inc) / float(n_inc)
             f_inc = factor * f_target
-            f_ref_norm = max(float(np.linalg.norm(f_inc)), 1.0)
-
-            for it in range(1, self.max_iter + 1):
-                f_r_int, K_r_t = self.model.compute_forces_and_stiffness(self.u_r)
-
-                f_r_c = np.zeros(self.r, dtype=np.float64)
-                K_r_c = np.zeros((self.r, self.r), dtype=np.float64)
-                for c in self.contacts:
-                    fc, kc = c.compute_reduced_forces_and_stiffness(self.u_r)
-                    f_r_c += fc
-                    K_r_c += kc
-
-                residual = f_r_int - f_inc - f_r_c
-                res_norm = float(np.linalg.norm(residual))
-                rel_res = res_norm / f_ref_norm
-
-                if verbose:
-                    print(f"  [Increment {inc}/{n_inc} | Iter {it:2d}] ||r_r|| = {res_norm:.3e} | Rel = {rel_res:.3e}")
-
-                if rel_res <= self.tol:
-                    break
-
-                K_total = K_r_t + K_r_c
-                # Dense r x r linear solve: K_total * delta_u_r = -residual
-                try:
-                    delta_u_r = spla.solve(K_total, -residual, assume_a="sym")
-                except Exception:
-                    delta_u_r = spla.solve(K_total, -residual)
-
-                self.u_r += delta_u_r
-            else:
-                if verbose:
-                    print(f"  ⚠️ Warning: Increment {inc} reached max iterations ({self.max_iter}).")
+            u_r_prev, factor_prev = self.u_r.copy(), getattr(self.model, "prescribed_factor", 1.0)
+            self.model.prescribed_factor = factor
+            try:
+                converged = self._iterate(f_inc, f"{inc}/{n_inc}", verbose)
+                if self._has_history and not converged:
+                    raise RuntimeError(f"Increment {inc}/{n_inc} did not converge within {self.max_iter} iterations.")
+            except Exception:
+                self.last_converged = False
+                self.u_r[:] = u_r_prev
+                self.model.prescribed_factor = factor_prev
+                if self._has_history:
+                    self.model.revert_state()
+                raise
+            self.last_converged &= converged
+            if self._has_history:
+                self.model.commit_state()
 
         return self.u_r
+
+    def _iterate(self, f_inc: np.ndarray, label: str, verbose: bool) -> bool:
+        """Newton iterations on ``u_r`` at the load f_inc; returns whether the tolerance was reached."""
+        f_ref_norm = compute_reference_force(self.model, f_inc)
+        for it in range(1, self.max_iter + 1):
+            f_r_int, K_r_t = self.model.compute_forces_and_stiffness(self.u_r)
+
+            f_r_c = np.zeros(self.r, dtype=np.float64)
+            K_r_c = np.zeros((self.r, self.r), dtype=np.float64)
+            for c in self.contacts:
+                fc, kc = c.compute_reduced_forces_and_stiffness(self.u_r)
+                f_r_c += fc
+                K_r_c += kc
+
+            residual = f_r_int - f_inc - f_r_c
+            res_norm = float(np.linalg.norm(residual))
+            rel_res = res_norm / f_ref_norm
+
+            if verbose:
+                print(f"  [Increment {label} | Iter {it:2d}] ||r_r|| = {res_norm:.3e} | Rel = {rel_res:.3e}")
+
+            if rel_res <= self.tol:
+                return True
+
+            K_total = K_r_t + K_r_c
+            # Dense r x r linear solve: K_total * delta_u_r = -residual
+            try:
+                delta_u_r = spla.solve(K_total, -residual, assume_a="sym")
+            except Exception:
+                delta_u_r = spla.solve(K_total, -residual)
+
+            self.u_r += delta_u_r
+
+        if verbose:
+            print(f"  ⚠️ Warning: Increment {label} reached max iterations ({self.max_iter}).")
+        return False
 
     def reconstruct_displacement(self) -> np.ndarray:
         """Reconstructs full volumetric 3D displacement u in R^n_dofs."""

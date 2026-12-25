@@ -16,7 +16,7 @@ import numpy as np
 import scipy.linalg as spla
 
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
-from psierra.hyperreduction.elements import instantaneous_response
+from psierra.hyperreduction.elements import compute_reference_force, instantaneous_response
 
 
 @dataclass
@@ -67,6 +67,8 @@ class HyperReducedDynamicSolver:
         K_eff_r = (1 - alpha_m) * a0 * M_r + (1 - alpha_f) * a1 * C_r + (1 - alpha_f) * K_r_t(u_r_mid)
         R_dyn   = f_r_ext - M_r * a_r_mid - C_r * v_r_mid - f_r_int(u_r_mid)
 
+    Prescribed displacements are constant and act in full from the start, as in ``NonlinearDynamicAnalysis``.
+
     Materials with history (viscoelastic), as in ``NonlinearDynamicAnalysis``: the balance holds at
     t_n + (1 - alpha_f) dt, so f_r_int(u_r_mid) advances the history by (1 - alpha_f) dt from the state
     committed at t_n. After the iterations the force is evaluated once more at u_{n+1} with the full dt
@@ -101,7 +103,7 @@ class HyperReducedDynamicSolver:
         nr_max_iter : int, default=10
             Maximum Newton-Raphson iterations per time step.
         nr_tol : float, default=1e-4
-            Relative dynamic residual tolerance ||R_dyn|| / max(||f_ext||, 1).
+            Relative dynamic residual tolerance ||R_dyn|| / max(||f_ext||, prescribed force, 1), see ``compute_reference_force``.
         contact : ReducedObstacleContact or Sequence, optional
             Active contact operators enforcing non-penetration constraints.
         """
@@ -163,10 +165,11 @@ class HyperReducedDynamicSolver:
 
     def _init_equilibrium_acceleration(self) -> None:
         """
-        Solves initial acceleration satisfying dynamic equilibrium at t=0.
+        Solves initial acceleration satisfying dynamic equilibrium at t=0, with the prescribed displacements in full.
 
         A strain that is not in the material history yet acts instantaneously (dt = 0).
         """
+        self.model.prescribed_factor = 1.0  # an earlier run on this model may have left another factor
         f_total = self.model.f_r_base + self._f_perturbation_r
         if self._has_history:
             self.model.set_time_step(0.0)
@@ -229,12 +232,12 @@ class HyperReducedDynamicSolver:
         else:
             f_total = self.model.f_r_base + self._f_perturbation_r
 
-        f_ref_norm = max(float(np.linalg.norm(f_total)), 1.0)
+        f_ref_norm = compute_reference_force(self.model, f_total)
 
         # 1. Newmark Predictor: estimate u_{n+1}^{(0)}, a_{n+1}^{(0)}, v_{n+1}^{(0)}
         u_next = self.u_r.copy()
         a_next = -self.a2 * self.v_r - self.a3 * self.a_r
-        v_next = self.v_r + self.dt * (1.0 - self.gamma) * self.a_r
+        v_next = self.v_r + self.dt * ((1.0 - self.gamma) * self.a_r + self.gamma * a_next)
 
         # Constant linear parts of K_eff_r
         K_eff_const = (1.0 - self.alpha_m) * self.a0 * self.model.M_r + (1.0 - self.alpha_f) * self.a1 * self.model.C_r
@@ -321,7 +324,12 @@ class HyperReducedDynamicSolver:
         return float(0.5 * self.v_r.T @ (self.model.M_r @ self.v_r))
 
     def compute_strain_energy(self) -> float:
-        """0.5 * u_r^T * f_r_int(u_r): the strain energy of a linear elastic model, an estimate for others."""
+        """
+        0.5 * u_r^T * f_r_int(u_r): the strain energy of a linear elastic model, an estimate for others.
+
+        The work of the reactions at moved boundaries (u_p != 0) is NOT included: the reduced models do
+        not compute the reactions.
+        """
         f_int = compute_current_internal_force(self.model, self.u_r)
         return float(0.5 * self.u_r.T @ f_int)
 

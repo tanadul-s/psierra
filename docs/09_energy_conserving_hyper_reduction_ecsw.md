@@ -32,6 +32,10 @@ where $\boldsymbol{K}_{t, e} = \frac{\partial \boldsymbol{f}_{\text{int}, e}}{\p
 
 **Several materials.** With one material per region ([Chapter 05, §1.3](05_system_assembly_boundaries_and_domain_coupling.md)) each $\boldsymbol{f}_{\text{int}, e}$ uses the material of its region, in the training as well as online (`domain.element_at(e)`). The method does not change: the regions only decide which law an element follows. The same holds for DEIM.
 
+**Prescribed displacements.** Non-zero Dirichlet values $\boldsymbol{u}_p$ move the elements directly:
+$$\boldsymbol{u}_e = \boldsymbol{\Phi}_e \boldsymbol{u}_r + \lambda\, \boldsymbol{u}_{p,e}$$
+The rows of $\boldsymbol{\Phi}$ at prescribed DOFs are taken as zero, so that the motion is not counted twice and $\boldsymbol{f}_{r, \text{int}}$ contains no reaction forces. $\lambda$ is `model.prescribed_factor`: 1 by default, ramped by the static solver and by `load_schedule` of the quasi-static solver. A new dynamic or relaxation run starts with $\lambda = 1$. The reported strain energy $\tfrac12 \boldsymbol{u}_r^T\boldsymbol{f}_{r,\text{int}}$ leaves out the work of the reactions at a moved boundary. A constant load $-\boldsymbol{K}_{fp}\boldsymbol{u}_p$, as in the linear model of [Chapter 08](08_model_order_reduction_pod_galerkin.md), would be exact only for linear elements. If the snapshots contain such a motion, pass `free_dofs` to the training, which then uses the same zero rows. DEIM treats $\boldsymbol{u}_p$ in the same way; its force snapshots must contain the motion.
+
 **Local elements only.** Both ECSW and DEIM need $\boldsymbol{f}_{\text{int}, e}$ to depend on $\boldsymbol{u}_e$ alone. `Tet4Fbar` averages $J$ over neighbouring elements, so its force is not a sum of such terms and the reduced models raise `ValueError` for it ([`check_elements_are_local`](../src/psierra/hyperreduction/elements.py)).
 
 ---
@@ -87,6 +91,10 @@ $$\boldsymbol{K}_{r, t}(\boldsymbol{u}_r^{(k)}) \Delta \boldsymbol{u}_r = -(\bol
 $$\boldsymbol{u}_r^{(k+1)} = \boldsymbol{u}_r^{(k)} + \Delta \boldsymbol{u}_r$$
 Because $r \approx 5$, the linear system is solved via dense Cholesky in nanoseconds. Implemented in [`HyperReducedStaticSolver`](../src/psierra/hyperreduction/static.py).
 
+With `n_increments` $= n$, increment $i$ uses the load $\tfrac{i}{n}\boldsymbol{f}_{r,\text{ext}}$ and $\lambda = \tfrac{i}{n}$. The residual is relative to $\max(\|\boldsymbol{f}_{r,\text{ext}}\|, \lambda\|\boldsymbol{\Phi}_f^T \boldsymbol{K}_{fp}\boldsymbol{u}_p\|, 1)$ (`compute_reference_force`). There is no line search, so a large $\boldsymbol{u}_p$ needs several increments. `last_converged` is False if an increment did not reach the tolerance.
+
+For viscoelastic materials each converged increment advances and commits the history with the time step set on the model (`model.set_time_step`; without one the response is instantaneous). An increment that does not converge raises `RuntimeError`. A converged `relax` call of [`HyperReducedDynamicRelaxationSolver`](../src/psierra/hyperreduction/dynamic_relaxation.py) counts as one such increment. After an error, the static and quasi-static solvers return to the last converged state: $\boldsymbol{u}_r$, $\lambda$ and the history.
+
 ### 2.2 Nonlinear Dynamics (Generalized-$\alpha$ on $\mathbb{R}^r$)
 Solves the second-order nonlinear equations of motion:
 $$\boldsymbol{M}_r \ddot{\boldsymbol{u}}_r + \boldsymbol{C}_r \dot{\boldsymbol{u}}_r + \boldsymbol{f}_{r, \text{int}}(\boldsymbol{u}_r) = \boldsymbol{f}_{r, \text{ext}}(t)$$
@@ -111,7 +119,7 @@ A step that does not reach the Newton tolerance within `nr_max_iter` iterations 
 | **Training Matrix** | `ECSWTrainingMatrix` | [`psierra/hyperreduction/ecsw.py`](../src/psierra/hyperreduction/ecsw.py) | Assembles virtual work snapshot matrix $\boldsymbol{A} \in \mathbb{R}^{(m \cdot r) \times N_e}$ and target vector $\boldsymbol{b}$. |
 | **NNLS Optimizer** | `ECSWOptimizer` | [`psierra/hyperreduction/ecsw.py`](../src/psierra/hyperreduction/ecsw.py) | Greedy active-set selection with zero-weight pruning and `get_or_compute` auto-caching. |
 | **Hyper-Model** | `HyperReducedECSWModel` | [`psierra/hyperreduction/ecsw_model.py`](../src/psierra/hyperreduction/ecsw_model.py) | Pre-caches element sub-bases $\boldsymbol{\Phi}_e$ and evaluates $\boldsymbol{f}_{r, \text{int}}$ and $\boldsymbol{K}_{r, t}$. |
-| **Element Access** | `check_elements_are_local`, `compute_element_force_and_tangent`, `instantaneous_response` | [`psierra/hyperreduction/elements.py`](../src/psierra/hyperreduction/elements.py) | Shared by ECSW and DEIM: refuses non-local elements; evaluates one element with its own history; instantaneous moduli for $\boldsymbol{C}_r$. |
+| **Element Access** | `check_elements_are_local`, `compute_element_force_and_tangent`, `instantaneous_response`, `compute_reference_force` | [`psierra/hyperreduction/elements.py`](../src/psierra/hyperreduction/elements.py) | Shared by ECSW and DEIM: refuses non-local elements; evaluates one element with its own history; instantaneous moduli for $\boldsymbol{C}_r$; force scale of the residual. |
 | **Static Solver** | `HyperReducedStaticSolver` | [`psierra/hyperreduction/static.py`](../src/psierra/hyperreduction/static.py) | Dense $r \times r$ Newton-Raphson static equilibrium solver with load increments. |
 | **Dynamic Solver** | `HyperReducedDynamicSolver` | [`psierra/hyperreduction/dynamic.py`](../src/psierra/hyperreduction/dynamic.py) | Real-time Generalized-$\alpha$ dynamic integration with interactive impulse handling. |
 

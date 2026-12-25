@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import numpy as np
 
@@ -57,3 +58,15 @@ def instantaneous_response(domain: Domain) -> Iterator[None]:
     finally:
         for material, dt in active:
             material.set_time_step(dt)
+
+
+def compute_reference_force(model: Any, f_ext_r: np.ndarray) -> float:
+    """
+    Force scale of the relative residual: max(||f_ext_r||, lambda ||Phi_f^T K_fp u_p||, 1).
+
+    The second term is the force of the prescribed displacements in the linear model
+    (``model.f_r_prescribed``), so that a problem without external load has a scale too.
+    """
+    f_prescribed = getattr(model, "f_r_prescribed", None)
+    scale = 0.0 if f_prescribed is None else abs(model.prescribed_factor) * float(np.linalg.norm(f_prescribed))
+    return max(float(np.linalg.norm(f_ext_r)), scale, 1.0)

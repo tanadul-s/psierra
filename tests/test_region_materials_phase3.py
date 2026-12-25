@@ -571,7 +571,7 @@ class TestReducedDynamics:
 
     @pytest.mark.parametrize("dt", [None, 0.0, 0.2])
     def test_linear_operators_are_instantaneous(self, kind: str, dt: float | None) -> None:
-        """K_r_0, C_r and the lifting of prescribed values equal those of the elastic materials (Prony g_0 = 1)."""
+        """K_r_0, C_r and the linear force of prescribed values equal those of the elastic materials (Prony g_0 = 1)."""
         case, elastic = Viscous(Tet4TotalLagrangian, viscoelastic_pair), Viscous(Tet4TotalLagrangian, elastic_pair)
         if dt is not None:
             case.domain.set_time_step(dt)
@@ -587,8 +587,9 @@ class TestReducedDynamics:
         Phi = basis.basis_matrix
         assert relative_error(model.K_r_0, Phi.T @ K @ Phi) < 1e-12
         assert relative_error(model.C_r, Phi.T @ (2.0 * M + 0.01 * K) @ Phi) < 1e-12
-        lifted = case.f_ext[free] - K[np.ix_(free, fixed)] @ np.full(len(fixed), 0.3)
-        assert relative_error(model.f_r_base, Phi[free].T @ lifted) < 1e-12
+        assert relative_error(model.f_r_base, Phi[free].T @ case.f_ext[free]) < 1e-12
+        prescribed = -K[np.ix_(free, fixed)] @ np.full(len(fixed), 0.3)
+        assert relative_error(model.f_r_prescribed, Phi[free].T @ prescribed) < 1e-12
         assert [mat.dt for mat in case.domain.history_materials] == [dt, dt]
 
     def test_reading_energies_changes_nothing(self, kind: str) -> None:

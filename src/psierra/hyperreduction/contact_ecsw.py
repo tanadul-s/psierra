@@ -186,6 +186,7 @@ class ContactAwareECSWTrainingMatrix:
         alpha_c: float | None = None,
         include_stiffness: bool = False,
         stiffness_weight: float | None = None,
+        free_dofs: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, dict]:
         """
         Builds the joint continuum-contact training matrix A_joint and target vector b_joint.
@@ -211,6 +212,8 @@ class ContactAwareECSWTrainingMatrix:
             Whether to augment the training matrix with the initial linear stiffness projection.
         stiffness_weight : float, optional
             Multiplier for stiffness augmentation block scaling.
+        free_dofs : np.ndarray, optional
+            As in ``ECSWTrainingMatrix.build``: basis rows of the other DOFs are taken as 0.
 
         Returns:
         --------
@@ -246,6 +249,9 @@ class ContactAwareECSWTrainingMatrix:
         form_list = [domain.element_at(e) for e in range(n_elems)]
         dofs_per_node = domain.dofs_per_node
         Phi = basis.basis_matrix
+        if free_dofs is not None:  # as in the models: no modal part at prescribed DOFs
+            Phi = np.zeros_like(basis.basis_matrix)
+            Phi[free_dofs, :] = basis.basis_matrix[free_dofs, :]
 
         # 1. Precompute elemental DOFs and elemental modal sub-bases Phi_e
         elem_dofs_list: list[np.ndarray] = []

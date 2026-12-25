@@ -14,6 +14,7 @@ from typing import Any, Literal
 import numpy as np
 
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
+from psierra.hyperreduction.elements import compute_reference_force
 
 
 @dataclass
@@ -48,6 +49,12 @@ class HyperReducedDynamicRelaxationSolver:
     - Gerschgorin diagonal mass scaling guaranteeing CFL numerical stability for explicit time-stepping.
     - Provides both incremental pseudo-stepping (step) for real-time visualization of the relaxation path
       and multi-step relaxation (relax) to converge directly to static equilibrium.
+
+    Materials with history (viscoelastic): the pseudo-steps are iterations, not physical time. They all
+    start from the last committed history and use the time step set on the model (``model.set_time_step``;
+    without one the response is instantaneous). A ``relax`` call that converges commits the history once,
+    so each converged call is one time increment, as an increment of ``HyperReducedStaticSolver``.
+    ``step`` alone never commits. The prescribed displacements act in full from the first pseudo-step.
     """
 
     def __init__(
@@ -76,7 +83,8 @@ class HyperReducedDynamicRelaxationSolver:
         viscous_damping : float, optional
             Mass-proportional damping factor (used when damping_type='viscous').
         tol : float, default=1e-5
-            Relative residual convergence tolerance ||R_r|| / max(||f_r_ext||, 1.0).
+            Relative residual convergence tolerance ||R_r|| / max(||f_r_ext||, prescribed force, 1), see
+            ``compute_reference_force``.
         max_steps : int, default=500
             Maximum relaxation steps per solve.
         min_steps : int, default=5
@@ -86,6 +94,7 @@ class HyperReducedDynamicRelaxationSolver:
         """
         self.model = model
         self.r = model.n_modes
+        self._has_history = getattr(model, "has_material_history", False)
         self.dt = float(dt)
         self.damping_type = damping_type.lower()
         if self.damping_type not in ("kinetic", "viscous"):
@@ -107,6 +116,8 @@ class HyperReducedDynamicRelaxationSolver:
         self.u_r = np.zeros(self.r, dtype=np.float64)
         self.v_half_r = np.zeros(self.r, dtype=np.float64)
         self.a_r = np.zeros(self.r, dtype=np.float64)
+
+        self._f_int = np.zeros(self.r, dtype=np.float64)  # internal force of the last step
 
         # Fictitious diagonal mass setup
         self._setup_fictitious_mass()
@@ -131,7 +142,12 @@ class HyperReducedDynamicRelaxationSolver:
 
     def _setup_fictitious_mass(self) -> None:
         """Computes explicit Gerschgorin-scaled fictitious diagonal mass on R^r."""
-        _, K0_r = self.model.compute_forces_and_stiffness(np.zeros(self.r))
+        # At rest: without the prescribed displacements, which could invert elements at u_r = 0
+        self.model.prescribed_factor = 0.0
+        try:
+            _, K0_r = self.model.compute_forces_and_stiffness(np.zeros(self.r))
+        finally:
+            self.model.prescribed_factor = 1.0
         K_tot = np.abs(K0_r)
         for c in self.contacts:
             # Penalty contact is inactive at u_r = 0; bound its stiffness with every vertex in contact.
@@ -148,7 +164,7 @@ class HyperReducedDynamicRelaxationSolver:
         self.inv_m = 1.0 / self.m_diag
 
     def reset_state(self) -> None:
-        """Resets kinematic state, contact history, and relaxation statistics."""
+        """Resets kinematic state, material history, and relaxation statistics."""
         self.u_r.fill(0.0)
         self.v_half_r.fill(0.0)
         self.a_r.fill(0.0)
@@ -161,6 +177,10 @@ class HyperReducedDynamicRelaxationSolver:
         self.last_relax_steps = 0
         self.wall_time = 0.0
         self._total_step_time = 0.0
+        self._f_int.fill(0.0)
+        self.model.prescribed_factor = 1.0
+        if self._has_history:
+            self.model.reset_state()
 
     def step(self, f_ext_r: np.ndarray | None = None) -> np.ndarray:
         """
@@ -179,7 +199,7 @@ class HyperReducedDynamicRelaxationSolver:
         t_start = time.perf_counter()
 
         f_total = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.model.f_r_base
-        f_ref_norm = max(float(np.linalg.norm(f_total)), 1.0)
+        f_ref_norm = compute_reference_force(self.model, f_total)
 
         # 1. Update displacement: u^{n+1} = u^n + dt * v^{n+1/2}
         u_prev = self.u_r.copy()
@@ -239,6 +259,7 @@ class HyperReducedDynamicRelaxationSolver:
                 for c in self.contacts:
                     fc, _ = c.compute_reduced_forces_and_stiffness(self.u_r, np.zeros(self.r))
                     f_c_pk += fc
+                f_int = f_int_pk
                 residual = f_total + f_c_pk - f_int_pk
                 a_next = self.inv_m * residual
                 res_norm = float(np.linalg.norm(residual))
@@ -259,6 +280,7 @@ class HyperReducedDynamicRelaxationSolver:
             self.v_half_r[:] = self.c1 * self.v_half_r + self.c2 * a_next
             self.a_r[:] = a_next
 
+        self._f_int[:] = f_int
         self.converged = rel_res <= self.tol
         t_elapsed = time.perf_counter() - t_start
         self._total_step_time += t_elapsed
@@ -303,6 +325,8 @@ class HyperReducedDynamicRelaxationSolver:
             self.last_relax_steps += 1
             if self.last_relax_steps >= min_s and self.last_rel_res <= target_tol:
                 self.converged = True
+                if self._has_history:
+                    self.model.commit_state()  # the last evaluation was at u_r
                 break
 
         return self.u_r
@@ -320,7 +344,14 @@ class HyperReducedDynamicRelaxationSolver:
         return float(0.5 * np.sum(self.m_diag * (self.v_half_r**2)))
 
     def compute_strain_energy(self) -> float:
-        """Approximates instantaneous elastic strain energy."""
+        """
+        0.5 * u_r^T * f_r_int(u_r): the strain energy of a linear elastic model, an estimate for others.
+
+        The work of the reactions at moved boundaries (u_p != 0) is NOT included: the reduced models do
+        not compute the reactions.
+        """
+        if self._has_history:  # evaluating again after a commit would start another time step
+            return float(0.5 * self.u_r.T @ self._f_int)
         f_int, _ = self.model.compute_forces_and_stiffness(self.u_r)
         return float(0.5 * self.u_r.T @ f_int)
 

@@ -37,6 +37,7 @@ class _CachedElementDEIM:
     coords: np.ndarray
     Phi_e: np.ndarray  # (n_elem_dofs, r)
     elem_form: Element
+    u_p: np.ndarray  # (n_elem_dofs,) prescribed displacements, 0 at free DOFs
     dofs_per_node: int = 3
     is_shell: bool = False
     # Scatter mapping from elemental DOFs to sampled DOFs (0..m_p - 1)
@@ -64,6 +65,11 @@ class HyperReducedDEIMModel:
     where the online projection operator:
         E_DEIM = Phi_f^T * Psi_f * (P^T * Psi_f)^(-1) in R^(r x m_p)
     is computed ONCE offline.
+
+    Non-zero Dirichlet values u_p move the elements directly: u = Phi_f u_r on the free DOFs and
+    lambda u_p on the prescribed ones, with lambda = ``prescribed_factor`` (1 unless a solver ramps it).
+    Like the material history, it belongs to the run of one solver at a time.
+    They need force snapshots taken with the same boundary motion.
 
     Key Features:
     -------------
@@ -130,8 +136,13 @@ class HyperReducedDEIMModel:
             self.prescribed_dofs = np.array([], dtype=np.int64)
             self.prescribed_values = np.array([], dtype=np.float64)
 
-        # 2. Extract displacement modal basis for free DOFs
+        # 2. Modal basis on the free DOFs. Prescribed DOFs take lambda u_p and no modal part, so their rows are 0
         self.Phi_f = basis.basis_matrix[self.free_dofs, :]  # (n_free, r)
+        self._Phi = np.array(basis.basis_matrix, dtype=np.float64)  # (n_dofs, r)
+        self._Phi[self.prescribed_dofs, :] = 0.0
+        self._u_p = np.zeros(domain.n_dofs, dtype=np.float64)
+        self._u_p[self.prescribed_dofs] = self.prescribed_values
+        self.prescribed_factor = 1.0  # lambda, set by the solvers that ramp or schedule u_p
 
         # 3. Project Consistent Mass Matrix: M_r = Phi_f^T * M_ff * Phi_f
         M_global = domain.assemble_mass_matrix()
@@ -149,16 +160,14 @@ class HyperReducedDEIMModel:
         self.C_r = self.damping.alpha * self.M_r + self.damping.beta * self.K_r_0
         self.C_r = 0.5 * (self.C_r + self.C_r.T)
 
-        # 5. Base External Load: f_r_base = Phi_f^T * (f_ext_f - K_lin_fp * u_p)
+        # 5. Base External Load: f_r_base = Phi_f^T * f_ext_f
         if f_ext_base is not None:
             f_ext_arr = np.asarray(f_ext_base, dtype=np.float64).ravel()
-            f_ext_f = f_ext_arr[self.free_dofs]
-            if len(self.prescribed_dofs) > 0 and np.any(self.prescribed_values != 0.0):
-                K_fp = K_lin_global[self.free_dofs, :][:, self.prescribed_dofs]
-                f_ext_f = f_ext_f - K_fp @ self.prescribed_values
-            self.f_r_base = (self.Phi_f.T @ f_ext_f).astype(np.float64)
+            self.f_r_base = (self.Phi_f.T @ f_ext_arr[self.free_dofs]).astype(np.float64)
         else:
             self.f_r_base = np.zeros(self.r, dtype=np.float64)
+        # The prescribed displacements act through the elements; their linear force only scales the residual
+        self.f_r_prescribed = -self.Phi_f.T @ (K_lin_global @ self._u_p)[self.free_dofs]
 
         # 6. Adapt DEIM basis to free DOFs and compute E_DEIM
         if deim_basis.basis.shape[0] == len(self.free_dofs):
@@ -238,11 +247,14 @@ class HyperReducedDEIMModel:
                 self.surface_basis = None
         else:
             self.surface_basis = None
+        if self.surface_basis is not None:
+            rows = self.surface_basis.surface_dofs
+            self.surface_basis = SurfacePODBasis(surface_dofs=rows, basis=self._Phi[rows, :])
 
     def _build_mesh_cache(self) -> None:
         """Identifies elements touching sampled DOFs and precomputes scatter indices."""
         is_coupled = hasattr(self.domain, "solid_domain") and hasattr(self.domain, "shell_domain")
-        Phi_full = self.basis.basis_matrix
+        Phi_full = self._Phi
 
         # Fast lookup mapping: global DOF -> sample index (0..m_p - 1)
         dof_to_sample: dict[int, int] = {int(gdof): idx for idx, gdof in enumerate(self.sampled_global_dofs)}
@@ -288,6 +300,7 @@ class HyperReducedDEIMModel:
                             coords=coords,
                             Phi_e=Phi_e,
                             elem_form=self.domain.solid_domain.element_at(e),
+                            u_p=self._u_p[edofs],
                             dofs_per_node=3,
                             is_shell=False,
                             local_dof_indices=np.array(local_indices, dtype=np.int64),
@@ -318,6 +331,7 @@ class HyperReducedDEIMModel:
                             coords=coords,
                             Phi_e=Phi_e,
                             elem_form=self.domain.shell_domain.element_at(s_idx),
+                            u_p=self._u_p[edofs],
                             dofs_per_node=6,
                             is_shell=True,
                             local_dof_indices=np.array(local_indices, dtype=np.int64),
@@ -365,6 +379,7 @@ class HyperReducedDEIMModel:
                             coords=coords,
                             Phi_e=Phi_e,
                             elem_form=self.domain.element_at(e),
+                            u_p=self._u_p[edofs],
                             dofs_per_node=dofs_per_node,
                             is_shell=False,
                             local_dof_indices=np.array(local_indices, dtype=np.int64),
@@ -409,8 +424,11 @@ class HyperReducedDEIMModel:
         Evaluates the hyper-reduced nonlinear internal force vector and tangent
         stiffness matrix using DEIM:
 
-            f_r_int(u_r) = E_DEIM * f_sample(Phi * u_r)
+            f_r_int(u_r) = E_DEIM * f_sample(Phi * u_r + lambda * u_p)
             K_r_t(u_r)   = E_DEIM * (P^T * K_t * Phi)
+
+        u_p are the prescribed displacements and lambda = ``prescribed_factor``; Phi is zero at
+        prescribed DOFs.
 
         Parameters:
         -----------
@@ -434,8 +452,8 @@ class HyperReducedDEIMModel:
             coords = entry.coords
             dpn = entry.dofs_per_node
 
-            # Local element displacement: u_elem = Phi_e * u_r
-            u_elem_flat = Phi_e @ u_r_vec
+            # Local element displacement: u_elem = Phi_e * u_r + lambda * u_p,e
+            u_elem_flat = Phi_e @ u_r_vec + self.prescribed_factor * entry.u_p
             u_elem_nodes = u_elem_flat.reshape(-1, dpn)
 
             # Compute elemental nonlinear tangent stiffness and internal force
@@ -472,7 +490,7 @@ class HyperReducedDEIMModel:
         u_full = np.zeros(self.domain.n_dofs, dtype=np.float64)
 
         if len(self.prescribed_dofs) > 0:
-            u_full[self.prescribed_dofs] = self.prescribed_values
+            u_full[self.prescribed_dofs] = self.prescribed_factor * self.prescribed_values
 
         u_full[self.free_dofs] = self.Phi_f @ u_r_vec
         return u_full
@@ -481,7 +499,11 @@ class HyperReducedDEIMModel:
         """Reconstructs 3D boundary surface displacement vectors in microseconds."""
         if self.surface_basis is None:
             raise RuntimeError("Surface basis is not initialized. Provide surface_nodes at construction.")
-        return self.surface_basis.reconstruct_surface_displacement(u_r)
+        displacement = self.surface_basis.reconstruct_surface_displacement(u_r)
+        u_p = self._u_p[self.surface_basis.surface_dofs]
+        if u_p.any():
+            displacement += self.prescribed_factor * u_p.reshape(-1, 3)
+        return displacement
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:
         """Projects a full-order external load vector onto the reduced subspace."""

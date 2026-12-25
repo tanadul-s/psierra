@@ -104,7 +104,8 @@ class ReducedObstacleContact:
 
     def reconstruct_surface_positions(self, u_r: np.ndarray) -> np.ndarray:
         """Current surface vertex positions x_s (n_s, 3) [L]."""
-        u = self.Phi_s @ np.asarray(u_r, dtype=np.float64).ravel() + self.u_p_s
+        factor = getattr(self.model, "prescribed_factor", 1.0)  # ramped by the static and quasi-static solvers
+        u = self.Phi_s @ np.asarray(u_r, dtype=np.float64).ravel() + factor * self.u_p_s
         return self.reference_positions + u.reshape(-1, 3)
 
     def compute_reduced_forces_and_stiffness(

@@ -37,6 +37,7 @@ class _CachedElementECSW:
     coords: np.ndarray  # (n_elem_nodes, 3) reference coordinates
     Phi_e: np.ndarray  # (n_elem_dofs, r) element modal sub-basis
     elem_form: Element
+    u_p: np.ndarray  # (n_elem_dofs,) prescribed displacements, 0 at free DOFs
     dofs_per_node: int = 3
     is_shell: bool = False
 
@@ -50,6 +51,7 @@ class _ElementBatchECSW:
     elem_indices: np.ndarray  # (p,)
     weights: np.ndarray  # (p,)
     Phi: np.ndarray  # (p, n_elem_dofs, r) element modal sub-bases
+    u_p: np.ndarray | None  # (p, n_elem_dofs) prescribed displacements, None if all are 0
     dofs_per_node: int
 
 
@@ -77,6 +79,10 @@ class HyperReducedECSWModel:
 
     Evaluates the projected nonlinear equations of motion in generalized coordinates u_r in R^r:
         M_r * a_r + C_r * v_r + f_r_int(u_r) = f_r(t)
+
+    Non-zero Dirichlet values u_p move the elements directly: u = Phi_f u_r on the free DOFs and
+    lambda u_p on the prescribed ones, with lambda = ``prescribed_factor`` (1 unless a solver ramps it).
+    Like the material history, it belongs to the run of one solver at a time.
 
     Key Features:
     -------------
@@ -140,8 +146,13 @@ class HyperReducedECSWModel:
             self.prescribed_dofs = np.array([], dtype=np.int64)
             self.prescribed_values = np.array([], dtype=np.float64)
 
-        # 2. Extract modal basis for free DOFs
+        # 2. Modal basis on the free DOFs. Prescribed DOFs take lambda u_p and no modal part, so their rows are 0
         self.Phi_f = basis.basis_matrix[self.free_dofs, :]  # (n_free, r)
+        self._Phi = np.array(basis.basis_matrix, dtype=np.float64)  # (n_dofs, r)
+        self._Phi[self.prescribed_dofs, :] = 0.0
+        self._u_p = np.zeros(domain.n_dofs, dtype=np.float64)
+        self._u_p[self.prescribed_dofs] = self.prescribed_values
+        self.prescribed_factor = 1.0  # lambda, set by the solvers that ramp or schedule u_p
 
         # 3. Project Consistent Mass Matrix: M_r = Phi_f^T * M_ff * Phi_f (in R^{r x r})
         M_global = domain.assemble_mass_matrix()
@@ -159,21 +170,19 @@ class HyperReducedECSWModel:
         self.C_r = self.damping.alpha * self.M_r + self.damping.beta * self.K_r_0
         self.C_r = 0.5 * (self.C_r + self.C_r.T)
 
-        # 5. Base External Load in Reduced Coordinates: f_r_base = Phi_f^T * (f_ext_f - K_lin_fp * u_p)
+        # 5. Base External Load in Reduced Coordinates: f_r_base = Phi_f^T * f_ext_f
         if f_ext_base is not None:
             f_ext_arr = np.asarray(f_ext_base, dtype=np.float64).ravel()
-            f_ext_f = f_ext_arr[self.free_dofs]
-            if len(self.prescribed_dofs) > 0 and np.any(self.prescribed_values != 0.0):
-                K_fp = K_lin_global[self.free_dofs, :][:, self.prescribed_dofs]
-                f_ext_f = f_ext_f - K_fp @ self.prescribed_values
-            self.f_r_base = (self.Phi_f.T @ f_ext_f).astype(np.float64)
+            self.f_r_base = (self.Phi_f.T @ f_ext_arr[self.free_dofs]).astype(np.float64)
         else:
             self.f_r_base = np.zeros(self.r, dtype=np.float64)
+        # The prescribed displacements act through the elements; their linear force only scales the residual
+        self.f_r_prescribed = -self.Phi_f.T @ (K_lin_global @ self._u_p)[self.free_dofs]
 
         # 6. Pre-cache Element Modal Sub-Bases for the Reduced Integration Domain (RID)
         self._cached_elements: list[_CachedElementECSW] = []
         is_coupled = hasattr(domain, "solid_domain") and hasattr(domain, "shell_domain")
-        Phi_full = basis.basis_matrix
+        Phi_full = self._Phi
 
         if is_coupled:
             n_solid_elems = domain.solid_domain.mesh.n_elements
@@ -199,6 +208,7 @@ class HyperReducedECSWModel:
                             coords=coords,
                             Phi_e=Phi_e,
                             elem_form=domain.solid_domain.element_at(e_int),
+                            u_p=self._u_p[edofs],
                             dofs_per_node=3,
                             is_shell=False,
                         )
@@ -218,6 +228,7 @@ class HyperReducedECSWModel:
                             coords=coords,
                             Phi_e=Phi_e,
                             elem_form=domain.shell_domain.element_at(s_idx),
+                            u_p=self._u_p[edofs],
                             dofs_per_node=6,
                             is_shell=True,
                         )
@@ -243,6 +254,7 @@ class HyperReducedECSWModel:
                         coords=coords,
                         Phi_e=Phi_e,
                         elem_form=domain.element_at(int(elem_idx)),
+                        u_p=self._u_p[edofs],
                         dofs_per_node=dofs_per_node,
                         is_shell=False,
                     )
@@ -266,6 +278,9 @@ class HyperReducedECSWModel:
                 self.surface_basis = None
         else:
             self.surface_basis = None
+        if self.surface_basis is not None:
+            rows = self.surface_basis.surface_dofs
+            self.surface_basis = SurfacePODBasis(surface_dofs=rows, basis=self._Phi[rows, :])
 
     def _build_batches(self) -> tuple[list[_ElementBatchECSW], list[_CachedElementECSW]]:
         """Group the retained elements by formulation; returns the batches and the elements without a batched kernel."""
@@ -283,6 +298,7 @@ class HyperReducedECSWModel:
                 elem_indices=np.array([e.elem_idx for e in entries], dtype=np.int64),
                 weights=np.array([e.weight for e in entries], dtype=np.float64),
                 Phi=np.stack([e.Phi_e for e in entries]),
+                u_p=np.stack([e.u_p for e in entries]) if any(e.u_p.any() for e in entries) else None,
                 dofs_per_node=entries[0].dofs_per_node,
             )
             for entries in groups.values()
@@ -314,8 +330,12 @@ class HyperReducedECSWModel:
         Evaluates the hyper-reduced nonlinear internal force vector and symmetric
         tangent stiffness matrix using ONLY the elements in the Reduced Integration Domain:
 
-            f_r_int(u_r) = sum_{e in RID} w_e * Phi_e^T * f_int,e(Phi_e * u_r)
-            K_r_t(u_r)   = sum_{e in RID} w_e * Phi_e^T * K_t,e(Phi_e * u_r) * Phi_e
+            f_r_int(u_r) = sum_{e in RID} w_e * Phi_e^T * f_int,e(u_e)
+            K_r_t(u_r)   = sum_{e in RID} w_e * Phi_e^T * K_t,e(u_e) * Phi_e
+            u_e          = Phi_e * u_r + lambda * u_p,e
+
+        u_p are the prescribed displacements and lambda = ``prescribed_factor``; Phi_e is zero at
+        prescribed DOFs, so f_r_int contains no reaction forces.
 
         Parameters:
         -----------
@@ -339,7 +359,10 @@ class HyperReducedECSWModel:
         for batch in self._batches:
             p, n_dofs, _ = batch.Phi.shape
             Phi_stacked = batch.Phi.reshape(p * n_dofs, self.r)
-            u_elems = (Phi_stacked @ u_r_vec).reshape(p, -1, batch.dofs_per_node)
+            u_elems = Phi_stacked @ u_r_vec
+            if batch.u_p is not None:
+                u_elems += self.prescribed_factor * batch.u_p.ravel()
+            u_elems = u_elems.reshape(p, -1, batch.dofs_per_node)
             K_e, f_e = batch.form.compute_batch_forces_and_tangents(batch.reference, u_elems, batch.elem_indices)
             # Sum over the batch as one product with the stacked sub-bases
             f_r_int += Phi_stacked.T @ (batch.weights[:, None] * f_e).ravel()
@@ -352,8 +375,8 @@ class HyperReducedECSWModel:
             coords = entry.coords
             dpn = entry.dofs_per_node
 
-            # Local element displacement: u_elem = Phi_e * u_r
-            u_elem_flat = Phi_e @ u_r_vec
+            # Local element displacement: u_elem = Phi_e * u_r + lambda * u_p,e
+            u_elem_flat = Phi_e @ u_r_vec + self.prescribed_factor * entry.u_p
             u_elem_nodes = u_elem_flat.reshape(-1, dpn)
 
             # Compute elemental nonlinear tangent stiffness and internal force
@@ -406,7 +429,7 @@ class HyperReducedECSWModel:
         u_full = np.zeros(self.domain.n_dofs, dtype=np.float64)
 
         if len(self.prescribed_dofs) > 0:
-            u_full[self.prescribed_dofs] = self.prescribed_values
+            u_full[self.prescribed_dofs] = self.prescribed_factor * self.prescribed_values
 
         u_full[self.free_dofs] = self.Phi_f @ u_r_vec
         return u_full
@@ -426,7 +449,11 @@ class HyperReducedECSWModel:
         """
         if self.surface_basis is None:
             raise RuntimeError("Surface basis is not initialized. Provide surface_nodes at construction.")
-        return self.surface_basis.reconstruct_surface_displacement(u_r)
+        displacement = self.surface_basis.reconstruct_surface_displacement(u_r)
+        u_p = self._u_p[self.surface_basis.surface_dofs]
+        if u_p.any():
+            displacement += self.prescribed_factor * u_p.reshape(-1, 3)
+        return displacement
 
     def project_load(self, f_ext: np.ndarray) -> np.ndarray:
         """Projects a full-order external load vector onto the reduced subspace."""
