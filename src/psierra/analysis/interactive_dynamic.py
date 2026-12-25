@@ -29,7 +29,7 @@ class SimulationStats:
     strain_energy: float = 0.0
     total_energy: float = 0.0
     recovered_steps: int = 0  # steps solved again with full Newton and smaller internal steps
-    rejected_steps: int = 0  # steps given up: an element would invert in every internal step
+    rejected_steps: int = 0  # steps given up: also the smallest internal step did not converge
 
 
 class InteractiveDynamicSimulation(Analysis):
@@ -46,8 +46,8 @@ class InteractiveDynamicSimulation(Analysis):
     - Live 3D visualization support: in-place PyVista/VTK vertex array mutation (polydata.points = sim.deformed_nodes) for non-blocking 60+ FPS rendering.
     - Comprehensive performance profiling: tracks wall-clock speed ratio (Sim Time / Real Time), average ms per step, and instantaneous energies.
 
-    - Inversion recovery (nonlinear mode): a step whose Newton correction would invert an element is solved
-      again with the full Newton method, if needed in up to 64 smaller internal steps. This is slower than real time.
+    - Step recovery (nonlinear mode): a step whose Newton correction would invert an element or make the balance
+      of forces worse is solved again with the full Newton method in 4 to 64 internal steps. This is slower than real time.
 
     Parameters:
     -----------
@@ -257,8 +257,8 @@ class InteractiveDynamicSimulation(Analysis):
         Advances the physical simulation by one fixed time increment (dt) using
         the pre-factorized Generalized-alpha effective dynamic solver.
 
-        In the nonlinear mode a step whose correction would invert an element is
-        handled by ``_recover_step``; if that fails too, by ``_reject_step``.
+        In the nonlinear mode a step whose correction would invert an element or make
+        the balance of forces worse is handled by ``_recover_step``; if that fails too, by ``_reject_step``.
         """
         t0 = time.perf_counter()
 
@@ -330,6 +330,7 @@ class InteractiveDynamicSimulation(Analysis):
         self.a_full[self.free_dofs] = a_mid_f
         self.domain.update_state(u=self.u_full, v=self.v_full, a=self.a_full)
         f_int_f = self.domain.assemble_internal_force_vector()[self.free_dofs]
+        self._f_int_mid = f_int_f
         f_inertia, f_damping = self.M_ff @ a_mid_f, self.C_ff @ v_mid_f
         residual = f_ext_f - f_inertia - f_damping - f_int_f
         return residual, self._compute_force_scale(f_ext_f, f_int_f, f_inertia, f_damping)
@@ -370,41 +371,55 @@ class InteractiveDynamicSimulation(Analysis):
             du, self._x_max, self.nr_tol * step_motion
         )
 
-    def _is_admissible(self, u_next: np.ndarray) -> bool:
-        """True if no element is inverted at the end displacement u_next."""
+    def _compute_end_force(self, u_next: np.ndarray) -> np.ndarray | None:
+        """Internal force on the free DOFs at the end displacement u_next; None if an element is inverted there."""
         self.u_full[self.free_dofs] = u_next
         self.domain.update_state(u=self.u_full)
         try:
-            self.domain.assemble_internal_force_vector()
+            return self.domain.assemble_internal_force_vector()[self.free_dofs]
         except ValueError:
-            return False
-        return True
+            return None
 
     def _solve_nonlinear_step(self, f_ext_f: np.ndarray) -> np.ndarray | None:
         """
-        End displacement after at most ``nr_max_iter`` Newton corrections; None if one of them inverts an element.
+        End displacement after at most ``nr_max_iter`` Newton corrections; None if the step needs recovery.
 
-        With few iterations (real-time use) a residual may remain. A material with
-        history relaxes over (1 - alpha_f) dt up to the midpoint of the balance.
+        With few iterations (real-time use) a residual may remain. The step needs
+        recovery if a correction inverts an element, or if the residual after the last
+        correction is larger than at the start of the step (the correction made the
+        balance worse than no motion at all). That last residual is estimated without
+        another assembly, with f_int(u_mid) ~ (1 - alpha_f) f_int(u_{n+1}) + alpha_f f_int(u_n)
+        from the forces already computed. A material with history relaxes over
+        (1 - alpha_f) dt up to the midpoint of the balance.
         """
         constants = (self._a0, self._a1, self._a2, self._a3, self._a4, self._a5)
         if self._has_history:
             self.domain.set_time_step((1.0 - self.alpha_f) * self.dt)
         u_next = self.u_f.copy()
+        residual_start: np.ndarray | None = None
         for _ in range(self.nr_max_iter):
             try:
                 residual, force_scale = self._compute_residual(u_next, f_ext_f, constants)
             except ValueError:
                 return None
+            if residual_start is None:
+                residual_start = residual
+                f_int_start = self._f_int_mid  # u_mid = u_n in the first iteration
             if np.linalg.norm(residual) <= self.nr_tol * force_scale:
-                break
+                return u_next
             du = self._solve_step(residual) if self.modified_newton else self._solve_tangent(residual, constants)
             if self._is_converged_at_roundoff(residual, du, u_next, constants):
-                break
+                return u_next
             u_next = u_next + du
-            if not self._is_admissible(u_next):
+            f_int_end = self._compute_end_force(u_next)
+            if f_int_end is None:
                 return None
-        return u_next
+        # R is linear in u_{n+1} apart from f_int
+        motion = u_next - self.u_f
+        inertia = (1.0 - self.alpha_m) * constants[0] * (self.M_ff @ motion)
+        damping = (1.0 - self.alpha_f) * constants[1] * (self.C_ff @ motion)
+        residual_end = residual_start - inertia - damping - (1.0 - self.alpha_f) * (f_int_end - f_int_start)
+        return u_next if np.linalg.norm(residual_end) <= np.linalg.norm(residual_start) else None
 
     def _solve_recovery_step(self, f_ext_f: np.ndarray, dt: float, max_iterations: int = 15) -> np.ndarray | None:
         """
@@ -430,7 +445,7 @@ class InteractiveDynamicSimulation(Analysis):
                     return u_next
                 for alpha in 0.5 ** np.arange(16):
                     trial = u_next + alpha * du
-                    if not self._is_admissible(trial):
+                    if self._compute_end_force(trial) is None:
                         continue
                     try:
                         residual, force_scale = self._compute_residual(trial, f_ext_f, constants)
@@ -447,14 +462,16 @@ class InteractiveDynamicSimulation(Analysis):
 
     def _recover_step(self, f_ext_f: np.ndarray, max_halvings: int = 6) -> float:
         """
-        Solves the step again with the full Newton method, in internal steps dt, dt/2, ..., dt/2^max_halvings.
+        Solves the step again with the full Newton method, in internal steps dt/4, dt/8, ..., dt/2^max_halvings.
 
-        The internal step is halved whenever it does not converge. The external load
+        It starts with dt/4 because dt does not resolve the motion of such a step: the
+        balance at dt can have a solution with a large overshoot. The internal step is
+        halved whenever it does not converge. The external load
         is that of the step. Returns the time that could not be solved (0: recovered);
         the state is then the last converged one inside the step.
         """
         units = remaining = 2**max_halvings  # integer time units, so that the internal steps add up to dt
-        size = units
+        size = units // 4
         while remaining > 0:
             h = size / units * self.dt
             u_next = self._solve_recovery_step(f_ext_f, h)
@@ -476,8 +493,8 @@ class InteractiveDynamicSimulation(Analysis):
         """
         if self.rejected_steps == 0:
             warnings.warn(
-                f"Step {self.step_count + 1} rejected (t = {self.current_time + self.dt:.4g} s): an element would "
-                "invert, also with smaller internal steps, so the displacement is kept. The motion is no longer "
+                f"Step {self.step_count + 1} rejected (t = {self.current_time + self.dt:.4g} s): it cannot be "
+                "solved, also with smaller internal steps, so the displacement is kept. The motion is no longer "
                 "reliable; reduce dt or the load. Shown once per run, see rejected_steps.",
                 RuntimeWarning,
                 stacklevel=3,

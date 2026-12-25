@@ -673,21 +673,36 @@ class TestInteractive:
         assert_stresses_follow_trajectory(domain, path, [DT] * 6)
 
     def test_single_failure_in_the_newton_loop_is_recovered(self) -> None:
-        """One failed evaluation in step 4: the step is solved again, so the run equals one without the failure."""
-        runs = []
-        for fails in (False, True):
+        """One failed evaluation in step 4: it is solved again in internal steps dt/4, like a restarted analysis."""
+        domains = []
+        for recover in (True, False):
             material = viscoelastic()
             domain = FailingDomain(make_box((1, 1, 1)), material, Tet4TotalLagrangian(material))
             simulation = interactive(domain, f_ext_base=pull(domain), nr_tol=1e-10)
-            before = self.play(simulation, 3)
-            if fails:
+            self.play(simulation, 3)
+            if recover:
                 domain.fail_at = frozenset({domain.evaluations + 1})
-            after = self.play(simulation, 3)
-            assert (simulation.recovered_steps, simulation.rejected_steps) == (int(fails), 0)
-            runs.append((before.u + after.u[1:], before.stress + after.stress[1:]))
-        for n in range(1, 7):
-            assert relative_error(runs[1][0][n], runs[0][0][n]) < 1e-7
-            assert relative_error(runs[1][1][n], runs[0][1][n]) < 1e-7
+                simulation.step()
+                assert (simulation.recovered_steps, simulation.rejected_steps) == (1, 0)
+                assert simulation.current_time == pytest.approx(4 * DT)
+            else:
+                result = NonlinearDynamicAnalysis(domain, spectral_radius=0.8).solve(
+                    clamp_left(domain.mesh),
+                    pull(domain),
+                    DT / 4,
+                    4,
+                    nr_tol=1e-10,
+                    initial_step=3,
+                    initial_time=3 * DT,
+                    verbose=False,
+                )
+                assert result.converged
+            domains.append(domain)
+        recovered, reference = domains
+        for name in ("u", "v", "a"):
+            assert relative_error(getattr(recovered, name), getattr(reference, name)) < 1e-7
+        for name, value in reference.get_history_variables().items():
+            assert relative_error(recovered.get_history_variables()[name], value) < 1e-7
 
     def test_failure_of_the_end_of_step_force_keeps_the_last_history(self) -> None:
         material = viscoelastic()
