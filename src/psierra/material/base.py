@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from psierra.utility.inheritance import is_batched_method_current
+
 
 class Material:
     """
@@ -9,7 +11,22 @@ class Material:
 
     Defines the standard interface for material properties and constitutive laws.
     Subclasses override these methods for specific constitutive models (Hookean, NeoHookean, etc.).
+
+    The ``compute_batch_*`` methods take p deformation gradients at once. Here they loop over
+    the points, so they hold for every material; subclasses may override them with a vectorized
+    version. A subclass whose pointwise law is no longer the one of its batched method gets the loop
+    back (``__init_subclass__``), instead of using the vectorized law of its parent.
     """
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        for batched, single in (
+            ("compute_batch_stresses_and_tangents", "compute_stress_and_tangent"),
+            ("compute_batch_stresses", "compute_stress_and_tangent"),
+            ("compute_batch_strain_energies", "compute_strain_energy"),
+        ):
+            if not is_batched_method_current(cls, batched, (single,)):
+                setattr(cls, batched, vars(Material)[batched])
 
     @property
     def mass_density(self) -> float:
@@ -106,3 +123,25 @@ class Material:
         else:
             results = [self.compute_stress_and_tangent(F) for F in deformation_gradients]
         return np.stack([C for C, _ in results]), np.stack([S for _, S in results])
+
+    def compute_batch_stresses(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> np.ndarray:
+        """
+        Second Piola-Kirchhoff stresses S (p, 3, 3) for the internal force, without the tangents.
+
+        Unlike ``compute_stress``, which is for post-processing, it writes the trial state of
+        materials with history variables, exactly as ``compute_stress_and_tangent`` does.
+        This default takes S from ``compute_batch_stresses_and_tangents``.
+
+        Parameters:
+        -----------
+        deformation_gradients : np.ndarray of shape (p, 3, 3)
+        elem_indices : np.ndarray of shape (p,), optional
+            Element indices, passed on when the material supports element indexing.
+        """
+        return self.compute_batch_stresses_and_tangents(deformation_gradients, elem_indices)[1]
+
+    def compute_batch_strain_energies(self, deformation_gradients: np.ndarray) -> np.ndarray:
+        """``compute_strain_energy`` for p deformation gradients (p, 3, 3): energy densities (p,) [F/L^2]."""
+        return np.array([self.compute_strain_energy(F) for F in deformation_gradients], dtype=np.float64)

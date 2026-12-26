@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import functools
 import operator
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +11,7 @@ import pyvista as pv
 import scipy.sparse as spsp
 
 from psierra.domain.base import Domain, check_history_names
-from psierra.element.base import Element
+from psierra.element.base import Element, has_batch_kernel
 from psierra.material.base import Material
 from psierra.mesh.surface import SurfaceMesh
 from psierra.mesh.volumetric import VolumetricMesh
@@ -22,6 +22,16 @@ from psierra.utility.assembly import (
 )
 from psierra.utility.indexing import compute_element_dofs
 
+# Elements evaluated together. The temporary arrays of one block stay in the CPU cache: tangents of
+# 90 586 Tet4 took 151 ms with 1024 elements per block and 240 ms with all elements at once.
+_BLOCK_SIZE = 1024
+
+
+def _split_into_blocks(ids: np.ndarray) -> Iterator[np.ndarray]:
+    """Element ids in consecutive blocks of at most ``_BLOCK_SIZE``."""
+    for start in range(0, len(ids), _BLOCK_SIZE):
+        yield ids[start : start + _BLOCK_SIZE]
+
 
 class SolidDomain(Domain):
     """
@@ -30,6 +40,10 @@ class SolidDomain(Domain):
     Binds reference geometry (VolumetricMesh), constitutive law (Material),
     element formulation (Element), and kinematic state (Displacement, Velocity, Acceleration).
     Precomputes sparsity indices and manages assembly of global K, M, and F_int.
+
+    Acceleration: elements with batched kernels (``has_batch_kernel``) are evaluated in blocks,
+    the others one by one. Reference volumes and gradients are recomputed in every evaluation,
+    so replacing ``mesh.nodes`` needs no further action.
 
     Several materials: the body is the union of disjoint regions r with energy Psi_r and
     density rho_r, given by the tags ``mesh.regions``, and every quantity is a sum over regions:
@@ -355,6 +369,11 @@ class SolidDomain(Domain):
         nodes = self.mesh.nodes
         elements = self.mesh.elements
         for element, ids in self._groups:
+            if has_batch_kernel(element, "compute_batch_linear_stiffness_matrices"):
+                for block in _split_into_blocks(ids):
+                    reference = element.compute_batch_reference(nodes[elements[block]])
+                    self._k_local_buffer[block] = element.compute_batch_linear_stiffness_matrices(reference)
+                continue
             supports_elem_index = getattr(element, "supports_element_indexing", False)
             for e in ids.tolist():
                 index = {"elem_index": e} if supports_elem_index else {}
@@ -377,6 +396,10 @@ class SolidDomain(Domain):
         """
         elem_volumes = self.mesh.volumes
         for element, ids in self._groups:
+            if has_batch_kernel(element, "compute_batch_mass_matrices"):
+                for block in _split_into_blocks(ids):
+                    self._m_local_buffer[block] = element.compute_batch_mass_matrices(elem_volumes[block])
+                continue
             for e in ids.tolist():
                 self._m_local_buffer[e] = element.compute_mass_matrix(elem_volumes[e])
 
@@ -387,12 +410,24 @@ class SolidDomain(Domain):
             total_dofs=self.mesh.n_dofs,
         )
 
-    def _compute_element_forces_and_tangents(self) -> None:
-        """Fills the element force and tangent buffers at the current displacement."""
+    def _compute_element_forces(self, tangents: bool) -> None:
+        """Fills the element force buffer at the current displacement, and the tangent buffer if ``tangents``."""
         nodes = self.mesh.nodes
         elements = self.mesh.elements
         disp = self.displacement
+        kernel = "compute_batch_forces_and_tangents" if tangents else "compute_batch_forces"
         for element, ids in self._groups:
+            if has_batch_kernel(element, kernel):
+                for block in _split_into_blocks(ids):
+                    reference = element.compute_batch_reference(nodes[elements[block]])
+                    u = disp[elements[block]]
+                    if tangents:
+                        self._k_local_buffer[block], self._f_local_buffer[block] = (
+                            element.compute_batch_forces_and_tangents(reference, u, block)
+                        )
+                    else:
+                        self._f_local_buffer[block] = element.compute_batch_forces(reference, u, block)
+                continue
             supports_elem_index = getattr(element, "supports_element_indexing", False)
             for e in ids.tolist():
                 index = {"elem_index": e} if supports_elem_index else {}
@@ -419,7 +454,7 @@ class SolidDomain(Domain):
                 ),
             )
 
-        self._compute_element_forces_and_tangents()
+        self._compute_element_forces(tangents=False)
         return assemble_vector(
             element_vectors=self._f_local_buffer,
             element_dofs=self._element_dofs,
@@ -443,7 +478,7 @@ class SolidDomain(Domain):
                 ),
             )
 
-        self._compute_element_forces_and_tangents()
+        self._compute_element_forces(tangents=True)
         return assemble_sparse_matrix(
             element_matrices=self._k_local_buffer,
             rows=self._sparsity_rows,
@@ -476,13 +511,16 @@ class SolidDomain(Domain):
         nodes = self.mesh.nodes
         elements = self.mesh.elements
         disp = self.displacement
-        return float(
-            sum(
-                element.compute_strain_energy(nodes[elements[e]], disp[elements[e]], elem_index=e)
-                for element, ids in self._groups
-                for e in ids.tolist()
-            )
-        )
+        energy = 0.0
+        for element, ids in self._groups:
+            if has_batch_kernel(element, "compute_batch_strain_energies"):
+                for block in _split_into_blocks(ids):
+                    reference = element.compute_batch_reference(nodes[elements[block]])
+                    energy += element.compute_batch_strain_energies(reference, disp[elements[block]]).sum()
+                continue
+            for e in ids.tolist():
+                energy += element.compute_strain_energy(nodes[elements[e]], disp[elements[e]], elem_index=e)
+        return float(energy)
 
     # =========================================================================
     # Stress & Strain Post-Processing

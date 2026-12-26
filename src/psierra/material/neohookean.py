@@ -157,9 +157,7 @@ class NeoHookean(Material):
         S : np.ndarray of shape (p, 3, 3)
         """
         F = np.asarray(deformation_gradients, dtype=np.float64)
-        J = np.linalg.det(F)
-        if np.any(J <= 0.0):
-            raise ValueError(f"Element inversion detected: det(F) = {J.min():.4e} <= 0.")
+        J = self._compute_batch_jacobians(F)
         C = F.transpose(0, 2, 1) @ F
         C_inv = np.linalg.inv(C)
         I1 = np.trace(C, axis1=1, axis2=2)[:, None, None]
@@ -182,3 +180,37 @@ class NeoHookean(Material):
             - (2.0 / 3.0) * factor * (c_d + c_d.transpose(0, 2, 1))
         )
         return C_voigt, S
+
+    def compute_batch_stresses(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> np.ndarray:
+        """
+        Vectorized second Piola-Kirchhoff stresses (p, 3, 3):
+
+            S = mu J^(-2/3) (I - I1/3 C^-1) + K ln(J) C^-1,   C = F^T F,  I1 = tr C
+
+        ``elem_indices`` is ignored (no history variables).
+        """
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        J = self._compute_batch_jacobians(F)[:, None, None]
+        C = F.transpose(0, 2, 1) @ F
+        C_inv = np.linalg.inv(C)
+        I1 = np.trace(C, axis1=1, axis2=2)[:, None, None]
+        factor = self._parameters.shear_modulus * J ** (-2.0 / 3.0)
+        return factor * (np.identity(3) - I1 * C_inv / 3.0) + self._parameters.bulk_modulus * np.log(J) * C_inv
+
+    def compute_batch_strain_energies(self, deformation_gradients: np.ndarray) -> np.ndarray:
+        """Vectorized ``compute_strain_energy``: Psi (p,) [F/L^2]."""
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        J = self._compute_batch_jacobians(F)
+        I1 = np.einsum("eij,eij->e", F, F)
+        mu = self._parameters.shear_modulus
+        return 0.5 * mu * (J ** (-2.0 / 3.0) * I1 - 3.0) + 0.5 * self._parameters.bulk_modulus * np.log(J) ** 2
+
+    @staticmethod
+    def _compute_batch_jacobians(F: np.ndarray) -> np.ndarray:
+        """det(F) (p,); raises ValueError if any is not positive."""
+        J = np.linalg.det(F)
+        if np.any(J <= 0.0):
+            raise ValueError(f"Element inversion detected: det(F) = {J.min():.4e} <= 0.")
+        return J

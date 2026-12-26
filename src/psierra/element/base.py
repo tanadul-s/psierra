@@ -3,6 +3,44 @@ from __future__ import annotations
 import numpy as np
 
 from psierra.material.base import Material
+from psierra.utility.inheritance import is_batched_method_current
+
+# Methods that the element kernels call; overriding one of them changes the element too
+_HELPERS = (
+    "compute_volume_and_gradients",
+    "compute_linear_B_matrix",
+    "compute_nonlinear_B_matrix",
+    "compute_geometric_matrix",
+    "compute_local_coordinate_system",
+    "compute_linear_stiffness_matrix",
+)
+
+# Batched kernel -> methods whose formula it repeats
+_BATCH_KERNELS: dict[str, tuple[str, ...]] = {
+    "compute_batch_forces_and_tangents": ("compute_nonlinear_force_and_tangent_stiffness", *_HELPERS),
+    "compute_batch_forces": ("compute_nonlinear_force_and_tangent_stiffness", *_HELPERS),
+    "compute_batch_strain_energies": ("compute_strain_energy", *_HELPERS),
+    "compute_batch_linear_stiffness_matrices": _HELPERS,
+    "compute_batch_mass_matrices": ("compute_mass_matrix",),
+}
+
+
+def has_batch_kernel(element: object, name: str) -> bool:
+    """
+    True if ``element`` has the batched kernel ``name`` and it matches its element kernels.
+
+    A subclass that overrides only the element kernel (e.g. ``Tet4Fbar`` of
+    ``Tet4TotalLagrangian``), or a method it calls, inherits a batched kernel of a different
+    formulation; see ``is_batched_method_current``.
+
+    Parameters:
+    -----------
+    element : object
+        Element object.
+    name : str
+        One of the ``compute_batch_*`` methods, e.g. ``"compute_batch_forces"``.
+    """
+    return is_batched_method_current(type(element), name, _BATCH_KERNELS[name])
 
 
 class Element:

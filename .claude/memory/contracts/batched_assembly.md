@@ -1,6 +1,6 @@
 # Contract: Batched Full-Order Assembly
 
-Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Not started; the user starts phase 1.
+Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phase 1 done 2026-12-26; the user starts phase 2.
 Scope: `src/psierra/domain/` (`solid.py`, `shell.py`, `coupled.py`), `element/` (`base.py`, `tet4_base.py`, `tet4_linear.py`, `tet4_total_lagrangian.py`), `material/` (`base.py`, `neohookean.py`, `hookean.py`, `viscoelastic.py`), `hyperreduction/` (`ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`).
 
 ---
@@ -109,10 +109,10 @@ The `Material` base class gets defaults that loop over the points, as `compute_b
 ## 4. Traps
 
 1. **Force evaluations write the material history.** `Viscoelastic.compute_stress_and_tangent` stores the trial state that `commit_state` accepts. `compute_batch_stresses` must do the same. It must not be built on `Material.compute_stress`, which changes no state on purpose.
-2. **Inherited kernels.** A subclass that overrides only the element kernel inherits a batched kernel of another formulation (`Tet4Fbar` from `Tet4TotalLagrangian`). `_supports_batch_evaluation` in `ecsw_model.py` already detects this. It moves to `element/` and is applied to each kernel separately: force, energy, stiffness, mass.
+2. **Inherited kernels.** A subclass that overrides only the element kernel, or a helper it calls, inherits a batched kernel of another formulation (`Tet4Fbar` from `Tet4TotalLagrangian`). `has_batch_kernel` in `element/base.py` checks each kernel separately (force, energy, stiffness, mass) with `is_batched_method_current` (`utility/inheritance.py`), which compares the owners in the method resolution order, so mixins and diamond inheritance are covered. Materials have the same trap: `Material.__init_subclass__` puts the default loop back when a subclass changes the law.
 3. **Inverted elements** must raise `ValueError` from force, tangent and energy alike, before any history is written in that block. The line search relies on it. The message may name another element than today.
 4. **Memory.** The tangent buffer (104 MB for the brain) already exists. Blocks keep the temporary arrays to a few MB.
-5. **Summation order changes**, so results agree to round-off, not bit by bit. The Newton solver measures the round-off of the energy itself, so its tolerances need no change.
+5. **Summation order changes**, so results agree to round-off, not bit by bit. The Newton solver measures the round-off of the energy itself, so its tolerances need no change. The same holds for states compared across kernels: a failed step must restore everything the stress depends on, including the time step (`HyperReducedQuasiStaticSolver.step`).
 6. **Regions**: each group uses its own material; `ids` are global, also inside a block.
 
 ---
@@ -139,12 +139,26 @@ All existing tests must pass unmodified.
 
 ## 6. Phases
 
-1. **Solid**: new kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Tests 1–3, 5, 7–11. This gives the 3.5 times measured above.
+1. **Solid**: new kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Tests 1–3, 5, 7–11. This gives the 3.5 times measured above. **Done 2026-12-26**; result below.
 2. **Shell and viscoelastic**: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Tests 4, 6 and 11 (`0702`).
 3. **ECSW training and stresses**: snapshot evaluation in `ecsw.py` and `contact_ecsw.py`; `compute_element_stresses`. The selected elements and weights may change in the last digits, because NNLS is sensitive to round-off; the error bound must still hold.
 4. **Docs**: `docs/05` (assembly in blocks), `docs/02` (force without B), PLAN and OPINION.
 
 Each phase ends with the full test suite.
+
+**Result of phase 1** (same brain mesh as §1, final code):
+
+| Evaluation | Loop | Batched |
+|---|---|---|
+| Internal force | 6.5 s | 0.08 s |
+| Tangent including COO → CSR | 6.8 s | 0.41 s |
+| Strain energy | 0.99 s | 0.04 s |
+| Linear stiffness | 1.15 s | 0.29 s |
+| Mass | 1.13 s | 0.24 s |
+
+- Largest relative difference to the loop: 1.6e-12 (force). Against extended precision the batched force is off by 1.5e-12, the loop by 2.7e-12.
+- `0402` with one load step: 107.7 → 28.4 s, 10.71 mm. `0403`: the table of `docs/07` §2.8. `0702` (viscoelastic, material still loops): 302 → 160 s, 13.70 → 15.15 mm.
+- Tests: `tests/test_batched_assembly_solid.py`.
 
 ---
 

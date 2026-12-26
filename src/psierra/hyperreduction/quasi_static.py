@@ -109,20 +109,19 @@ class HyperReducedQuasiStaticSolver:
         u_r : np.ndarray of shape (r,)
             Converged reduced displacement coordinates.
 
-        If the step fails (no convergence, or an inverted element), u_r, lambda and the material history
-        go back to the start of the step and the error is raised.
+        If the step fails (no convergence, or an inverted element), u_r, lambda, the material history and
+        the time step of the last completed step are restored and the error is raised.
         """
         t_start = time.perf_counter()
         if dt <= 0.0:
             raise ValueError(f"Time step dt must be positive, got {dt}")
-        self.dt = float(dt)
-        self.model.set_time_step(self.dt)
-
         f_target = np.asarray(f_ext_r, dtype=np.float64).ravel() if f_ext_r is not None else self.model.f_r_base
         if f_target.size != self.r:
             raise ValueError(f"Target load size ({f_target.size}) must match reduced dimension ({self.r}).")
 
-        u_r_prev, factor_prev = self.u_r.copy(), self.model.prescribed_factor
+        u_r_prev, factor_prev, dt_prev = self.u_r.copy(), self.model.prescribed_factor, self.dt
+        self.dt = float(dt)
+        self.model.set_time_step(self.dt)
         self.model.prescribed_factor = float(prescribed_factor)
         try:
             n_iters = self._iterate(f_target, verbose)
@@ -130,6 +129,9 @@ class HyperReducedQuasiStaticSolver:
             self.model.revert_state()
             self.u_r[:] = u_r_prev
             self.model.prescribed_factor = factor_prev
+            if self.steps_completed > 0:
+                self.dt = dt_prev
+                self.model.set_time_step(dt_prev)  # stresses of the restored state depend on it to round-off
             raise
 
         # Commit history state

@@ -17,7 +17,7 @@ import numpy as np
 from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.base import Domain
-from psierra.element.base import Element
+from psierra.element.base import Element, has_batch_kernel
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
 from psierra.hyperreduction.elements import (
     check_elements_are_local,
@@ -56,21 +56,8 @@ class _ElementBatchECSW:
 
 
 def _supports_batch_evaluation(form: Any) -> bool:
-    """
-    True if ``form`` has a batched kernel that matches its element kernel.
-
-    A subclass that overrides only the element kernel (e.g. ``Tet4Fbar`` of
-    ``Tet4TotalLagrangian``) inherits a batched kernel of a different
-    formulation, so the batched method must not be defined further up the class
-    hierarchy than the element one.
-    """
-
-    def owner(name: str) -> type | None:
-        return next((c for c in type(form).__mro__ if name in vars(c)), None)
-
-    batched = owner("compute_batch_forces_and_tangents")
-    single = owner("compute_nonlinear_force_and_tangent_stiffness")
-    return batched is not None and single is not None and issubclass(batched, single)
+    """True if force and tangent of ``form`` can be evaluated for many elements at once (see ``has_batch_kernel``)."""
+    return has_batch_kernel(form, "compute_batch_forces_and_tangents")
 
 
 class HyperReducedECSWModel:

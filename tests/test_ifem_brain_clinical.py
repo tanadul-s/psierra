@@ -304,6 +304,8 @@ class TestClinicalExamplesHeadlessSmoke:
             "--headless",
             "--max-iters",
             "2",
+            "--tolerance",
+            "6.0",  # mm; reached in 2 iterations (5.4 mm). The script raises if it does not converge.
         ]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
         assert result.returncode == 0, f"Script 1006 failed:\n{result.stderr}\n{result.stdout}"

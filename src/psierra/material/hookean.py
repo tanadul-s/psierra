@@ -88,3 +88,35 @@ class Hookean(Material):
 
         C = self.compute_constitutive_matrix()
         return C, S
+
+    def compute_batch_stresses_and_tangents(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Vectorized ``compute_stress_and_tangent``: constant C (p, 6, 6) and S (p, 3, 3).
+
+        ``elem_indices`` is ignored (no history variables).
+        """
+        S = self.compute_batch_stresses(deformation_gradients)
+        return np.tile(self.compute_constitutive_matrix(), (len(S), 1, 1)), S
+
+    def compute_batch_stresses(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> np.ndarray:
+        """Vectorized S = lambda tr(E) I + 2 mu E (p, 3, 3), E = (F^T F - I)/2; ``elem_indices`` is ignored."""
+        E = self._compute_batch_green_strains(deformation_gradients)
+        trE = np.trace(E, axis1=1, axis2=2)[:, None, None]
+        lam, mu = self._parameters.lame_parameter_1, self._parameters.shear_modulus
+        return lam * trE * np.identity(3) + 2.0 * mu * E
+
+    def compute_batch_strain_energies(self, deformation_gradients: np.ndarray) -> np.ndarray:
+        """Vectorized ``compute_strain_energy``: Psi = (lambda/2) (tr E)^2 + mu E:E (p,) [F/L^2]."""
+        E = self._compute_batch_green_strains(deformation_gradients)
+        lam, mu = self._parameters.lame_parameter_1, self._parameters.shear_modulus
+        return 0.5 * lam * np.trace(E, axis1=1, axis2=2) ** 2 + mu * np.einsum("eij,eij->e", E, E)
+
+    @staticmethod
+    def _compute_batch_green_strains(deformation_gradients: np.ndarray) -> np.ndarray:
+        """Green-Lagrange strains E = (F^T F - I)/2 (p, 3, 3)."""
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        return 0.5 * (F.transpose(0, 2, 1) @ F - np.identity(3))

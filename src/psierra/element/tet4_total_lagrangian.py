@@ -1,29 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import numpy as np
 
-from psierra.element.tet4_base import Tet4Base
+from psierra.element.tet4_base import _VOIGT_I, _VOIGT_J, Tet4Base, Tet4BatchReference
 from psierra.material.base import Material
-from psierra.utility.tensor import VOIGT_MAP_3D, tensor_to_voigt_stress
-
-_VOIGT_I, _VOIGT_J = np.array([VOIGT_MAP_3D[a] for a in range(6)]).T
-
-
-@dataclass
-class Tet4BatchReference:
-    """Reference data of p Tet4 elements for ``compute_batch_forces_and_tangents``.
-
-    Attributes:
-        node_coords: (p, 4, 3) reference coordinates X [L].
-        volumes: (p,) reference volumes V_e [L^3].
-        gradients: (p, 4, 3) shape function gradients H = dN/dX [1/L].
-    """
-
-    node_coords: np.ndarray
-    volumes: np.ndarray
-    gradients: np.ndarray
+from psierra.utility.tensor import tensor_to_voigt_stress
 
 
 class Tet4TotalLagrangian(Tet4Base):
@@ -154,24 +135,14 @@ class Tet4TotalLagrangian(Tet4Base):
 
         return k_tan, f_int
 
-    def compute_batch_reference(self, node_coords: np.ndarray) -> Tet4BatchReference:
-        """Reference data of p elements with coordinates (p, 4, 3), computed once before the online evaluations."""
-        X = np.array(node_coords, dtype=np.float64)
-        volumes, gradients = zip(*(self.compute_volume_and_gradients(X_e) for X_e in X), strict=True)
-        return Tet4BatchReference(X, np.array(volumes), np.stack(gradients))
-
     def compute_batch_forces_and_tangents(
         self, reference: Tet4BatchReference, u_nodes: np.ndarray, elem_indices: np.ndarray | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Batched ``compute_nonlinear_force_and_tangent_stiffness`` for p elements.
 
-        With F = (X + u)^T H the Total Lagrangian strain-displacement matrix is
-
-            B[(I,J), (a,i)] = F_iI H_aJ                    (I = J)
-                            = F_iI H_aJ + F_iJ H_aI        (I != J)
-
-        (equal to B_L + B_NL), and the geometric stiffness is
+        k_mat = V B^T C B and f = V B^T S with B = B_L + B_NL from
+        ``_compute_batch_B_matrices`` for F = (X + u)^T H; the geometric stiffness is
         k_geo[(a,i), (b,j)] = delta_ij V (H S H^T)_ab.
 
         Acceleration: H and V come from ``reference``; all elements are evaluated
@@ -191,20 +162,11 @@ class Tet4TotalLagrangian(Tet4Base):
         k_tan : np.ndarray of shape (p, 12, 12)
         f_int : np.ndarray of shape (p, 12)
         """
-        u = np.asarray(u_nodes, dtype=np.float64).reshape(-1, 4, 3)
-        p = len(u)
         H, V = reference.gradients, reference.volumes
-        F = (reference.node_coords + u).transpose(0, 2, 1) @ H
-        J = np.linalg.det(F)
-        if np.any(J <= 0.0):
-            raise ValueError(f"Element inversion detected: det(F) = {J.min():.4e} <= 0.")
-
+        F = self._compute_batch_deformation_gradients(reference, u_nodes)
         C, S = self._material.compute_batch_stresses_and_tangents(F, elem_indices)
 
-        FH = np.einsum("eiI,eaJ->eIJai", F, H).reshape(p, 3, 3, 12)
-        B = FH[:, _VOIGT_I, _VOIGT_J]
-        B[:, 3:] += FH[:, _VOIGT_J[3:], _VOIGT_I[3:]]
-
+        B = self._compute_batch_B_matrices(F, H)
         BtV = B.transpose(0, 2, 1) * V[:, None, None]
         f_int = (BtV @ S[:, _VOIGT_I, _VOIGT_J, None])[:, :, 0]
         k_tan = BtV @ C @ B
@@ -212,6 +174,51 @@ class Tet4TotalLagrangian(Tet4Base):
         for i in range(3):
             k_tan[:, i::3, i::3] += k_geo
         return k_tan, f_int
+
+    @staticmethod
+    def _compute_batch_deformation_gradients(reference: Tet4BatchReference, u_nodes: np.ndarray) -> np.ndarray:
+        """F = (X + u)^T H of p elements, shape (p, 3, 3); raises ValueError if any det(F) <= 0."""
+        u = np.asarray(u_nodes, dtype=np.float64).reshape(-1, 4, 3)
+        F = (reference.node_coords + u).transpose(0, 2, 1) @ reference.gradients
+        J = np.linalg.det(F)
+        if np.any(J <= 0.0):
+            raise ValueError(f"Element inversion detected: det(F) = {J.min():.4e} <= 0.")
+        return F
+
+    def compute_batch_forces(
+        self, reference: Tet4BatchReference, u_nodes: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> np.ndarray:
+        """
+        Internal forces of p elements without their tangents:
+
+            f_a = V P H_a,  P = F S  (first Piola-Kirchhoff stress),  a = 0..3
+
+        the same force as V B^T S of ``compute_batch_forces_and_tangents``.
+
+        Acceleration: neither B (6 x 12) nor the material tangent (6 x 6) is formed.
+
+        Parameters:
+        -----------
+        reference : Tet4BatchReference
+            From ``compute_batch_reference``.
+        u_nodes : np.ndarray of shape (p, 4, 3)
+            Nodal displacements.
+        elem_indices : np.ndarray of shape (p,), optional
+            Element indices for materials with history variables, whose trial state is
+            written as in ``compute_nonlinear_force_and_tangent_stiffness``.
+
+        Returns:
+        --------
+        f_int : np.ndarray of shape (p, 12)
+        """
+        F = self._compute_batch_deformation_gradients(reference, u_nodes)
+        P = F @ self._material.compute_batch_stresses(F, elem_indices)
+        return ((reference.gradients @ P.transpose(0, 2, 1)) * reference.volumes[:, None, None]).reshape(-1, 12)
+
+    def compute_batch_strain_energies(self, reference: Tet4BatchReference, u_nodes: np.ndarray) -> np.ndarray:
+        """Batched ``compute_strain_energy``: Pi_e = V Psi(F) [F*L], shape (p,); raises for inverted elements."""
+        F = self._compute_batch_deformation_gradients(reference, u_nodes)
+        return self._material.compute_batch_strain_energies(F) * reference.volumes
 
     def compute_strain_energy(
         self, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int | None = None
