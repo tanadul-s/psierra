@@ -184,7 +184,7 @@ def test_corotational_shell3_nonlinear_analysis_rotated_strip(
     tip_nodes = np.array([node_map[(Nx, iy)] for iy in range(Ny + 1)])
 
     dm = DirichletManager(domain.n_dofs)
-    dm.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2, 3, 4, 5), value=0.0))
+    dm.add_constraint(DirichletConstraint(root_nodes, components=(0, 1, 2, 3, 4, 5), value=0.0, dofs_per_node=6))
 
     # Pull along rotated axis
     pull_dir = R_space @ np.array([1.0, 0.0, 0.0])

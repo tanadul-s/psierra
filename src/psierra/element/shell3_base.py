@@ -197,7 +197,6 @@ class Shell3Base(Element):
         x23 = -x32
         y23 = -y32
         x13 = -x31
-        y13 = -y31
 
         t = self._thickness
         E, nu = self._material.parameters.youngs_modulus, self._material.parameters.poissons_ratio
@@ -229,10 +228,11 @@ class Shell3Base(Element):
         # ---------------------------------------------------------------------
         # 2. Hughes-Brezzi Drilling Rotation Stabilization (9x9)
         # ---------------------------------------------------------------------
-        # Relates drilling rotation theta_z to in-plane rotation omega_z = 0.5 * (dv/dx - du/dy)
+        # Relates drilling rotation theta_z to in-plane rotation omega_z = 0.5 * (dv/dx - du/dy),
+        # with dN_1/dx = y23 / 2A and dN_1/dy = x32 / 2A
         r = 0.5 / (2.0 * area)
         row_omega = np.array(
-            [-r * y23, r * x32, 0.0, -r * y31, r * x13, 0.0, -r * y12, r * x21, 0.0],
+            [-r * x32, r * y23, 0.0, -r * x13, r * y31, 0.0, -r * x21, r * y12, 0.0],
             dtype=np.float64,
         )
         B_drill = np.zeros((3, 9), dtype=np.float64)
@@ -282,32 +282,34 @@ class Shell3Base(Element):
                 dtype=np.float64,
             )
 
+            # Rotations of the normal by the right-hand rule: beta_x = Hx d = th_y, beta_y = Hy d = -th_x at the
+            # vertices, and beta_s = -dw/ds at mid-side (no transverse shear), d = [w, th_x, th_y] per node
             def eval_H_from_dN(dN: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
                 N1, N2, N3, N4, N5, N6 = dN
                 Hx = np.zeros(9, dtype=np.float64)
                 Hy = np.zeros(9, dtype=np.float64)
 
                 # Node 1
-                Hx[0] = 1.5 * (a6 * N6 - a4 * N4)
+                Hx[0] = 1.5 * (a4 * N4 - a6 * N6)
                 Hx[1] = b6 * N6 + b4 * N4
                 Hx[2] = N1 - c6 * N6 - c4 * N4
-                Hy[0] = 1.5 * (d6 * N6 - d4 * N4)
+                Hy[0] = 1.5 * (d4 * N4 - d6 * N6)
                 Hy[1] = -N1 + e6 * N6 + e4 * N4
                 Hy[2] = -b6 * N6 - b4 * N4
 
                 # Node 2
-                Hx[3] = 1.5 * (a4 * N4 - a5 * N5)
+                Hx[3] = 1.5 * (a5 * N5 - a4 * N4)
                 Hx[4] = b4 * N4 + b5 * N5
                 Hx[5] = N2 - c4 * N4 - c5 * N5
-                Hy[3] = 1.5 * (d4 * N4 - d5 * N5)
+                Hy[3] = 1.5 * (d5 * N5 - d4 * N4)
                 Hy[4] = -N2 + e4 * N4 + e5 * N5
                 Hy[5] = -b4 * N4 - b5 * N5
 
                 # Node 3
-                Hx[6] = 1.5 * (a5 * N5 - a6 * N6)
+                Hx[6] = 1.5 * (a6 * N6 - a5 * N5)
                 Hx[7] = b5 * N5 + b6 * N6
                 Hx[8] = N3 - c5 * N5 - c6 * N6
-                Hy[6] = 1.5 * (d5 * N5 - d6 * N6)
+                Hy[6] = 1.5 * (d6 * N6 - d5 * N5)
                 Hy[7] = -N3 + e5 * N5 + e6 * N6
                 Hy[8] = -b5 * N5 - b6 * N6
 
@@ -424,10 +426,6 @@ class Shell3Base(Element):
         quadrature points share one G and differ only in dN/dxi and dN/deta, which are the same for
         all elements.
 
-        Limitation: the signs are those of ``compute_linear_stiffness_matrix``. There th_x and th_y of the
-        bending part count opposite to the right-hand rule, and the drilling term uses dN/dx and dN/dy
-        in each other's place, so a rigid rotation of the element is not free of force.
-
         Reference: Batoz, Bathe & Ho (1980), A study of three-node triangular plate bending
         elements, IJNME 15, 1771-1812.
 
@@ -454,10 +452,10 @@ class Shell3Base(Element):
         B_m = np.zeros((p, 3, 9), dtype=np.float64)
         B_m[:, 0, 0::3] = B_m[:, 2, 1::3] = dN_dx
         B_m[:, 1, 1::3] = B_m[:, 2, 0::3] = dN_dy
-        # Drilling, the row_omega of compute_linear_stiffness_matrix: -0.5 dN/dx on u, 0.5 dN/dy on v, -th_z
+        # Drilling: 0.5 (dv/dx - du/dy) - th_z at each node
         B_d = np.zeros((p, 3, 9), dtype=np.float64)
-        B_d[:, :, 0::3] = -0.5 * dN_dx[:, None]
-        B_d[:, :, 1::3] = 0.5 * dN_dy[:, None]
+        B_d[:, :, 0::3] = -0.5 * dN_dy[:, None]
+        B_d[:, :, 1::3] = 0.5 * dN_dx[:, None]
         B_d[:, [0, 1, 2], [2, 5, 8]] = -1.0
         A = 0.5 * two_A[:, None, None]
         G = E / (2.0 * (1.0 + nu))
@@ -478,8 +476,8 @@ class Shell3Base(Element):
             w, th_x, th_y = 3 * i, 3 * i + 1, 3 * i + 2
             G_x[:, i, th_y] = 1.0
             G_y[:, i, th_x] = -1.0
-            # The side starting at vertex i (sign -1 on w) and the side ending there (sign +1)
-            for side, sign in ((i, -1.0), ((i + 2) % 3, 1.0)):
+            # The side starting at vertex i (sign +1 on w) and the side ending there (sign -1)
+            for side, sign in ((i, 1.0), ((i + 2) % 3, -1.0)):
                 G_x[:, 3 + side, w] = sign * 1.5 * a[:, side]
                 G_x[:, 3 + side, th_x] = b[:, side]
                 G_x[:, 3 + side, th_y] = -c[:, side]

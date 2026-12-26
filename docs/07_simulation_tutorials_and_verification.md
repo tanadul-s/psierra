@@ -86,9 +86,9 @@ With $L = 200$ mm, $P = 10^6\ \mu$N (1 N) and $q = 2.70 \times 10^4\ \mu$N/mm:
 | Model | DOFs | Tip sag | Strain energy |
 | :--- | :---: | :---: | :---: |
 | Solid only | 771 | 150.8 mm | 1.602 × 10⁸ nJ |
-| Solid + shell skin | 1371 | 25.3 mm | 3.08 × 10⁷ nJ |
+| Solid + shell skin | 1371 | 25.4 mm | 3.09 × 10⁷ nJ |
 
-The thin stiff skin reduces the sag 5.96×: in bending, a surface layer far from the neutral axis carries most of the stress. This is the mechanism used for the pia–arachnoid membrane in the brain examples. Theory: [05. Assembly & coupling](05_system_assembly_boundaries_and_domain_coupling.md).
+The thin stiff skin reduces the sag 5.94×: in bending, a surface layer far from the neutral axis carries most of the stress. This is the mechanism used for the pia–arachnoid membrane in the brain examples. Theory: [05. Assembly & coupling](05_system_assembly_boundaries_and_domain_coupling.md).
 
 ### 2.4 `0301` Linear dynamic cantilever
 
@@ -245,7 +245,7 @@ Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4, about 17 min for both
 | `0201` | `0201_beam.py --load tip` | linear static | tip 197.6 mm (Tet4) vs Timoshenko ≥ 256.2 mm | Tet4 23 % stiff (discretization) |
 | `0201` | `0201_beam.py --load gravity` | linear static | 417.2 mm (Tet4) vs Timoshenko ≥ 526.6 mm | Tet4 21 % stiff |
 | `0202` | `0202_plate.py --all` | linear static, shells | Shell3 99.40 %, Shell6 94.25 % of Navier | verified |
-| `0203` | `0203_beam_shell.py` | linear static, solid + shell | sag 150.8 → 25.3 mm with skin | runs |
+| `0203` | `0203_beam_shell.py` | linear static, solid + shell | sag 150.8 → 25.4 mm with skin | runs |
 | `0301` | `0301_beam.py` | linear dynamic | peak 663.6 mm, amplification 1.57 | 100/100 steps |
 | `0302` | `0302_brain.py` | linear dynamic, brain | peak 57.1 mm | 100/100 steps |
 | `0401` | `0401_beam.py --all` | nonlinear static | TL = UL = 210.6 mm; Tet10 224.8 mm; F-bar 217.9 mm; CR 202.2 mm | SVK limit point at ~74 % load (material) |

@@ -106,15 +106,20 @@ Kirchhoff-Love (Thin):               Reissner-Mindlin (Thick/Moderate):
 - **Kirchhoff-Love Theory**: Assumes transverse shear strains are identically zero ($\gamma_{xz} = \gamma_{yz} = 0$). Cross-sectional normals remain straight and perpendicular to the deformed mid-surface. Valid when $t / L < 0.05$.
 - **Reissner-Mindlin Theory**: Permits cross-sectional normals to rotate independently of the mid-surface slope, allowing transverse shear deformation ($\gamma = \nabla w - \boldsymbol{\theta}$). Valid for both thin and moderately thick plates ($t / L \le 0.20$).
 
+**Signs.** Both shells count the nodal rotations $(\theta_x, \theta_y, \theta_z)$ by the right-hand rule. The slopes $(\beta_x, \beta_y)$ of the normal, with in-plane displacements $u = z \beta_x$, $v = z \beta_y$ through the thickness, are therefore
+$$\beta_x = \theta_y, \qquad \beta_y = -\theta_x,$$
+and the Kirchhoff hypothesis $\boldsymbol{\beta} = -\nabla w$ reads $\partial w / \partial x = -\theta_y$, $\partial w / \partial y = \theta_x$. The signs matter: with another choice a rigid rotation is not free of force, the nodal moments do not balance the nodal forces, and facets meeting at an angle do not pass moments on correctly. A flat plate in linear analysis does not reveal such an error, because its deflections stay the same.
+
 ### 4.2 Discrete Kirchhoff Triangle (`DKT` in `Shell3`)
 Standard $C^1$-continuous thin plate bending requires second derivatives ($\nabla^2 w$), which cannot be satisfied with simple 3-node triangles without non-conforming displacement jumps.
 
 The **Discrete Kirchhoff Triangle (DKT)** formulation (Batoz, Bathe, & Ho, 1980) resolves this by:
 1. Interpolating section rotations $(\beta_x, \beta_y)$ quadratically over the 6 mid-side and corner points.
 2. Imposing the Kirchhoff thin-plate hypothesis **discretely** at the mid-points $k \in \{4, 5, 6\}$ of each of the 3 triangle edges:
-   $$\gamma_s^{(k)} = \frac{\partial w}{\partial s} - \beta_s = 0$$
+   $$\gamma_s^{(k)} = \frac{\partial w}{\partial s} + \beta_s = 0$$
 3. Expressing the bending slopes strictly in terms of the 9 nodal bending DOFs:
    $$\boldsymbol{w}_b = \begin{bmatrix} w_0 & \theta_{x,0} & \theta_{y,0} & w_1 & \theta_{x,1} & \theta_{y,1} & w_2 & \theta_{x,2} & \theta_{y,2} \end{bmatrix}^T$$
+   In the code $\beta_x = \boldsymbol{H}_x \boldsymbol{w}_b$ and $\beta_y = \boldsymbol{H}_y \boldsymbol{w}_b$. Both are linear in the 6-node shape functions $\boldsymbol{N}$, so $\boldsymbol{H}_x = \boldsymbol{N} \boldsymbol{G}_x$ and $\boldsymbol{H}_y = \boldsymbol{N} \boldsymbol{G}_y$ with $\boldsymbol{G}_x, \boldsymbol{G}_y \in \mathbb{R}^{6 \times 9}$ constant in the element. `Shell3Base._compute_batch_local_stiffness` uses this form to evaluate many elements at once.
 4. Constructing the bending strain-displacement curvature matrix $\boldsymbol{B}_b(\boldsymbol{\xi}) \in \mathbb{R}^{3 \times 9}$:
    $$\boldsymbol{\kappa} = \begin{bmatrix} \frac{\partial \beta_x}{\partial x} \\ \frac{\partial \beta_y}{\partial y} \\ \frac{\partial \beta_x}{\partial y} + \frac{\partial \beta_y}{\partial x} \end{bmatrix} = \boldsymbol{B}_b(\boldsymbol{\xi}) \boldsymbol{w}_b$$
 5. Evaluating the bending stiffness matrix using 3-point Dunavant numerical quadrature:
@@ -129,7 +134,7 @@ For the 6-node quadratic element, both transverse deflection $w$ and section rot
   $$\boldsymbol{k}_b = \int_A \boldsymbol{B}_b^T \boldsymbol{D}_b \boldsymbol{B}_b \, dA \in \mathbb{R}^{18 \times 18}$$
 - Transverse shear stiffness:
   $$\boldsymbol{k}_s = \kappa G t \int_A \boldsymbol{B}_s^T \boldsymbol{B}_s \, dA \in \mathbb{R}^{18 \times 18}$$
-  where $\kappa = 5/6$ is the Reissner shear correction factor and $\boldsymbol{B}_s$ relates shear strains $\boldsymbol{\gamma} = \begin{bmatrix} \frac{\partial w}{\partial x} - \theta_x \\ \frac{\partial w}{\partial y} - \theta_y \end{bmatrix}$ to nodal displacements and rotations.
+  where $\kappa = 5/6$ is the Reissner shear correction factor and $\boldsymbol{B}_s$ relates shear strains $\boldsymbol{\gamma} = \begin{bmatrix} \frac{\partial w}{\partial x} + \theta_y \\ \frac{\partial w}{\partial y} - \theta_x \end{bmatrix}$ to nodal displacements and rotations.
 
 ---
 
@@ -141,13 +146,13 @@ In a flat planar element lying in the local $x$-$y$ plane, in-plane membrane for
 When assembling planar shells into 3D curved surfaces, transforming local unconstrained $\theta_z$ DOFs to global Cartesian coordinates produces zero diagonal pivots in the global stiffness matrix $\boldsymbol{K}$, rendering the structural system singular and non-invertible.
 
 ### 5.2 Hughes-Brezzi Drilling Stabilization
-To eliminate this singularity without introducing unphysical stiffness, `pSierra` incorporates Hughes-Brezzi artificial drilling stabilization. A small, fictitious rotational stiffness is added to the drilling rotation DOF at each node:
-$$k_{drill} = \alpha_{drill} \cdot G \cdot t \cdot A$$
-where $\alpha_{drill} = 1.0 \times 10^{-3}$ is a dimensionless stabilization parameter, $G$ is the shear modulus, $t$ is shell thickness, and $A$ is the element area.
+To eliminate this singularity without introducing unphysical stiffness, `pSierra` incorporates Hughes-Brezzi artificial drilling stabilization. A small, fictitious stiffness ties the drilling rotation of each node $i$ to the in-plane rotation of the material:
+$$\Pi_{drill} = \frac{1}{2} k_{drill} \sum_{i=0}^{2} (\omega_z - \theta_{z,i})^2, \qquad \omega_z = \frac{1}{2} \left( \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y} \right), \qquad k_{drill} = \alpha_{drill} \cdot G \cdot t \cdot A$$
+where $\alpha_{drill} = 1.0 \times 10^{-3}$ is a dimensionless stabilization parameter, $G$ is the shear modulus, $t$ is shell thickness, and $A$ is the element area. `Shell6` evaluates $\omega_z$ at each of its 6 nodes and uses $A / 6$ per node.
 
 This fictitious stiffness:
 1. Prevents zero pivots in linear solvers during global factorization.
-2. Invariantly leaves rigid body modes unconstrained ($k_{drill} \to 0$ under rigid rotation).
+2. Leaves rigid body modes free: a rigid rotation about the normal has $\omega_z = \theta_{z,i}$, so $\Pi_{drill} = 0$.
 3. Produces negligible strain energy compared to true physical membrane and bending modes.
 
 ---
@@ -170,7 +175,8 @@ $$\boldsymbol{d}_l = \begin{bmatrix} \boldsymbol{u}_l \\ \boldsymbol{\theta}_l \
 ### 7.1 Kinematic Properties of `Shell3Corotational`
 1. **Rigid Body Invariance**: Under arbitrary 3D finite rigid translations and finite rotations, $\boldsymbol{d}_l \equiv \boldsymbol{0}$, yielding exactly zero internal forces ($\|\boldsymbol{f}_{int}\| < 10^{-8}\text{ N}$).
 2. **Proper Nullspace**: The warped tangent matrix $\boldsymbol{K}_{tan}$ possesses exactly 6 zero eigenvalues corresponding to the 6 physical rigid-body modes of a 3D shell.
-3. **Unconditional Symmetry**: $\boldsymbol{K}_{tan} = \boldsymbol{K}_{tan}^T$ is unconditionally symmetric and positive semi-definite, guaranteeing robustness with standard linear solvers and quadratic Newton-Raphson convergence.
+3. **Unconditional Symmetry**: $\boldsymbol{K}_{tan} = \boldsymbol{K}_{tan}^T$ is symmetric and positive semi-definite. It leaves out the variation of the element frame, so it is not the exact derivative of $\boldsymbol{f}_{int}$ and Newton converges linearly, not quadratically: about 9 iterations per load step for a cantilever bent to $w/L = 0.3$ in 40 steps, and slowly for stronger bending.
+4. **Balance**: The nodal forces sum to zero, and forces and moments balance about the reference triangle carried along by the element frame. About the deformed nodes the moment residual is of second order in the deformation.
 
 ---
 
