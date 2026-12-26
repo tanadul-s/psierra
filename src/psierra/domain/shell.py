@@ -7,7 +7,8 @@ import pyvista as pv
 import scipy.sparse as spsp
 
 from psierra.domain.base import Domain
-from psierra.element.base import Element
+from psierra.domain.solid import _split_into_blocks
+from psierra.element.base import Element, has_batch_kernel
 from psierra.material.base import Material
 from psierra.mesh.surface import SurfaceMesh
 from psierra.utility.assembly import (
@@ -31,6 +32,9 @@ class ShellDomain(Domain):
     Total DOFs: 6 * N_nodes.
 
     Shell elements keep no material history, so a material with one (viscoelastic) raises ValueError.
+
+    Acceleration: elements with batched kernels (``has_batch_kernel``) are evaluated in blocks,
+    the others one by one, as in ``SolidDomain``.
     """
 
     def __init__(
@@ -131,18 +135,52 @@ class ShellDomain(Domain):
     # Matrix Assemblies
     # =========================================================================
 
+    def _compute_element_stiffness(self, coords: np.ndarray) -> None:
+        """Fills the stiffness buffer with the linear stiffness of all elements, coordinates (n_elements, k, 3)."""
+        if has_batch_kernel(self.element, "compute_batch_linear_stiffness_matrices"):
+            for block in _split_into_blocks(np.arange(len(coords))):
+                reference = self.element.compute_batch_reference(coords[block])
+                self._k_local_buffer[block] = self.element.compute_batch_linear_stiffness_matrices(reference)
+            return
+        for e, X in enumerate(coords):
+            self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(X)
+
+    def _compute_element_forces(self, coords: np.ndarray, u: np.ndarray, tangents: bool) -> None:
+        """
+        Fills the element force buffer, and the stiffness buffer with the tangents if ``tangents``.
+
+        Used for this domain and for the shell part of ``CoupledSolidShellDomain``, which have
+        different DOF numbering, so the element values are passed in.
+
+        Parameters:
+        -----------
+        coords : np.ndarray of shape (n_elements, k, 3)
+            Reference coordinates of the k nodes of each element.
+        u : np.ndarray of shape (n_elements, k, 6)
+            Displacements and rotations of the same nodes.
+        tangents : bool
+        """
+        if has_batch_kernel(self.element, "compute_batch_forces_and_tangents"):
+            for block in _split_into_blocks(np.arange(len(coords))):
+                reference = self.element.compute_batch_reference(coords[block])
+                K, self._f_local_buffer[block] = self.element.compute_batch_forces_and_tangents(reference, u[block])
+                if tangents:
+                    self._k_local_buffer[block] = K
+            return
+        for e, (X, u_e) in enumerate(zip(coords, u, strict=True)):
+            K, self._f_local_buffer[e] = self.element.compute_nonlinear_force_and_tangent_stiffness(X, u_e)
+            if tangents:
+                self._k_local_buffer[e] = K
+
+    def _get_element_displacements(self) -> np.ndarray:
+        """Displacements and rotations of the element nodes, shape (n_elements, k, 6)."""
+        return self.u[self._element_dofs].reshape(self.mesh.n_elements, -1, self.element.dofs_per_node)
+
     def assemble_stiffness_matrix(self) -> spsp.csr_matrix:
         """
         Assembles and returns the global sparse shell stiffness matrix K.
         """
-        n_elems = self.mesh.n_elements
-        nodes = self.mesh.nodes
-        elements = self.mesh.elements
-
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            coords = nodes[elem_nodes]
-            self._k_local_buffer[e] = self.element.compute_linear_stiffness_matrix(coords)
+        self._compute_element_stiffness(self.mesh.nodes[self.mesh.elements])
 
         return assemble_sparse_matrix(
             element_matrices=self._k_local_buffer,
@@ -179,18 +217,9 @@ class ShellDomain(Domain):
         --------
         f_int : np.ndarray of shape (n_dofs,)
         """
-        n_elems = self.mesh.n_elements
-        nodes = self.mesh.nodes
-        elements = self.mesh.elements
-        u_reshaped = self.u.reshape(-1, self.element.dofs_per_node)
-
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            coords = nodes[elem_nodes]
-            u_elem = u_reshaped[elem_nodes]
-            _, f_int_elem = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-            self._f_local_buffer[e] = f_int_elem
-
+        self._compute_element_forces(
+            self.mesh.nodes[self.mesh.elements], self._get_element_displacements(), tangents=False
+        )
         return assemble_vector(
             element_vectors=self._f_local_buffer,
             element_dofs=self._element_dofs,
@@ -217,18 +246,9 @@ class ShellDomain(Domain):
         --------
         K_tan : spsp.csr_matrix of shape (n_dofs, n_dofs)
         """
-        n_elems = self.mesh.n_elements
-        nodes = self.mesh.nodes
-        elements = self.mesh.elements
-        u_reshaped = self.u.reshape(-1, self.element.dofs_per_node)
-
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            coords = nodes[elem_nodes]
-            u_elem = u_reshaped[elem_nodes]
-            k_tan_elem, _ = self.element.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-            self._k_local_buffer[e] = k_tan_elem
-
+        self._compute_element_forces(
+            self.mesh.nodes[self.mesh.elements], self._get_element_displacements(), tangents=True
+        )
         return assemble_sparse_matrix(
             element_matrices=self._k_local_buffer,
             rows=self._sparsity_rows,

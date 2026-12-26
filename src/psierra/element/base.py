@@ -5,22 +5,28 @@ import numpy as np
 from psierra.material.base import Material
 from psierra.utility.inheritance import is_batched_method_current
 
-# Methods that the element kernels call; overriding one of them changes the element too
-_HELPERS = (
+# Methods behind the linear stiffness k_e
+_LINEAR_STIFFNESS = (
+    "compute_linear_stiffness_matrix",
     "compute_volume_and_gradients",
     "compute_linear_B_matrix",
+    "compute_local_coordinate_system",
+)
+# Methods behind the nonlinear force and the strain energy
+_NONLINEAR = (
+    *_LINEAR_STIFFNESS,
     "compute_nonlinear_B_matrix",
     "compute_geometric_matrix",
-    "compute_local_coordinate_system",
-    "compute_linear_stiffness_matrix",
+    "compute_local_reference_stiffness",
 )
 
-# Batched kernel -> methods whose formula it repeats
+# Batched kernel -> methods whose formula it repeats. List only methods it depends on: any other one
+# that a subclass overrides would disable the kernel for no reason.
 _BATCH_KERNELS: dict[str, tuple[str, ...]] = {
-    "compute_batch_forces_and_tangents": ("compute_nonlinear_force_and_tangent_stiffness", *_HELPERS),
-    "compute_batch_forces": ("compute_nonlinear_force_and_tangent_stiffness", *_HELPERS),
-    "compute_batch_strain_energies": ("compute_strain_energy", *_HELPERS),
-    "compute_batch_linear_stiffness_matrices": _HELPERS,
+    "compute_batch_forces_and_tangents": ("compute_nonlinear_force_and_tangent_stiffness", *_NONLINEAR),
+    "compute_batch_forces": ("compute_nonlinear_force_and_tangent_stiffness", *_NONLINEAR),
+    "compute_batch_strain_energies": ("compute_strain_energy", *_NONLINEAR),
+    "compute_batch_linear_stiffness_matrices": _LINEAR_STIFFNESS,
     "compute_batch_mass_matrices": ("compute_mass_matrix",),
 }
 

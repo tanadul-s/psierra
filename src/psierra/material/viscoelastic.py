@@ -372,29 +372,46 @@ class Viscoelastic(Material):
             C_vol[:3, :3] = np.sum(C0[:3, :3]) / 9.0  # bulk modulus kappa
         return C_vol + self._eta * (C0 - C_vol)
 
-    def _compute_volumetric_response(self, F: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _compute_batch_volumetric_response(
+        self, F: np.ndarray, tangents: bool = True
+    ) -> tuple[np.ndarray | None, np.ndarray]:
         """
-        The part that does not relax: C_vol (6, 6) and S_vol (3, 3).
+        The part that does not relax, for p deformation gradients: C_vol (p, 6, 6), or None
+        without ``tangents``, and S_vol (p, 3, 3).
 
         Zero unless ``deviatoric_only``. Otherwise the response of U(J) = Psi_0(J^(1/3) I):
             S_vol = J p C^{-1},   p = U'(J) = tr(S^0) / (3 l)  at F = l I, l = J^(1/3)
             C_vol = J (p + J p') C^{-1} x C^{-1} - 2 J p I_{C^{-1}}
             p'    = (K9 / 3 - tr(S^0) / (3 l^2)) / (3 l^2),   K9 = sum_IJ C0_IIJJ at F = l I.
         """
+        n = len(F)
         if not self._deviatoric_only:
-            return np.zeros((6, 6), dtype=np.float64), np.zeros((3, 3), dtype=np.float64)
-        J = float(np.linalg.det(F))
+            return np.zeros((n, 6, 6), dtype=np.float64) if tangents else None, np.zeros((n, 3, 3), dtype=np.float64)
+        J = np.linalg.det(F)
+        if np.any(J <= 0.0):
+            raise ValueError(f"Element inversion detected: det(F) = {J.min():.4e} <= 0.")
         l = J ** (1.0 / 3.0)
-        C0, S0 = self._base_material.compute_stress_and_tangent(l * np.identity(3, dtype=np.float64))
-        trace = float(np.trace(S0))
-        p = trace / (3.0 * l)
-        dp_dJ = (float(np.sum(C0[:3, :3])) / 3.0 - trace / (3.0 * l**2)) / (3.0 * l**2)
+        F_vol = l[:, None, None] * np.identity(3, dtype=np.float64)
+        C_inv = np.linalg.inv(F.transpose(0, 2, 1) @ F)
+        if not tangents:
+            trace = np.trace(self._base_material.compute_batch_stresses(F_vol), axis1=1, axis2=2)
+            return None, (J * trace / (3.0 * l))[:, None, None] * C_inv
 
-        C_inv = np.linalg.inv(F.T @ F)
-        c = C_inv[_VOIGT_I, _VOIGT_J]
+        C0, S0 = self._base_material.compute_batch_stresses_and_tangents(F_vol)
+        trace = np.trace(S0, axis1=1, axis2=2)
+        p = trace / (3.0 * l)
+        dp_dJ = (C0[:, :3, :3].sum(axis=(1, 2)) / 3.0 - trace / (3.0 * l**2)) / (3.0 * l**2)
+        c = C_inv[:, _VOIGT_I, _VOIGT_J]
         i, j, k, m = _VOIGT_I[:, None], _VOIGT_J[:, None], _VOIGT_I[None], _VOIGT_J[None]
-        I_C_inv = 0.5 * (C_inv[i, k] * C_inv[j, m] + C_inv[i, m] * C_inv[j, k])
-        return J * (p + J * dp_dJ) * np.outer(c, c) - 2.0 * J * p * I_C_inv, J * p * C_inv
+        I_C_inv = 0.5 * (C_inv[:, i, k] * C_inv[:, j, m] + C_inv[:, i, m] * C_inv[:, j, k])
+        J, p, dp_dJ = J[:, None, None], p[:, None, None], dp_dJ[:, None, None]
+        C_vol = J * (p + J * dp_dJ) * c[:, :, None] * c[:, None, :] - 2.0 * J * p * I_C_inv
+        return C_vol, J * p * C_inv
+
+    def _compute_volumetric_response(self, F: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """``_compute_batch_volumetric_response`` for one deformation gradient: C_vol (6, 6) and S_vol (3, 3)."""
+        C_vol, S_vol = self._compute_batch_volumetric_response(F[None])
+        return C_vol[0], S_vol[0]
 
     def compute_stress_and_tangent(
         self, deformation_gradient: np.ndarray, elem_index: int | None = None, quad_index: int | None = None
@@ -455,6 +472,72 @@ class Viscoelastic(Material):
         C_tan = C_vol + self._eta * (C0 - C_vol)
 
         return C_tan, S_total
+
+    def compute_batch_stresses_and_tangents(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Vectorized ``compute_stress_and_tangent`` for one material point in each of p elements:
+
+            S_{n+1} = S_vol + g_inf S^0_{n+1} + sum_m Q_{m, n+1},   C_{n+1} = C_vol + eta(dt) (C0 - C_vol)
+
+        Writes the trial state of the elements ``elem_indices``, after the whole batch has been
+        evaluated: if one point is inverted, no history changes. Vectorized in the base material
+        as far as that is.
+
+        Parameters:
+        -----------
+        deformation_gradients : np.ndarray of shape (p, 3, 3)
+        elem_indices : np.ndarray of shape (p,), optional
+            Elements being evaluated. Required once a time step is set, unless the history
+            covers a single element.
+
+        Returns:
+        --------
+        C_tan : np.ndarray of shape (p, 6, 6)
+        S_total : np.ndarray of shape (p, 3, 3)
+        """
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        C0, S0 = self._base_material.compute_batch_stresses_and_tangents(F)
+        if self._dt is None:
+            return C0, S0
+        C_vol, S_vol = self._compute_batch_volumetric_response(F)
+        S_total = S_vol + self._update_batch_trial_state(S0 - S_vol, elem_indices)
+        return C_vol + self._eta * (C0 - C_vol), S_total
+
+    def compute_batch_stresses(
+        self, deformation_gradients: np.ndarray, elem_indices: np.ndarray | None = None
+    ) -> np.ndarray:
+        """
+        The stresses (p, 3, 3) of ``compute_batch_stresses_and_tangents`` without the tangents.
+
+        Writes the same trial state, so ``commit_state`` may follow a force evaluation.
+        """
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        S0 = self._base_material.compute_batch_stresses(F)
+        if self._dt is None:
+            return S0
+        _, S_vol = self._compute_batch_volumetric_response(F, tangents=False)
+        return S_vol + self._update_batch_trial_state(S0 - S_vol, elem_indices)
+
+    def _update_batch_trial_state(self, S0: np.ndarray, elem_indices: np.ndarray | None) -> np.ndarray:
+        """
+        Writes Q_{m, n+1} and S^0_{n+1} of the given elements and returns g_inf S^0_{n+1} + sum_m Q_{m, n+1}.
+
+        S0 (p, 3, 3) is the relaxing part of the elastic stress; Q_m follows the update in the class docstring.
+        """
+        if elem_indices is None:
+            points = np.full(len(S0), self._get_history_index(None, None))
+        else:
+            points = np.asarray(elem_indices, dtype=np.int64)
+            for e in (int(points.min()), int(points.max())):
+                self._get_history_index(e, None)  # one point per element; raises or enlarges the history
+        g = np.array([term.relative_modulus for term in self._prony_terms])
+        gamma, g_beta = self._gamma[:, None, None, None], (g * self._beta)[:, None, None, None]
+        Q = gamma * self._Q[:, points] + g_beta * (S0 - self._S0_prev[points])
+        self._Q_trial[:, points] = Q
+        self._S0_trial[points] = S0
+        return self._g_infinity * S0 + Q.sum(axis=0)
 
     def compute_stress(self, deformation_gradient: np.ndarray, elem_index: int) -> np.ndarray:
         """

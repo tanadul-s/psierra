@@ -1,31 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from psierra.element.shell3_base import Shell3Base
+from psierra.element.shell3_base import Shell3Base, Shell3BatchReference
 from psierra.material.base import Material
-
-
-@dataclass
-class Shell3BatchReference:
-    """Reference data of p shell elements for ``compute_batch_forces_and_tangents``.
-
-    Attributes:
-        node_coords: (p, 3, 3) reference coordinates X [L].
-        frames: (p, 3, 3) reference frames Lambda_0.
-        local_coords: (p, 3, 3) X_i in the element frame, Lambda_0 X_i [L].
-        K_loc: (p, 18, 18) local stiffness K_0,loc.
-        stiffness_key: (E, nu, thickness, drilling factor) used for K_loc.
-    """
-
-    node_coords: np.ndarray
-    frames: np.ndarray
-    local_coords: np.ndarray
-    K_loc: np.ndarray
-    stiffness_key: tuple[float, float, float, float]
 
 
 class Shell3Corotational(Shell3Base):
@@ -225,34 +204,6 @@ class Shell3Corotational(Shell3Base):
     # Batched Evaluation (p elements at once)
     # =========================================================================
 
-    @staticmethod
-    def _compute_batch_frames(node_coords: np.ndarray) -> np.ndarray:
-        """Element frames (p, 3, 3) with rows [e1, e2, e3]; see ``compute_local_coordinate_system``."""
-        v12 = node_coords[:, 1] - node_coords[:, 0]
-        normal = np.cross(v12, node_coords[:, 2] - node_coords[:, 0])
-        normal_len = np.linalg.norm(normal, axis=1, keepdims=True)
-        if np.any(normal_len <= 1e-15):
-            raise ValueError("Collinear or degenerate triangle vertices detected (zero surface area).")
-        e3 = normal / normal_len
-        e1 = v12 / np.linalg.norm(v12, axis=1, keepdims=True)
-        return np.stack([e1, np.cross(e3, e1), e3], axis=1)
-
-    def _get_stiffness_key(self) -> tuple[float, float, float, float]:
-        params = self._material.parameters
-        return params.youngs_modulus, params.poissons_ratio, self._thickness, self._drilling_factor
-
-    def compute_batch_reference(self, node_coords: np.ndarray) -> Shell3BatchReference:
-        """Reference data of p elements with coordinates (p, 3, 3), computed once before the online evaluations."""
-        X = np.array(node_coords, dtype=np.float64)
-        frames = self._compute_batch_frames(X)
-        return Shell3BatchReference(
-            node_coords=X,
-            frames=frames,
-            local_coords=X @ frames.transpose(0, 2, 1),
-            K_loc=np.stack([self.compute_local_reference_stiffness(X_e)[0] for X_e in X]),
-            stiffness_key=self._get_stiffness_key(),
-        )
-
     def compute_batch_forces_and_tangents(
         self, reference: Shell3BatchReference, u_nodes: np.ndarray, elem_indices: np.ndarray | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
@@ -280,7 +231,9 @@ class Shell3Corotational(Shell3Base):
         """
         key = self._get_stiffness_key()
         if key != reference.stiffness_key:
-            reference.K_loc = np.stack([self.compute_local_reference_stiffness(X)[0] for X in reference.node_coords])
+            reference.K_loc = self._compute_batch_local_stiffness(
+                (reference.node_coords - reference.node_coords[:, :1]) @ reference.frames.transpose(0, 2, 1)
+            )
             reference.stiffness_key = key
 
         u = np.asarray(u_nodes, dtype=np.float64).reshape(-1, 3, 6)
@@ -299,9 +252,7 @@ class Shell3Corotational(Shell3Base):
         # f_int = T_def^T K_loc d_l and K_tan = T_def^T K_loc T_def, T_def = diag(Lambda_def, ...)
         f_l = reference.K_loc @ d_l.reshape(p, 18, 1)
         f_int = (f_l.reshape(p, 6, 3) @ L_def).reshape(p, 18)
-        T = np.zeros((p, 18, 18), dtype=np.float64)
-        for k in range(0, 18, 3):
-            T[:, k : k + 3, k : k + 3] = L_def
+        T = self._compute_batch_transformations(L_def)
         K_tan = T.transpose(0, 2, 1) @ reference.K_loc @ T
         return 0.5 * (K_tan + K_tan.transpose(0, 2, 1)), f_int
 

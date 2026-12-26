@@ -1,10 +1,35 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from psierra.element.base import Element
 from psierra.element.quadrature import get_triangle_quadrature
 from psierra.material.base import Material
+
+# Local DOFs of the two uncoupled parts of the flat shell, node i: [u, v, w, th_x, th_y, th_z]
+_IN_PLANE_DOFS = np.array([0, 1, 5, 6, 7, 11, 12, 13, 17])  # u, v, th_z: membrane and drilling
+_BENDING_DOFS = np.array([2, 3, 4, 8, 9, 10, 14, 15, 16])  # w, th_x, th_y: DKT
+
+
+@dataclass
+class Shell3BatchReference:
+    """Reference data of p shell elements for the batched kernels.
+
+    Attributes:
+        node_coords: (p, 3, 3) reference coordinates X [L].
+        frames: (p, 3, 3) reference frames Lambda_0.
+        local_coords: (p, 3, 3) X_i in the element frame, Lambda_0 X_i [L].
+        K_loc: (p, 18, 18) local stiffness K_0,loc.
+        stiffness_key: (E, nu, thickness, drilling factor) used for K_loc.
+    """
+
+    node_coords: np.ndarray
+    frames: np.ndarray
+    local_coords: np.ndarray
+    K_loc: np.ndarray
+    stiffness_key: tuple[float, float, float, float]
 
 
 class Shell3Base(Element):
@@ -20,6 +45,8 @@ class Shell3Base(Element):
       - (theta_x, theta_y, theta_z): 3D rotational angles (right-hand rule)
 
     Total Element DOFs: 3 nodes * 6 DOFs = 18 DOFs.
+
+    The ``compute_batch_*`` methods evaluate p elements at once.
 
     Parameters:
     -----------
@@ -353,6 +380,153 @@ class Shell3Base(Element):
 
         K_global = T.T @ K_local @ T
         return 0.5 * (K_global + K_global.T)
+
+    # =========================================================================
+    # Batched Kernels (p elements at once)
+    # =========================================================================
+
+    @staticmethod
+    def _compute_batch_frames(node_coords: np.ndarray) -> np.ndarray:
+        """Element frames (p, 3, 3) with rows [e1, e2, e3]; see ``compute_local_coordinate_system``."""
+        v12 = node_coords[:, 1] - node_coords[:, 0]
+        normal = np.cross(v12, node_coords[:, 2] - node_coords[:, 0])
+        normal_len = np.linalg.norm(normal, axis=1, keepdims=True)
+        if np.any(normal_len <= 1e-15):
+            raise ValueError("Collinear or degenerate triangle vertices detected (zero surface area).")
+        e3 = normal / normal_len
+        e1 = v12 / np.linalg.norm(v12, axis=1, keepdims=True)
+        return np.stack([e1, np.cross(e3, e1), e3], axis=1)
+
+    @staticmethod
+    def _compute_batch_transformations(frames: np.ndarray) -> np.ndarray:
+        """T = diag(Lambda, ..., Lambda), shape (p, 18, 18), so that d_local = T d_global."""
+        T = np.zeros((len(frames), 18, 18), dtype=np.float64)
+        for k in range(0, 18, 3):
+            T[:, k : k + 3, k : k + 3] = frames
+        return T
+
+    def _get_stiffness_key(self) -> tuple[float, float, float, float]:
+        params = self._material.parameters
+        return params.youngs_modulus, params.poissons_ratio, self._thickness, self._drilling_factor
+
+    def _compute_batch_local_stiffness(self, local_coords: np.ndarray) -> np.ndarray:
+        """
+        Local stiffness K_0,loc of p elements: ``compute_linear_stiffness_matrix`` before its
+        transformation to global axes.
+
+        With x_ij = x_i - x_j, y_ij = y_i - y_j and the area A:
+
+            membrane and drilling (u, v, th_z):  A B_m^T D_m B_m + alpha G t A B_d^T B_d
+            bending (w, th_x, th_y):             sum_q 2 A w_q B_b,q^T D_b B_b,q
+
+        Acceleration: the DKT rotations are linear in the shape functions of the 6-node triangle,
+        beta_x = N G_x and beta_y = N G_y, with G (6 x 9) constant in the element. So the three
+        quadrature points share one G and differ only in dN/dxi and dN/deta, which are the same for
+        all elements.
+
+        Limitation: the signs are those of ``compute_linear_stiffness_matrix``. There th_x and th_y of the
+        bending part count opposite to the right-hand rule, and the drilling term uses dN/dx and dN/dy
+        in each other's place, so a rigid rotation of the element is not free of force.
+
+        Reference: Batoz, Bathe & Ho (1980), A study of three-node triangular plate bending
+        elements, IJNME 15, 1771-1812.
+
+        Parameters:
+        -----------
+        local_coords : np.ndarray of shape (p, 3, 3)
+            Vertices in the element frame; x and y are used.
+
+        Returns:
+        --------
+        K_loc : np.ndarray of shape (p, 18, 18)
+        """
+        E, nu, t, drilling = self._get_stiffness_key()
+        p = len(local_coords)
+        x, y = local_coords[:, :, 0], local_coords[:, :, 1]
+        # Sides i -> j: (2, 3), (3, 1), (1, 2), opposite to vertices 1, 2, 3
+        start, end = [1, 2, 0], [2, 0, 1]
+        dx, dy = x[:, start] - x[:, end], y[:, start] - y[:, end]  # x_23, x_31, x_12; y_23, y_31, y_12
+        two_A = dx[:, 1] * dy[:, 2] - dx[:, 2] * dy[:, 1]
+        D = np.array([[1.0, nu, 0.0], [nu, 1.0, 0.0], [0.0, 0.0, 0.5 * (1.0 - nu)]]) / (1.0 - nu**2)
+
+        # In-plane part on [u, v, th_z] of each node
+        dN_dx, dN_dy = dy / two_A[:, None], -dx / two_A[:, None]
+        B_m = np.zeros((p, 3, 9), dtype=np.float64)
+        B_m[:, 0, 0::3] = B_m[:, 2, 1::3] = dN_dx
+        B_m[:, 1, 1::3] = B_m[:, 2, 0::3] = dN_dy
+        # Drilling, the row_omega of compute_linear_stiffness_matrix: -0.5 dN/dx on u, 0.5 dN/dy on v, -th_z
+        B_d = np.zeros((p, 3, 9), dtype=np.float64)
+        B_d[:, :, 0::3] = -0.5 * dN_dx[:, None]
+        B_d[:, :, 1::3] = 0.5 * dN_dy[:, None]
+        B_d[:, [0, 1, 2], [2, 5, 8]] = -1.0
+        A = 0.5 * two_A[:, None, None]
+        G = E / (2.0 * (1.0 + nu))
+        K_in_plane = A * (
+            B_m.transpose(0, 2, 1) @ (E * t * D) @ B_m + drilling * G * t * (B_d.transpose(0, 2, 1) @ B_d)
+        )
+
+        # Bending. Mid-side nodes 4, 5, 6 lie on the sides 1-2, 2-3, 3-1 with x_12, x_23, x_31
+        sx, sy = dx[:, [2, 0, 1]], dy[:, [2, 0, 1]]
+        l_sq = sx**2 + sy**2
+        a, d = -sx / l_sq, -sy / l_sq
+        b = 0.75 * sx * sy / l_sq
+        c = (0.25 * sx**2 - 0.5 * sy**2) / l_sq
+        e = (0.25 * sy**2 - 0.5 * sx**2) / l_sq
+        G_x = np.zeros((p, 6, 9), dtype=np.float64)
+        G_y = np.zeros((p, 6, 9), dtype=np.float64)
+        for i in range(3):
+            w, th_x, th_y = 3 * i, 3 * i + 1, 3 * i + 2
+            G_x[:, i, th_y] = 1.0
+            G_y[:, i, th_x] = -1.0
+            # The side starting at vertex i (sign -1 on w) and the side ending there (sign +1)
+            for side, sign in ((i, -1.0), ((i + 2) % 3, 1.0)):
+                G_x[:, 3 + side, w] = sign * 1.5 * a[:, side]
+                G_x[:, 3 + side, th_x] = b[:, side]
+                G_x[:, 3 + side, th_y] = -c[:, side]
+                G_y[:, 3 + side, w] = sign * 1.5 * d[:, side]
+                G_y[:, 3 + side, th_x] = e[:, side]
+                G_y[:, 3 + side, th_y] = -b[:, side]
+
+        points, weights = get_triangle_quadrature(3)
+        L2, L3 = points.T
+        L1, zero = 1.0 - L2 - L3, np.zeros(3)
+        dN_dxi = np.stack([1 - 4 * L1, 4 * L2 - 1, zero, 4 * (L1 - L2), 4 * L3, -4 * L3], axis=1)
+        dN_deta = np.stack([1 - 4 * L1, zero, 4 * L3 - 1, -4 * L2, 4 * L2, 4 * (L1 - L3)], axis=1)
+        # d/dx = (y_31 d/dxi + y_12 d/deta) / 2A,  d/dy = -(x_31 d/dxi + x_12 d/deta) / 2A
+        r = 1.0 / two_A[:, None, None]
+        ddx = r * (dy[:, 1, None, None] * dN_dxi + dy[:, 2, None, None] * dN_deta)
+        ddy = -r * (dx[:, 1, None, None] * dN_dxi + dx[:, 2, None, None] * dN_deta)
+        B_b = np.stack([ddx @ G_x, ddy @ G_y, ddy @ G_x + ddx @ G_y], axis=2)  # (p, q, 3, 9)
+        DB = (E * t**3 / 12.0 * weights[:, None, None] * D) @ B_b
+        K_bending = two_A[:, None, None] * (B_b.reshape(p, 9, 9).transpose(0, 2, 1) @ DB.reshape(p, 9, 9))
+
+        K = np.zeros((p, 18, 18), dtype=np.float64)
+        K[:, _IN_PLANE_DOFS[:, None], _IN_PLANE_DOFS] = K_in_plane
+        K[:, _BENDING_DOFS[:, None], _BENDING_DOFS] = K_bending
+        return 0.5 * (K + K.transpose(0, 2, 1))
+
+    def compute_batch_reference(self, node_coords: np.ndarray) -> Shell3BatchReference:
+        """
+        Frames and local stiffness of p elements with coordinates (p, 3, 3).
+
+        Hyper-reduced models keep it for the online stage; the domains recompute it in every
+        evaluation, so no reference data has to be stored that could become stale.
+        """
+        X = np.array(node_coords, dtype=np.float64)
+        frames = self._compute_batch_frames(X)
+        return Shell3BatchReference(
+            node_coords=X,
+            frames=frames,
+            local_coords=X @ frames.transpose(0, 2, 1),
+            K_loc=self._compute_batch_local_stiffness((X - X[:, :1]) @ frames.transpose(0, 2, 1)),
+            stiffness_key=self._get_stiffness_key(),
+        )
+
+    def compute_batch_linear_stiffness_matrices(self, reference: Shell3BatchReference) -> np.ndarray:
+        """Batched ``compute_linear_stiffness_matrix``: K_e = T_0^T K_0,loc T_0, shape (p, 18, 18)."""
+        T = self._compute_batch_transformations(reference.frames)
+        K = T.transpose(0, 2, 1) @ reference.K_loc @ T
+        return 0.5 * (K + K.transpose(0, 2, 1))
 
     # =========================================================================
     # Mass Matrix Assembly

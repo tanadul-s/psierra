@@ -1,6 +1,6 @@
 # Contract: Batched Full-Order Assembly
 
-Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phase 1 done 2026-12-26; the user starts phase 2.
+Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phases 1 and 2 done 2026-12-26; the user starts phase 3.
 Scope: `src/psierra/domain/` (`solid.py`, `shell.py`, `coupled.py`), `element/` (`base.py`, `tet4_base.py`, `tet4_linear.py`, `tet4_total_lagrangian.py`), `material/` (`base.py`, `neohookean.py`, `hookean.py`, `viscoelastic.py`), `hyperreduction/` (`ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`).
 
 ---
@@ -73,12 +73,12 @@ p elements at once; `reference` holds X, V and H = dN/dX. `ids` are global eleme
 
 | Class | Method | Returns | State |
 |---|---|---|---|
-| `Tet4TotalLagrangian`, `Shell3Corotational` | `compute_batch_reference(X)` | reference data | exists; Tet4 to be vectorized |
+| `Tet4TotalLagrangian`, `Shell3Corotational` | `compute_batch_reference(X)` | reference data | exists; both to be vectorized (the shell's local stiffness K_0,loc was still built element by element) |
 | both | `compute_batch_forces_and_tangents(reference, u, ids)` | (p, n, n), (p, n) | exists |
 | `Tet4TotalLagrangian` | `compute_batch_forces(reference, u, ids)` | (p, 12) | new |
 | `Tet4TotalLagrangian` | `compute_batch_strain_energies(reference, u)` | (p,) | new |
 | `Tet4Linear` | the same three evaluations, with constant k_e: f = k_e u, Π = ½ uᵀk_e u | as above | new |
-| `Tet4Base` | `compute_batch_linear_stiffness_matrices(reference)` | (p, 12, 12) | new |
+| `Tet4Base`, `Shell3Base` | `compute_batch_linear_stiffness_matrices(reference)` | (p, n, n) | new |
 | `Tet4Base` | `compute_batch_mass_matrices(volumes)` | (p, 12, 12) | new |
 | `Material` | `compute_batch_stresses_and_tangents(F, ids)` | (p, 6, 6), (p, 3, 3) | exists |
 | `Material` | `compute_batch_stresses(F, ids)` | (p, 3, 3) | new |
@@ -109,7 +109,7 @@ The `Material` base class gets defaults that loop over the points, as `compute_b
 ## 4. Traps
 
 1. **Force evaluations write the material history.** `Viscoelastic.compute_stress_and_tangent` stores the trial state that `commit_state` accepts. `compute_batch_stresses` must do the same. It must not be built on `Material.compute_stress`, which changes no state on purpose.
-2. **Inherited kernels.** A subclass that overrides only the element kernel, or a helper it calls, inherits a batched kernel of another formulation (`Tet4Fbar` from `Tet4TotalLagrangian`). `has_batch_kernel` in `element/base.py` checks each kernel separately (force, energy, stiffness, mass) with `is_batched_method_current` (`utility/inheritance.py`), which compares the owners in the method resolution order, so mixins and diamond inheritance are covered. Materials have the same trap: `Material.__init_subclass__` puts the default loop back when a subclass changes the law.
+2. **Inherited kernels.** A subclass that overrides only the element kernel, or a helper it calls, inherits a batched kernel of another formulation (`Tet4Fbar` from `Tet4TotalLagrangian`). `has_batch_kernel` in `element/base.py` checks each kernel separately (force, energy, stiffness, mass) with `is_batched_method_current` (`utility/inheritance.py`), which compares the owners in the method resolution order, so mixins and diamond inheritance are covered. Its list per kernel must name only methods that the kernel depends on: one method too many silently disables it for some elements, with right results. Materials have the same trap: `Material.__init_subclass__` puts the default loop back when a subclass changes the law.
 3. **Inverted elements** must raise `ValueError` from force, tangent and energy alike, before any history is written in that block. The line search relies on it. The message may name another element than today.
 4. **Memory.** The tangent buffer (104 MB for the brain) already exists. Blocks keep the temporary arrays to a few MB.
 5. **Summation order changes**, so results agree to round-off, not bit by bit. The Newton solver measures the round-off of the energy itself, so its tolerances need no change. The same holds for states compared across kernels: a failed step must restore everything the stress depends on, including the time step (`HyperReducedQuasiStaticSolver.step`).
@@ -140,7 +140,7 @@ All existing tests must pass unmodified.
 ## 6. Phases
 
 1. **Solid**: new kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Tests 1–3, 5, 7–11. This gives the 3.5 times measured above. **Done 2026-12-26**; result below.
-2. **Shell and viscoelastic**: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Tests 4, 6 and 11 (`0702`).
+2. **Shell and viscoelastic**: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Tests 4, 6 and 11 (`0702`). **Done 2026-12-26**; result below.
 3. **ECSW training and stresses**: snapshot evaluation in `ecsw.py` and `contact_ecsw.py`; `compute_element_stresses`. The selected elements and weights may change in the last digits, because NNLS is sensitive to round-off; the error bound must still hold.
 4. **Docs**: `docs/05` (assembly in blocks), `docs/02` (force without B), PLAN and OPINION.
 
@@ -153,12 +153,28 @@ Each phase ends with the full test suite.
 | Internal force | 6.5 s | 0.08 s |
 | Tangent including COO → CSR | 6.8 s | 0.41 s |
 | Strain energy | 0.99 s | 0.04 s |
-| Linear stiffness | 1.15 s | 0.29 s |
+| Linear stiffness | 1.15 s | 0.35 s (since phase 2; `Tet4TotalLagrangian` first fell back to the loop, trap 2) |
 | Mass | 1.13 s | 0.24 s |
 
 - Largest relative difference to the loop: 1.6e-12 (force). Against extended precision the batched force is off by 1.5e-12, the loop by 2.7e-12.
 - `0402` with one load step: 107.7 → 28.4 s, 10.71 mm. `0403`: the table of `docs/07` §2.8. `0702` (viscoelastic, material still loops): 302 → 160 s, 13.70 → 15.15 mm.
 - Tests: `tests/test_batched_assembly_solid.py`.
+
+**Result of phase 2** (same brain; skin with 12 284 `Shell3Corotational`; viscoelastic with 2 Prony terms on Neo-Hookean):
+
+| Evaluation | Loop | Batched |
+|---|---|---|
+| Shell force | 3.7 s | 0.07 s |
+| Shell tangent | 3.8 s | 0.12 s |
+| Shell linear stiffness | 1.3 s | 0.12 s |
+| Coupled solid and shell: force / tangent (solid batched in both) | 3.8 / 4.2 s | 0.15 / 0.55 s |
+| Viscoelastic force / tangent (only the material law looped) | 2.7 / 3.1 s | 0.10 / 0.44 s |
+| Same with `deviatoric_only` | 8.0 / 8.2 s | 0.15 / 0.57 s |
+
+- Largest relative difference to the loop: 1.5e-14 (shell force), 6.7e-15 (viscoelastic history).
+- `0702`: 160 → 54 s (302 s before phase 1), same table.
+- The shell part evaluates tangents also for a force; the local stiffness is recomputed every time (D2).
+- Tests: `tests/test_batched_assembly_shell_viscoelastic.py`.
 
 ---
 
