@@ -14,7 +14,7 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
 
 - [ ] **Real-time reduced contact** (benchmark: `1102 --headless`, 24 ms per DR iteration on 2026-12-10, 14 ms with one BLAS thread; a load step takes 5–50 iterations; target < 33 ms per frame):
   - ECSW loop: done 2026-12-10. Batched kernels for `Shell3Corotational`, `Tet4TotalLagrangian` and `NeoHookean` (other elements still loop). 1102: 146 → 10 ms per evaluation, 6 ms with one BLAS thread. Next: run BLAS single-threaded online, and evaluate forces only (dynamic relaxation discards the element and contact stiffness).
-  - The full-order assembly still loops over elements in Python; the same batched kernels would speed up snapshot generation and the gate runs.
+  - The full-order assembly still loops over elements in Python: see *Batched full-order assembly* below.
   - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
   - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
 - [ ] **Patient mesh pipeline**: Slicer STL → clean → `GmshMesher`, without manual MeshLab work.
@@ -33,7 +33,12 @@ Open work only. Project rules are in `CLAUDE.md`; lessons are in `OPINION.md`. C
   - [x] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver (`tests/test_region_materials_phase3.py`). Also: `HyperReducedDynamicSolver` follows the viscoelastic history; `Tet4Fbar` is refused by the reduced models (it was silently wrong); `SolidDomain.copy()`. Done 2026-12-25.
   - [x] 4. Example `0403_brain_tumor.py`, `docs/05` §1.3, `docs/07` §2.8. Tumor 3x as stiff as the brain, same density (D5). Done 2026-12-25.
   - [x] Examples that reported a stopped or unconverged solve as a result now raise: `0402`, `0701`, `0702` (checked the first step only), `0903`, `1006`. Fixed 2026-12-25.
-  - [ ] Speed: measured on the 90 586-element brain (2 threads): one tangent assembly 12 s, one internal force 11 s, one factorization 11 s, so the Python element loops cost more than the solver.
+- [ ] **Batched full-order assembly** (contract [`contracts/batched_assembly.md`](contracts/batched_assembly.md), approved 2026-12-26, not started; the user starts it). Prototype on the 90 586-element brain: internal force 6.5 → 0.05 s, tangent 6.8 → 0.4 s, whole `0402` solve with one load step 107.7 → 30.5 s, same displacements. Phases (contract §6):
+  - [ ] 1. Solid: kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`.
+  - [ ] 2. Shell and viscoelastic: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`.
+  - [ ] 3. ECSW training and element stresses.
+  - [ ] 4. Docs: `docs/05`, `docs/02`.
+- [ ] **Linear solver** (after batched assembly, needs its own contract): SuperLU will then take about 90 % of a static solve. Symmetric ordering: 4.6 instead of 6.8 s per factorization on the brain, but restricted pivoting needs tests with contact matrices (contract `batched_assembly.md` §8).
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor (needs one material per region), falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 

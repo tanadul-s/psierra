@@ -1,0 +1,166 @@
+# Contract: Batched Full-Order Assembly
+
+Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Not started; the user starts phase 1.
+Scope: `src/psierra/domain/` (`solid.py`, `shell.py`, `coupled.py`), `element/` (`base.py`, `tet4_base.py`, `tet4_linear.py`, `tet4_total_lagrangian.py`), `material/` (`base.py`, `neohookean.py`, `hookean.py`, `viscoelastic.py`), `hyperreduction/` (`ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`).
+
+---
+
+## 0. Goals and non-goals
+
+**Problem.** The domains evaluate one element at a time in Python. On the full brain this costs more than the linear solver.
+
+**Goals**
+1. Evaluate the elements of a domain together (batched NumPy) wherever a batched kernel exists.
+2. The same results as today to round-off, with no change in any script or public call.
+3. Compute only what is asked for: a force evaluation does not build tangents.
+
+**Non-goals**
+- The linear solver. After this work it takes about 90 % of a static solve (§1), so it is the next topic (§8).
+- Batched kernels for `Tet4UpdatedLagrangian`, `Tet4Corotational`, `Tet10*` and `Tet4Fbar`. They keep the loop (D1).
+- New dependencies (Numba, CuPy), multiprocessing, changes to the CSR conversion (D4).
+
+---
+
+## 1. Measurements (2026-12-26)
+
+Brain mesh of example 0402: 18 397 nodes, 90 586 Tet4, Neo-Hookean, 4 BLAS threads. "Batched" is the existing kernel or a scratch prototype.
+
+| Evaluation | Today | Batched | Factor |
+|---|---|---|---|
+| Element tangents and forces | 6.5 s | 0.15 s | 43 |
+| Tangent including COO → CSR (0.24 s) | 6.8 s | 0.39 s | 17 |
+| Internal force | 6.5 s | 0.05 s | 130 |
+| Strain energy | 0.99 s | 0.03 s | 33 |
+| Linear stiffness, mass | 1.1 s each | not measured | |
+| Element stresses | 4.8 s | not measured | |
+
+The batched force and energy times include 10 ms for the reference gradients (§3.3).
+
+**Whole solve** (0402, supine, one load step, 5 Newton iterations, prototype patched into the real solver):
+
+| | Force | Tangent | Energy | Linear solves | Total |
+|---|---|---|---|---|---|
+| Today | 35.3 s | 36.2 s | 9.7 s | 26.3 s | **107.7 s** |
+| Batched | 0.3 s | 2.3 s | 0.2 s | 27.7 s | **30.5 s** |
+
+Both converge in the same 5 iterations; the displacements differ by at most 2e-14 mm. The whole solve is **3.5 times** faster, not 40 times, because of the linear solves.
+
+**Per element** (µs, 2 threads; force and tangent):
+
+| | Loop | Batched element kernel |
+|---|---|---|
+| `Shell3Corotational` | 311 | 5.4 |
+| `Tet4TotalLagrangian` + Neo-Hookean (batched material) | 70 | 2.7 |
+| + Hookean (material still loops) | 50 | 7.9 |
+| + Viscoelastic (material still loops) | 75 | 30 |
+| + Yeoh, HGO, Mooney–Rivlin, Ogden (material still loops) | 73–111 | 27–63 |
+
+The brain skin has 12 284 shell triangles, so the shell loop costs about 3.8 s per force or tangent of a coupled brain; batched about 0.07 s.
+
+---
+
+## 2. User interface
+
+Unchanged. `SolidDomain`, `ShellDomain`, `CoupledSolidShellDomain`, the analyses and all examples are called as before. There is no switch between loop and batch: the domain uses the batched kernel if the element has one that matches its element kernel, otherwise the loop.
+
+---
+
+## 3. Design
+
+### 3.1 Kernels
+
+p elements at once; `reference` holds X, V and H = dN/dX. `ids` are global element indices, for materials with history.
+
+| Class | Method | Returns | State |
+|---|---|---|---|
+| `Tet4TotalLagrangian`, `Shell3Corotational` | `compute_batch_reference(X)` | reference data | exists; Tet4 to be vectorized |
+| both | `compute_batch_forces_and_tangents(reference, u, ids)` | (p, n, n), (p, n) | exists |
+| `Tet4TotalLagrangian` | `compute_batch_forces(reference, u, ids)` | (p, 12) | new |
+| `Tet4TotalLagrangian` | `compute_batch_strain_energies(reference, u)` | (p,) | new |
+| `Tet4Linear` | the same three evaluations, with constant k_e: f = k_e u, Π = ½ uᵀk_e u | as above | new |
+| `Tet4Base` | `compute_batch_linear_stiffness_matrices(reference)` | (p, 12, 12) | new |
+| `Tet4Base` | `compute_batch_mass_matrices(volumes)` | (p, 12, 12) | new |
+| `Material` | `compute_batch_stresses_and_tangents(F, ids)` | (p, 6, 6), (p, 3, 3) | exists |
+| `Material` | `compute_batch_stresses(F, ids)` | (p, 3, 3) | new |
+| `Material` | `compute_batch_strain_energies(F)` | (p,) | new |
+
+Equations, with F = (X + u)ᵀH and P = F S:
+
+- force: f_a = V P H_a (row a of H), the same as V Bᵀ S without forming B;
+- energy: Π_e = V Ψ(F);
+- Tet4 gradients from the edges a, b, c out of node 0: det = a·(b×c), V = det/6, H₁ = (b×c)/det, H₂ = (c×a)/det, H₃ = (a×b)/det, H₀ = −(H₁+H₂+H₃).
+
+The `Material` base class gets defaults that loop over the points, as `compute_batch_stresses_and_tangents` already does, so every material works from the start. `NeoHookean`, `Hookean` and `Viscoelastic` get vectorized versions (D3).
+
+### 3.2 Domains
+
+`SolidDomain` evaluates each region group (element object, ids) in blocks of 1024 elements. Blocks keep the arrays in the CPU cache: 151 ms with 1024, 240 ms with all elements at once. The block size is a private constant.
+
+- `assemble_internal_force_vector` calls `compute_batch_forces`; `assemble_tangent_stiffness_matrix` calls `compute_batch_forces_and_tangents`.
+- `assemble_stiffness_matrix`, `assemble_mass_matrix` and `compute_strain_energy` use their batched kernels.
+- `ShellDomain` and the shell part of `CoupledSolidShellDomain` use one shared routine instead of today's three loops, with u gathered through the DOF table. The shell has no force-only kernel: force and tangent together cost 5.4 µs. `Shell3Corotational` has no strain energy, so nothing changes there.
+- ECSW training (`ecsw.py`, `contact_ecsw.py`) evaluates each snapshot with the same routine.
+
+### 3.3 Reference data are not cached
+`mesh.nodes` can be replaced on a live domain (`StressFreeConfigurationSolver` does it in every iteration). A cache would have to notice that; a stale cache in `Tet4Fbar` was one of the bugs fixed on 2026-12-25. Recomputing V and H takes 10 ms for the full brain, against 6 s for a linear solve, so they are recomputed on every evaluation (D2).
+
+---
+
+## 4. Traps
+
+1. **Force evaluations write the material history.** `Viscoelastic.compute_stress_and_tangent` stores the trial state that `commit_state` accepts. `compute_batch_stresses` must do the same. It must not be built on `Material.compute_stress`, which changes no state on purpose.
+2. **Inherited kernels.** A subclass that overrides only the element kernel inherits a batched kernel of another formulation (`Tet4Fbar` from `Tet4TotalLagrangian`). `_supports_batch_evaluation` in `ecsw_model.py` already detects this. It moves to `element/` and is applied to each kernel separately: force, energy, stiffness, mass.
+3. **Inverted elements** must raise `ValueError` from force, tangent and energy alike, before any history is written in that block. The line search relies on it. The message may name another element than today.
+4. **Memory.** The tangent buffer (104 MB for the brain) already exists. Blocks keep the temporary arrays to a few MB.
+5. **Summation order changes**, so results agree to round-off, not bit by bit. The Newton solver measures the round-off of the energy itself, so its tolerances need no change.
+6. **Regions**: each group uses its own material; `ids` are global, also inside a block.
+
+---
+
+## 5. Verification targets
+
+Written by the `tester` role, not by the author of the code.
+
+1. **Batched equals loop**, relative error < 1e-11: force, tangent, energy, linear stiffness and mass, for every material, at large random deformation. The element kernels stay in the library as the reference.
+2. **Finite differences**: energy → force → tangent, relative error < 1e-5, for the new kernels.
+3. **Block limits**: meshes with fewer elements than one block, exactly one block, and one element more give the same result as the loop.
+4. **History**: viscoelastic quasi-static and dynamic runs give the same trajectory as the loop; a force evaluation followed by `commit_state` stores the same history; a failed step restores it.
+5. **Regions**: two materials with interleaved element ids; a viscoelastic region next to an elastic one.
+6. **Coupled domain and `ShellDomain`**: force and tangent equal the loop, with large rotations.
+7. **Inversion** raises from force, tangent and energy, in the first, a middle and the last block, and leaves the history unchanged after `revert_state`.
+8. **Changed geometry**: replacing `mesh.nodes` changes the next evaluation (no stale data).
+9. **Fallback**: elements without a batched kernel, and a subclass that overrides only the element kernel, use the loop.
+10. **Speed** (`timing` mark): force and tangent on a mesh of about 10 000 elements at least 10 times faster than the loop.
+11. **Whole runs**: `0402` 10.71 mm, `0403` table of `docs/07` §2.8, `0702` 13.70 → 15.15 mm, all unchanged to the printed digits.
+
+All existing tests must pass unmodified.
+
+---
+
+## 6. Phases
+
+1. **Solid**: new kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Tests 1–3, 5, 7–11. This gives the 3.5 times measured above.
+2. **Shell and viscoelastic**: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Tests 4, 6 and 11 (`0702`).
+3. **ECSW training and stresses**: snapshot evaluation in `ecsw.py` and `contact_ecsw.py`; `compute_element_stresses`. The selected elements and weights may change in the last digits, because NNLS is sensitive to round-off; the error bound must still hold.
+4. **Docs**: `docs/05` (assembly in blocks), `docs/02` (force without B), PLAN and OPINION.
+
+Each phase ends with the full test suite.
+
+---
+
+## 7. Decisions
+
+D1–D4 approved on 2026-12-26.
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Which elements get batched kernels? | `Tet4TotalLagrangian`, `Tet4Linear` and `Shell3Corotational`: together they cover every brain example (0602 relaxes a `Tet4Linear` brain, with many force evaluations). Updated Lagrangian, corotational, Tet10 and F-bar appear only in the beam examples 0401, 0501, 1101 (and linear Tet10 in 0804) |
+| D2 | Cache the reference gradients? | No. Recompute them (10 ms) and exclude stale data by design |
+| D3 | Which materials are vectorized? | `NeoHookean` (tangent exists), `Hookean`, `Viscoelastic`. The others use the default loop and still gain a factor of 1.8–2.8 |
+| D4 | Replace COO → CSR by a fixed scatter plan? | Not now. It would save 0.2 s per tangent (0.24 → 0.03 s), about 3 % of a Newton iteration while the linear solve takes 6–7 s |
+
+---
+
+## 8. Afterwards: the linear solver
+
+Not part of this contract. After it, a Newton iteration on the brain is about 90 % SuperLU. First measurement: `splu` with the symmetric ordering (`MMD_AT_PLUS_A`, symmetric mode) takes 4.6 s instead of 6.8 s and stores 28 % fewer entries in L. That mode restricts pivoting, so it needs its own tests, in particular for unsymmetric or indefinite matrices from contact. A sparse Cholesky solver would be a new dependency.
