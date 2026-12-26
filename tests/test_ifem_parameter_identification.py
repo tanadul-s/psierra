@@ -328,7 +328,7 @@ class TestAdversarialAndErrorHandling:
         from psierra.reduction import SnapshotManager
 
         # Use precomputed brain or beam MOR cache
-        cache_dir = Path("data/mrbraintumor1/mor/0904_interactive_hyperreduced_brain_shift")
+        cache_dir = Path("data/mrbraintumor1/mor/0904_brain_hyperreduced")
         if not cache_dir.exists():
             pytest.skip("Precomputed brain MOR cache not found")
 

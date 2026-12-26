@@ -47,7 +47,7 @@ def brain_clinical_setup():
     lesion_path = Path("data/mrbraintumor1/mesh/lesion.vtk")
     if not lesion_path.exists():
         pytest.skip(f"Lesion mesh file not found: {lesion_path}")
-    snap_path = Path("data/mrbraintumor1/mor/0902_reduced_brain_shift/snapshots.npz")
+    snap_path = Path("data/mrbraintumor1/mor/0902_brain_reduced/snapshots.npz")
     if not snap_path.exists():
         pytest.skip(f"Snapshots cache file not found: {snap_path}")
 

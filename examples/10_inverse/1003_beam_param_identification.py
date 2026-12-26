@@ -283,7 +283,6 @@ def main() -> None:
 
     # Export calibrated model state
     output_path = output_dir / "result.vtu"
-    legacy_path = output_dir / "calibrated_beam.vtu"
 
     params_calibrated = IsotropicElasticParameters()
     params_calibrated.set_from_youngs_poisson(E_trf, nu, rho)
@@ -301,10 +300,7 @@ def main() -> None:
     )
     domain_calibrated.update_state(u=result_calibrated.displacement)
     domain_calibrated.save_state(filepath=output_path, include_stresses=True, smooth_to_nodes=True)
-    domain_calibrated.save_state(filepath=legacy_path, include_stresses=True, smooth_to_nodes=True)
-    console.print(
-        f"[bold green]✓ Calibrated continuum state exported to:[/bold green] [cyan]{output_path}[/cyan] (and [cyan]{legacy_path}[/cyan])"
-    )
+    console.print(f"[bold green]✓ Calibrated continuum state exported to:[/bold green] [cyan]{output_path}[/cyan]")
 
     # Export indenter probe point
     indenter_pt = np.array([mesh.nodes[tip_node]])

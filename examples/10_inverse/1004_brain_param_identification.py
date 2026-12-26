@@ -115,7 +115,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--cache-dir",
         type=str,
-        default="data/mrbraintumor1/mor/0904_interactive_hyperreduced_brain_shift",
+        default="data/mrbraintumor1/mor/0904_brain_hyperreduced",
         help="Directory containing pre-computed brain shift snapshots and ECSW cubature archives",
     )
     parser.add_argument(

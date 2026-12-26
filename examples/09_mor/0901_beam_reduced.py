@@ -219,12 +219,8 @@ def main() -> None:
         f"{mesh.nodes[tip_node, 1]:.1f}, {mesh.nodes[tip_node, 2]:.1f}) mm"
     )
 
-    # Auto-caching Snapshot Routine: placed in dataset mor/0901_reduced_dynamic_beam/
-    if args.cache_dir != "data/beam1/mor/0901_reduced_dynamic_beam":
-        cache_dir = Path(args.cache_dir)
-    else:
-        cache_dir = mesh_path.parent.parent / "mor" / "0901_reduced_dynamic_beam"
-    cache_path = cache_dir / "snapshots.npz"
+    # Snapshots are computed once and reused from --cache-dir
+    cache_path = Path(args.cache_dir) / "snapshots.npz"
 
     dt = args.dt
     n_steps = int(round(args.duration / dt))

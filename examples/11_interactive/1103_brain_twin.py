@@ -346,7 +346,7 @@ def main() -> None:
     u_base_3d = u_base.reshape(-1, 3)
 
     # Construct POD basis enriched with baseline and synthetic deformation states
-    snap_cache_path = resolve_path("data/mrbraintumor1/mor/0904_interactive_hyperreduced_brain_shift/snapshots.npz")
+    snap_cache_path = resolve_path("data/mrbraintumor1/mor/0904_brain_hyperreduced/snapshots.npz")
     snap_mgr = SnapshotManager.load(snap_cache_path)
     snap_mgr.add_snapshot(u_base)
 

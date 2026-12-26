@@ -184,6 +184,13 @@ def parse_arguments() -> argparse.Namespace:
         help="Directory containing pre-computed brain shift snapshots and ECSW cubature archives",
     )
     parser.add_argument(
+        "--force-recompute",
+        action="store_true",
+        default=False,
+        help="Compute the snapshots and the ECSW cubature again even if --cache-dir has them "
+        "(with --verify also the full-order gate results)",
+    )
+    parser.add_argument(
         "--format",
         choices=["xdmf", "pvd"],
         default="xdmf",
@@ -704,7 +711,7 @@ def main() -> None:
         f"gate vertices {gate_vertices.tolist()}"
     )
 
-    if snapshots_path.exists() and ecsw_path.exists():
+    if not args.force_recompute and snapshots_path.exists() and ecsw_path.exists():
         console.print(f"  • Loading precomputed archives from [cyan]{cache_dir}[/cyan]...")
         t0_load = time.perf_counter()
         snap_data = np.load(snapshots_path)
@@ -720,7 +727,7 @@ def main() -> None:
             f"[green]{rid.n_selected}[/green] / {rid.n_total_elements:,} cubature elements in {(time.perf_counter() - t0_load) * 1000:.1f} ms"
         )
     else:
-        console.print("  • Precomputed archive not found. Harvesting high-fidelity snapshots via SuperLU...")
+        console.print("  • No precomputed archive used. Harvesting high-fidelity snapshots via SuperLU...")
         t0_snap = time.perf_counter()
         K_global = coupled_domain.assemble_stiffness_matrix()
         K_ff = K_global[free_dofs, :][:, free_dofs].tocsc()
@@ -922,6 +929,9 @@ def main() -> None:
 
     if args.verify:
         console.print("\n[bold yellow][Gate] Probe indentation at untrained positions[/bold yellow]")
+        gate_path = cache_dir.parent / "fom_probe_gate.npz"
+        if args.force_recompute:
+            gate_path.unlink(missing_ok=True)
         run_probe_gate(
             console,
             coupled_domain,
@@ -930,7 +940,7 @@ def main() -> None:
             vertex_normals,
             gate_vertices,
             hyper_model,
-            cache_dir.parent / "fom_probe_gate.npz",
+            gate_path,
             args.probe_depth,
         )  # shared with 1102
         return

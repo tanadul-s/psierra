@@ -298,12 +298,6 @@ def main() -> None:
     # --------------------------------------------------------------------------
     console.print("\n[bold yellow][4/6] Managing Offline Brain-Shift Snapshots (.npz Caching)[/bold yellow]")
     cache_dir = Path(args.cache_dir)
-    if not cache_dir.exists():
-        legacy_dir = brain_mesh_path.parent.parent / "mor" / "0904_hyperreduced_brain_shift"
-        if legacy_dir.exists():
-            cache_dir = legacy_dir
-        else:
-            cache_dir = brain_mesh_path.parent.parent / "mor" / "0904_brain_hyperreduced"
     cache_dir.mkdir(parents=True, exist_ok=True)
     snapshots_cache_path = cache_dir / "snapshots.npz"
     ecsw_rid_cache_path = cache_dir / "ecsw_rid.npz"
@@ -316,7 +310,7 @@ def main() -> None:
         t_start = time.perf_counter()
 
         # Check if 0902 raw snapshots exist as a source of non-inverted multi-axial states
-        source_0902 = brain_mesh_path.parent.parent / "mor" / "0902_reduced_brain_shift" / "snapshots.npz"
+        source_0902 = brain_mesh_path.parent.parent / "mor" / "0902_brain_reduced" / "snapshots.npz"
         if source_0902.exists():
             console.print(f"    [dim]Extracting physical non-inverted states from {source_0902}...[/dim]")
             data_0902 = np.load(source_0902)

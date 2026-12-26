@@ -292,7 +292,7 @@ def main() -> None:
 
     # B. Reduced-Order iFEM Shape Sensing (ROM)
     console.print("  [dim]Loading & Projecting POD Subspace Basis...[/dim]")
-    snap_path = resolve_mesh_path("data/mrbraintumor1/mor/0902_reduced_brain_shift/snapshots.npz")
+    snap_path = resolve_mesh_path("data/mrbraintumor1/mor/0902_brain_reduced/snapshots.npz")
     snap_mgr = SnapshotManager.load(snap_path)
     basis = snap_mgr.compute_basis(energy_threshold=args.energy_threshold)
     r = basis.n_modes
