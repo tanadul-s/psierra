@@ -7,6 +7,12 @@ import numpy as np
 import pytest
 import pyvista as pv
 
+# One thread per worker: parallel workers that each start all MKL threads slow each
+# other down (12 brain solves at once: 4.5 s each, 1.3 s with one thread). MKL reads
+# this when it is loaded, which happens with the first DirectSolver.
+if int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")) > 1:
+    os.environ.setdefault("MKL_NUM_THREADS", "1")
+
 from psierra.material import (
     Hookean,
     IsotropicElasticParameters,

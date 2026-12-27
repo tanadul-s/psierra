@@ -7,7 +7,6 @@ import scipy.sparse as spsp
 from psierra.solver.sparse_linear_solver import (
     ConjugateGradientSolver,
     DirectSolver,
-    FactorizedSolver,
 )
 
 
@@ -36,20 +35,20 @@ class TestLinearSolvers:
         residual = np.linalg.norm(A @ x - b)
         assert residual < 1e-12
 
-    def test_factorized_solver_multiple_rhs(
+    def test_factorization_multiple_rhs(
         self, sample_spd_system: tuple[spsp.csr_matrix, np.ndarray, np.ndarray]
     ) -> None:
         A, b1, x1_exact = sample_spd_system
-        solver = FactorizedSolver(A)
+        factorization = DirectSolver().factorize(A)
 
         # Solve RHS 1
-        x1 = solver.solve(A, b1)
+        x1 = factorization.solve(b1)
         assert np.allclose(x1, x1_exact, atol=1e-12)
 
-        # Solve RHS 2 with same factorized solver instance
+        # Solve RHS 2 with the same factorization
         x2_exact = np.cos(np.linspace(0, np.pi, len(x1_exact)))
         b2 = A @ x2_exact
-        x2 = solver.solve(A, b2)
+        x2 = factorization.solve(b2)
         assert np.allclose(x2, x2_exact, atol=1e-12)
 
     def test_conjugate_gradient_solver(self, sample_spd_system: tuple[spsp.csr_matrix, np.ndarray, np.ndarray]) -> None:

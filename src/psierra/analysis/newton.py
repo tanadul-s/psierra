@@ -70,8 +70,9 @@ Per iteration:
    bend a slender body or move a loose one.
 
 If the projected K_ff d is not a descent direction (gᵀd ≥ 0, possible when K_int is
-indefinite), K_ff is regularized by τ I with τ increased by 10× up to five
-times; if that fails the solve fails (the analysis cuts back or reports).
+indefinite), or K_ff is singular (e.g. a body that is pushed towards an obstacle but
+does not touch it yet), K_ff is regularized by τ I with τ increased by 10× up to
+five times; if that fails the solve fails (the analysis cuts back or reports).
 
 References: Li et al. (2020), *Incremental Potential Contact*, §5 (barrier-aware
 projected Newton with CCD line search); Nocedal & Wright, *Numerical
@@ -529,20 +530,37 @@ class IncrementalPotentialSolver:
     def _solve_descent(
         self, K_ff: spsp.csc_matrix, rhs: np.ndarray, g_f: np.ndarray, predictor: bool
     ) -> np.ndarray | None:
-        """Solve K_ff d = rhs; regularize until d is a descent direction (free-only steps)."""
-        d = self.linear_solver.solve(K_ff, rhs)
-        if not np.all(np.isfinite(d)):
-            raise ValueError("non-finite Newton direction")
-        if predictor or float(g_f @ d) < 0.0 or not np.any(g_f):
-            return d
+        """Solve K_ff d = rhs; regularize until d is a descent direction (free-only steps).
+
+        A singular K_ff (``LinAlgError``, e.g. a body not yet in contact with the
+        obstacle that will support it) is regularized in the same way. Predictor
+        steps need no descent and take the first system that can be solved. Returns
+        None if no direction is a descent direction, and raises the last
+        ``LinAlgError`` if the last system could not be solved.
+        """
         diag = np.abs(K_ff.diagonal())
         tau = 1e-6 * (float(diag.max()) if diag.size and diag.max() > 0 else 1.0)
         eye = spsp.identity(K_ff.shape[0], format="csc")
-        for _ in range(5):
-            d = self.linear_solver.solve((K_ff + tau * eye).tocsc(), rhs)
-            if np.all(np.isfinite(d)) and float(g_f @ d) < 0.0:
+        failure: np.linalg.LinAlgError | None = None
+        for attempt in range(6):
+            matrix = K_ff
+            if attempt > 0:
+                matrix = (K_ff + tau * eye).tocsc()
+                tau *= 10.0
+            try:
+                d = self.linear_solver.solve(matrix, rhs)
+            except np.linalg.LinAlgError as error:
+                failure = error
+                continue
+            failure = None
+            if not np.all(np.isfinite(d)):
+                if attempt == 0:
+                    raise ValueError("non-finite Newton direction")
+                continue
+            if predictor or float(g_f @ d) < 0.0 or not np.any(g_f):
                 return d
-            tau *= 10.0
+        if failure is not None:
+            raise failure
         return None
 
     def _line_search(

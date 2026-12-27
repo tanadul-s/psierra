@@ -4,7 +4,7 @@ What is open, and where we are. Rules are in `CLAUDE.md`, lessons in `OPINION.md
 
 ## 1. Where we are
 
-> **Loop 3 → Task 3.6 Linear solver → not started.** The contract is approved. Next: Step 1, when the user says so.
+> **Loop 3 → Task 3.6 Linear solver → Step 1 in progress** (started 2026-12-27).
 >
 > Finished last: Task 3.5 Batched assembly (2026-12-27).
 
@@ -40,7 +40,7 @@ Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that th
 | 3.3 Surface cleaning | done 2026-12-23 | deleted, see `docs/13` |
 | 3.4 One material per region | done 2026-12-25 | deleted, see `docs/05` §1.3 |
 | 3.5 Batched assembly | done 2026-12-27 | deleted, see `docs/05` §1.4 |
-| **3.6 Linear solver** | **next**: approved, not started | [linear_solver](contracts/linear_solver.md) |
+| **3.6 Linear solver** | **in progress**: Step 1 | [linear_solver](contracts/linear_solver.md) |
 | 3.7 Real-time reduced contact | partly done | – |
 | 3.8 Patient mesh pipeline | open | – |
 | 3.9 Thin corotational shells in static analysis | open | – |

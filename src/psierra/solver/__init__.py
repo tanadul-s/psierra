@@ -5,12 +5,12 @@ from psierra.solver.base import SparseLinearSolver
 from psierra.solver.sparse_linear_solver import (
     ConjugateGradientSolver,
     DirectSolver,
-    FactorizedSolver,
+    Factorization,
 )
 
 __all__ = [
     "SparseLinearSolver",
     "DirectSolver",
-    "FactorizedSolver",
+    "Factorization",
     "ConjugateGradientSolver",
 ]

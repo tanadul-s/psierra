@@ -9,6 +9,8 @@ dependencies = [
     # Scientific
     "numpy",
     "scipy",
+    # Intel MKL PARDISO; no wheels elsewhere, where DirectSolver falls back to SuperLU
+    "pypardiso>=0.4.7 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')",
     "cupy-cuda12x",
     "matplotlib",
     "pandas",

@@ -92,13 +92,13 @@ def _run_recorded(name: str, monkeypatch, keep: bool = False):  # noqa: ANN001, 
 
 
 # plane_force starts 0.08 above the plane with d̂ ≈ 0.057: no contact, K_ff singular in z.
-# The solver takes a 3.5e14 direction, CCD caps α ≈ 2e-17, and Armijo on Π accepts the
-# step although ‖g_f‖ grows 33.3 → 37.7 (×1.13). Measured, not decided (policy question).
+# The regularized direction is still long (2.6e3), CCD caps α ≈ 3e-6, and Armijo on Π accepts
+# the step although ‖g_f‖ grows 33.3 → 37.7 (×1.13). Measured, not decided (policy question).
 # Accepted by the user 2026-11-29 as a documented exception (contract Phase 3 status);
 # kept as strict xfail to monitor the behaviour until it is revisited (PLAN.md, P1).
 _GROWTH_XFAIL = {
     "plane_force": "energy (Armijo) line search accepted a step with ‖g_f‖ growth ×1.13 "
-    "(33.33 → 37.68, α = 2.0e-17 on a 3.5e14 direction from a singular K_ff before contact)",
+    "(33.33 → 37.68, α = 2.7e-6 on a direction of size 2.6e3 from the regularized, singular K_ff before contact)",
     # Since the exact-first Newton matrix (contract §3.2 amendment 2026-12-07): load step 1,
     # exact contact Hessian, full step α = 1 decreases Π but ‖g_f‖ grows ×1.92. The run then
     # converges in [8, 4, 4] iterations, quadratically (projected only: [8, 8, 9], no growth).
