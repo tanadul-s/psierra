@@ -35,7 +35,7 @@ Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that th
 
 | Task | Status | Contract |
 |---|---|---|
-| 3.1 Contact rewrite | done 2026-12-02 | [contact](contracts/contact.md), until Task 3.13 |
+| 3.1 Contact rewrite | done 2026-12-02 | [contact](contracts/contact.md), until Task 3.12 |
 | 3.2 Meshers and surface checks | done 2026-12-21 | – |
 | 3.3 Surface cleaning | done 2026-12-23 | deleted, see `docs/13` |
 | 3.4 One material per region | done 2026-12-25 | deleted, see `docs/05` §1.3 |
@@ -46,8 +46,7 @@ Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that th
 | 3.9 Thin corotational shells in static analysis | open | – |
 | 3.10 Low latency on the CPU | open | – |
 | 3.11 Flagship simulation | open | – |
-| 3.12 | moved to Loop 4 as Task 4.1 | |
-| 3.13 Remove the contact contract | open | – |
+| 3.12 Remove the contact contract | open | – |
 
 Larger bug fixes made between the tasks (`Shell3` signs, viscoelastic history, solvers) are in the archive. The order after 3.6 is not decided.
 
@@ -90,7 +89,7 @@ Optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced mode
 
 `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor, falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 
-### 3.13 Remove the contact contract
+### 3.12 Remove the contact contract
 
 `contracts/contact.md` is finished, but the contact code, examples 08, 09 and 11, and tests cite its sections. Move what `docs/12` does not have there, point every citation to `docs/12`, then delete the contract.
 
