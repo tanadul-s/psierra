@@ -23,7 +23,7 @@ Open work only. Rules are in `CLAUDE.md`, lessons in `OPINION.md`, finished work
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).
   - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
 - [ ] **Thin corotational shells in `NonlinearStaticAnalysis`** (found 2026-12-26): on the large-deflection cantilever of `tests/test_element_shell3_equilibrium.py`, residual backtracking (no shell energy, tangent without geometric stiffness) needs about 83 iterations per small load step and fails at larger ones (reported as not converged); plain Newton needs about 9.
-- [ ] **Linear solver** (needs its own contract; batched assembly is done): SuperLU takes about 90 % of a static solve on the brain. Symmetric ordering: 4.6 instead of 6.8 s per factorization on the brain, but restricted pivoting needs tests with contact matrices (contract `batched_assembly.md` §8).
+- [ ] **Linear solver**: SuperLU takes about 90 % of a static solve on the brain. Contract [`contracts/linear_solver.md`](contracts/linear_solver.md) is approved (2026-12-27), not started: PARDISO (6.0 → 0.22 s per factorization), with SuperLU where PARDISO is not available.
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor (needs one material per region), falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 

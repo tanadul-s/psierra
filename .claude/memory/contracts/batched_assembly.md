@@ -211,4 +211,6 @@ D1–D4 approved on 2026-12-26.
 
 ## 8. Afterwards: the linear solver
 
-Not part of this contract. After it, a Newton iteration on the brain is about 90 % SuperLU. First measurement: `splu` with the symmetric ordering (`MMD_AT_PLUS_A`, symmetric mode) takes 4.6 s instead of 6.8 s and stores 28 % fewer entries in L. That mode restricts pivoting, so it needs its own tests, in particular for unsymmetric or indefinite matrices from contact. A sparse Cholesky solver would be a new dependency.
+Not part of this contract. After it, a Newton iteration on the brain is about 90 % SuperLU. Continued in [`linear_solver.md`](linear_solver.md).
+
+Correction (2026-12-27): this section first suggested the symmetric ordering `MMD_AT_PLUS_A`, measured on the brain only. On the Hertz example (Tet10 with contact) it is 3 times slower than the default ordering.
