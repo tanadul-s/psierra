@@ -57,7 +57,7 @@ Benchmark: `1102 --headless`, 24 ms per DR iteration on 2026-12-10, 14 ms with o
 - Now (1102): about 6 ms per ECSW evaluation with one BLAS thread, 8 ms per skull contact call. Finished parts are in the archive.
 - Next: run BLAS single-threaded online, and evaluate forces only (dynamic relaxation discards the element and contact stiffness).
 - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
-- [ ] Gate: run the `--verify` gate of 0906, 1102 and 1104 with the reduced models rebuilt on 2026-12-26; `fom_probe_gate.npz` was removed and is recomputed (one 1104 position takes 1.5–1.8 h).
+- [ ] Gate: run the `--verify` gate of 0906, 1102 and 1104 with the reduced models rebuilt on 2026-12-26; `fom_probe_gate.npz` was removed and is recomputed. One 1104 position took 1.5–1.8 h with SuperLU (> 170 s per factorization); PARDISO needs 3.4 s, so the gate should now be much shorter (not measured).
 - [ ] Problem: ECSW element selection in 0906 with skull contact and probe: 3.92 mm instead of 4.04 mm (−3 %) although trained to 2 %. The training states contain no skull contact.
 
 ### 3.8 Patient mesh pipeline
@@ -76,6 +76,9 @@ Found 2026-12-26. On the large-deflection cantilever of `tests/test_element_shel
 ### 3.10 Low latency on the CPU
 
 Optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
+
+- Baseline of the full-order linear model (2026-12-27, `1101 --headless`, 771 DOFs): 9 300 Hz, about 105 µs per step, of which about 17 µs are the checks of `DirectSolver`.
+- MKL threads keep spinning after a PARDISO call and slow the next steps down; avoid PARDISO and threaded BLAS inside the online loop.
 
 ### 3.11 Flagship simulation
 
@@ -126,10 +129,12 @@ Not assigned to a task. The numbers are cited in tests and in OPINION, so they d
 - **P8. ECSW training ignores the history of viscoelastic materials** (contract non-goal): it uses the instantaneous elastic force and raises once a time step was set on the material, so train on a new domain. The online models and the reduced dynamic solver follow the history since 2026-12-25 (`tests/test_region_materials_phase3.py`: with a complete basis they reproduce the full-order run).
 - **P9. `Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
 - **P10. `mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
+- **P11. Limits of `DirectSolver`** (2026-12-27, `docs/06` §1.4). A soft column under a much stiffer body is refused as badly conditioned from about 4 times as long as wide (aluminium on brain); this can matter for a thin tissue bridge under a tool. A singular matrix with a balanced load is not always detected, by SuperLU hardly ever. Tangents of elements stretched about 140 times exceed the symmetry limit, so such interactive steps are rejected instead of recovered.
+- **P12. The rigid-motion check of `FullOrderShapeSensingSolver`** (2026-12-27) covers only motions of the whole body: with two separate bodies and sensors on one of them, the other one is undetermined and nothing is reported.
 
 ## 7. Other open work
 
 - [ ] **`course/`**: lessons that teach FEM through the package. Lesson 00 is the sample; the user judges its style before more lessons are written. On hold until Loop 3 is finished (user, 2026-12-27).
 - [ ] `docs/` stays the reference and usage guide. Remove or test unsupported claims, e.g. `docs/05` §1.2 (facet tractions "cancel out identically": for Tet4 only the nodal forces balance) and `docs/09` §2.1 (reduced solve "in nanoseconds", r ≈ 5, while the brain models use r ≥ 100).
 - [ ] After Task 3.6, optional: contact and assembly are now the largest cost of 0804 and 0806, measure them next. Keeping the symbolic analysis while the sparsity pattern stays the same saves about 0.07 of 0.22 s per brain factorization. A METIS ordering (`pymetis`) makes the SuperLU fallback about 4 times faster on the brain, if ARM computers become a target; its symmetric mode needs tests with contact matrices.
-- [ ] 110 remaining `ruff check` findings (2026-12-05): unused variables (mostly plot handles in examples), `zip()` without `strict=`, semicolon statements. Fix by hand; do not use `--unsafe-fixes` blindly.
+- [ ] 105 remaining `ruff check` findings (2026-12-27): unused variables (mostly plot handles in examples), `zip()` without `strict=`, semicolon statements. Fix by hand; do not use `--unsafe-fixes` blindly.
