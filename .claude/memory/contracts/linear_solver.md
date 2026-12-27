@@ -1,6 +1,7 @@
 # Contract: Sparse Direct Solver
 
 Status: **APPROVED** by the user on 2026-12-27 (decisions D1–D6, §7). Not started: implementation waits for the user's start signal.
+Task: 3.6 of Loop 3 ([`PLAN.md`](../PLAN.md)).
 Scope: `src/psierra/solver/`, `analysis/` (`newton.py`, `linear_dynamic.py`, `interactive_dynamic.py`), `inverse/shape_sensing.py`, `reduction/basis.py`, examples that call SciPy's solvers directly, `pyproject.toml`.
 
 ---
@@ -18,7 +19,7 @@ Scope: `src/psierra/solver/`, `analysis/` (`newton.py`, `linear_dynamic.py`, `in
 **Non-goals**
 - Iterative or multigrid solvers, GPU, out-of-core factorization.
 - Dense reduced systems (Cholesky of the online models).
-- Unsymmetric matrices. No current model produces one (§1.3). Biot poroelasticity (PLAN §3) must be written in symmetric form or needs its own matrix type.
+- Unsymmetric matrices. No current model produces one (§1.3). Biot poroelasticity (PLAN, Task 3.12) must be written in symmetric form or needs its own matrix type.
 - Using the number of negative eigenvalues (inertia) in the Newton algorithm.
 - Reusing the symbolic analysis between solves (§8).
 
@@ -203,13 +204,13 @@ Existing tests pass without changes, except those of the removed `FactorizedSolv
 
 ---
 
-## 6. Phases
+## 6. Steps
 
 1. **Solver and Newton**: dependency, `DirectSolver` with both backends, `Factorization`, §3.4. Targets 1–7, 9–11.
 2. **Other call sites**: dynamics, shape sensing, `basis.py`, examples. Target 8.
 3. **Docs**: `docs/06` (solver, fallback, limits, threads), `docs/05`, `docs/07`, `docs/README.md`, installation note, PLAN and OPINION.
 
-Each phase ends with the full test suite.
+Each step ends with the full test suite.
 
 ---
 

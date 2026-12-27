@@ -84,7 +84,9 @@ Course lessons follow these levels: continuum physics → discretized physics �
 - Wall-clock tests, skipped under `-n`: `uv run pytest -m timing`
 - Example: `uv run python examples/<group>/<script>.py` (interactive ones accept `--headless`)
 
-`.claude/memory/` holds `PLAN.md` (open work), `OPINION.md` (lessons and decisions), `contracts/` (designs, cited by docstrings) and `archive/` (finished work). Read PLAN and OPINION before starting a phase. When it is done, update them and move finished items to the archive.
+`.claude/memory/` holds `PLAN.md` (open work), `OPINION.md` (lessons and decisions), `contracts/` (designs, cited by docstrings) and `archive/` (finished work). Read PLAN and OPINION before starting a task. When it is done, update them and move finished items to the archive.
+
+Work is organized as **Loop → Task → Step** (PLAN §2): a loop is a large goal, a task is one feature in it (`Task 3.6`), a step is a part of a task that is finished and tested on its own. Do not say "phase". PLAN §1 says where we are: update it when a step starts or ends, and name the task and step in reports.
 
 ## 6. Working together
 
@@ -99,7 +101,7 @@ Course lessons follow these levels: continuum physics → discretized physics �
 
 - **Contract** for a feature, kernel or large refactor: `.claude/memory/contracts/<feature>.md`, modelled on `batched_assembly.md`. It gives equations, interfaces with shapes and units, edge cases, and verification targets with justified tolerances. Approval is not the start signal; wait until the user says to begin.
 - **Performance work**: measure first and fix the largest cost. Keep a change only if it is clearly faster and the results are the same. Show both timings.
-- **Tests while working**: only the ones related to the change. Run the full suite once at the end of a phase, and do not repeat passing runs.
+- **Tests while working**: only the ones related to the change. Run the full suite once at the end of a step, and do not repeat passing runs.
 - **Independent tests**: after writing a new kernel, a solver, time-integration, material-history or reduced-model change, or a bug fix where correctness matters, start the `tester` subagent. An author who misreads an equation tends to repeat the mistake in the test, so give it a fresh context (not a fork), the contract and the changed files, but not your derivation or expected numbers.
 - Do not edit or loosen the tester's tests to make them pass. If one looks wrong, tell the tester why; if you still disagree, ask the user. After two rounds of fixes, stop and report what is still open.
 - Small changes need neither contract nor tester.

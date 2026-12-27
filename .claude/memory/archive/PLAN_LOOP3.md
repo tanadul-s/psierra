@@ -1,19 +1,19 @@
 # pSierra Plan: Loop 3 Archive (finished work)
 
-> Entries moved unchanged from [`PLAN.md`](../PLAN.md) on 2026-12-27. Reference only; open work is in PLAN.
+> Entries moved from [`PLAN.md`](../PLAN.md) on 2026-12-27. Reference only; open work and the meaning of Loop, Task and Step are in PLAN. The texts are unchanged and still say "phase" for a step.
 
-## Completed phases
+## Tasks 3.1 and 3.2, and cleanup
 
-- **Loop 3, Phase 1 — contact rewrite** (signed off 2026-12-02; contract [`contracts/contact.md`](../contracts/contact.md), theory `docs/12`): the old penalty/augmented-Lagrangian/mortar stack was deleted after an audit found its main claims false (OPINION §9). Replaced by IPC barrier and penalty obstacle potentials, CCD, `IncrementalPotentialSolver`, backward Euler dynamics, lagged smoothed friction, and `ReducedObstacleContact`. Reduced contact passes the 10 % full-order gate in 0905, 0906, 1102, 1104. Units unified to mm–g–s.
+- **Task 3.1 (was Loop 3, Phase 1) — contact rewrite** (signed off 2026-12-02; contract [`contracts/contact.md`](../contracts/contact.md), theory `docs/12`): the old penalty/augmented-Lagrangian/mortar stack was deleted after an audit found its main claims false (OPINION §9). Replaced by IPC barrier and penalty obstacle potentials, CCD, `IncrementalPotentialSolver`, backward Euler dynamics, lagged smoothed friction, and `ReducedObstacleContact`. Reduced contact passes the 10 % full-order gate in 0905, 0906, 1102, 1104. Units unified to mm–g–s.
 - **Cleanup** (2026-12-05): "contact v2" naming removed; ruff formatting and linting adopted; agent rules unified in `CLAUDE.md`.
-- **Loop 3, Phase 2 — meshers and surface checks** (2026-12-21): `TetWildMesher` (dirty surfaces), `GmshMesher` (one clean closed surface; keeps its triangles, reproducible; `embedded_regions=True` turns nested parts such as a tumor into tagged regions with a shared interface), `SurfaceReport` (closed, oriented, self-intersections, smallest altitude / h̄; example 0106).
+- **Task 3.2 (was part of Loop 3, Phase 2) — meshers and surface checks** (2026-12-21): `TetWildMesher` (dirty surfaces), `GmshMesher` (one clean closed surface; keeps its triangles, reproducible; `embedded_regions=True` turns nested parts such as a tumor into tagged regions with a shared interface), `SurfaceReport` (closed, oriented, self-intersections, smallest altitude / h̄; example 0106).
 
-## Real-time reduced contact: finished parts
+## Task 3.7 Real-time reduced contact: finished parts
 
 - ECSW loop: done 2026-12-10. Batched kernels for `Shell3Corotational`, `Tet4TotalLagrangian` and `NeoHookean` (other elements still loop). 1102: 146 → 10 ms per evaluation, 6 ms with one BLAS thread. Next: run BLAS single-threaded online, and evaluate forces only (dynamic relaxation discards the element and contact stiffness).
 - Contact query: done 2026-12-10. `ObstacleContact.update_candidates` skips vertices that cannot have reached the obstacle (φ is 1-Lipschitz; same candidate set as the full query). 1102: skull contact 229 → 8 ms per call, iteration 416 → 177 ms, of which the ECSW loop is 92 %. A signed-distance grid is not needed; sampling surface vertices only if contact becomes dominant again.
 
-## Surface cleaning
+## Task 3.3 Surface cleaning
 
 - [x] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](../contracts/surface_cleaning.md), approved 2026-12-21, done 2026-12-23). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
   - [x] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature (`elements_per_circle`), options restored in an open gmsh session. Implemented 2026-12-22.
@@ -21,7 +21,7 @@
   - [x] 3. Refinement from curvature; rescue by wrapping or TetWild. Done 2026-12-23 (`mesher/curvature.py`, `mesher/clean.py`; `test_mesher_curvature.py`, `test_mesher_clean.py`). MR brain n=12: p99 0.255 mm, gmsh worst 0.138 (0.235 without refinement).
   - [x] 4. Example `0107_surface_cleaning.py` and `docs/13`. Done 2026-12-23. Example: brain 0 repairs p99 0.29 mm, CT skull 2 repairs p99 0.80 mm, both to positive tets, 31 s. The TetWild rescue runs up to 3 times: the first attempt failed in 4 of 80 measured runs. If retry warnings become frequent, look at the repair instead of raising the limit.
 
-## One material per region
+## Task 3.4 One material per region
 
 - [x] **One material per region** (contract [`contracts/region_materials.md`](../contracts/region_materials.md), approved 2026-12-21, phases 1–4 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
   - [x] 1. Three existing bugs fixed (contract §4.2; `tests/test_region_materials_phase1.py`, 66 tests, 47 fail on the old code): F-bar tangent and linear stiffness in `CoupledSolidShellDomain`; viscoelastic stress output (element index, and one extra Δt of relaxation after the commit); stale geometry in `Tet4Fbar`. Done 2026-12-25.
@@ -30,20 +30,20 @@
   - [x] 4. Example `0403_brain_tumor.py`, `docs/05` §1.3, `docs/07` §2.8. Tumor 3x as stiff as the brain, same density (D5). Done 2026-12-25.
   - [x] Examples that reported a stopped or unconverged solve as a result now raise: `0402`, `0701`, `0702` (checked the first step only), `0903`, `1006`. Fixed 2026-12-25.
 
-## Batched full-order assembly
+## Task 3.5 Batched assembly
 
 - [x] 1. Solid: kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Done 2026-12-26 (`tests/test_batched_assembly_solid.py`, 297 tests).
 - [x] 2. Shell and viscoelastic: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Done 2026-12-26 (`tests/test_batched_assembly_shell_viscoelastic.py`, 274 tests). Shell force of the brain skin 3.7 → 0.07 s.
 - [x] 3. ECSW training (`hyperreduction/training.py`) and element stresses. Done 2026-12-27 (`tests/test_batched_assembly_training_stresses.py`, 194 tests). Training on the coupled brain with 30 snapshots: about 5 min → 6 s.
 - [x] 4. Docs: `docs/05` §1.4 (blocks), `docs/02` §4.4 and §5 (force without B, batched kernels), `docs/09` §1.4 and §3. Done 2026-12-27.
 
-## Shell3 signs
+## Fixes between tasks: `Shell3` signs
 
 - [x] **`Shell3` signs**: fixed 2026-12-26 in the element kernel and in `_compute_batch_local_stiffness`. The DKT entries of w had the wrong sign (th_x, th_y counted against the right-hand rule) and the drilling row had dN/dx and dN/dy swapped. A rigid rotation cost energy and the nodal moments did not balance the forces. The large-deflection cantilever (P L²/EI = 1) now gives w/L = 0.3018 (exact 0.3017); the old corotational shell diverged in the first load step. `0202` unchanged, `0203` sag 25.30 → 25.40 mm. Tests: `tests/test_element_shell3_equilibrium.py` (194; 132 fail on the old element).
   - [x] Saved reduced models of 0906, 1102 and 1104 rebuilt and replaced 2026-12-26. The old ones held the old rotation sign and were 1.4–2.4 % too stiff with the corrected element; the new ones agree with the results from before the fix to 0.1 % (gravity, all elements). `fom_probe_gate.npz` was removed: the next `--verify` recomputes it, and the gate has not been run with the new models yet. Unused data in `data/*/mor/` was removed; examples 1002, 1004, 1103 and the tests read the folders that 0902 and 0904 write (`0902_brain_reduced`, `0904_brain_hyperreduced`).
   - Element selection (ECSW) error seen in this check: 0906 with skull contact and probe gives 4.04 mm with all elements before and after the fix, but 4.02 mm (old selection) and 3.92 mm (new selection, -3 %) with about 700 elements, although both were trained to 2 %. The training states contain no skull contact.
 
-## Viscoelasticity, stress output and solvers
+## Fixes between tasks: viscoelasticity, stress output and solvers
 
 Fixed 2026-12-25 (`tests/test_material_history_and_fbar_stress.py`, 134 tests): `Tet10` history per quadrature point; `Tet4Fbar` stress consistent with its force; `Viscoelastic(deviatoric_only=True)`; `StressFreeConfigurationSolver` works on copies and raises when a forward solve fails (it reported convergence); reactions and stresses after static and quasi-static runs belong to the last accepted step.
 
