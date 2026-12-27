@@ -10,7 +10,7 @@ Demonstrates:
 
 Default cases (data/):
 - MR brain with the tumor as a nested part, L = 3.5 mm, sharp edges above 30° kept, tumor as region.
-- CT skull, L = 3 mm, no sharp edges kept (contract decision S1); needs local repairs.
+- CT skull, L = 3 mm, no sharp edges kept (docs/13 §3); needs local repairs.
 
 Clean your own file:
     uv run python examples/01_basics/0107_surface_cleaning.py path/to/organ.stl --edge-length 2.0
@@ -58,7 +58,7 @@ class Case:
 DEFAULT_CASES = [
     # The brain surface contains the tumor as a nested, outward-wound part: a region, not a cavity
     Case(Path("data/mrbraintumor1/scan/segmented/brain.stl"), 3.5, embedded_regions=True, feature_angle=30.0),
-    # Segmented bone: keeping sharp edges keeps slivers there, so none are kept (contract decision S1)
+    # Segmented bone: keeping sharp edges keeps slivers there, so none are kept (docs/13 §3)
     Case(Path("data/ctbrain1/scan/segmented/skull.stl"), 3.0),
 ]
 

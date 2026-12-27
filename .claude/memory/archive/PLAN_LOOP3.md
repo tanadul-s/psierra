@@ -1,6 +1,6 @@
 # pSierra Plan: Loop 3 Archive (finished work)
 
-> Entries moved from [`PLAN.md`](../PLAN.md) on 2026-12-27. Reference only; open work and the meaning of Loop, Task and Step are in PLAN. The texts are unchanged and still say "phase" for a step.
+> Entries moved from [`PLAN.md`](../PLAN.md) on 2026-12-27. Reference only; open work and the meaning of Loop, Task and Step are in PLAN. The texts are unchanged and still say "phase" for a step. "Contract §…" refers to a contract that was deleted when its task was done; git has it (commit bd28fd6).
 
 ## Tasks 3.1 and 3.2, and cleanup
 
@@ -15,7 +15,7 @@
 
 ## Task 3.3 Surface cleaning
 
-- [x] **Surface cleaning** (contract [`contracts/surface_cleaning.md`](../contracts/surface_cleaning.md), approved 2026-12-21, done 2026-12-23). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
+- [x] **Surface cleaning** (`docs/13`; approved 2026-12-21, done 2026-12-23). `pymeshlab` is a main dependency since 2026-12-21. Phases (contract §6):
   - [x] 1. `GmshMesher`: Netgen by default with fallback; `read_step`: size from curvature (`elements_per_circle`), options restored in an open gmsh session. Implemented 2026-12-22.
   - [x] 2. `SurfaceCleaner`: clean, remesh, check, local repair. Done 2026-12-22 (`mesher/clean.py`, 55 tests in `test_mesher_clean.py`). Raw MR brain (L 3.5, features 30°): 0 repairs, p99 0.29 mm, 6.5 s; CT skull (L 3): 2 repairs, p99 0.80 mm (1.6 mm before patch-only repair); MR skull: 0 repairs, p99 0.33 mm.
   - [x] 3. Refinement from curvature; rescue by wrapping or TetWild. Done 2026-12-23 (`mesher/curvature.py`, `mesher/clean.py`; `test_mesher_curvature.py`, `test_mesher_clean.py`). MR brain n=12: p99 0.255 mm, gmsh worst 0.138 (0.235 without refinement).
@@ -23,7 +23,7 @@
 
 ## Task 3.4 One material per region
 
-- [x] **One material per region** (contract [`contracts/region_materials.md`](../contracts/region_materials.md), approved 2026-12-21, phases 1–4 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
+- [x] **One material per region** (`docs/05` §1.3; approved 2026-12-21, phases 1–4 done): `SolidDomain(mesh, material={0: brain, 1: tumor}, element={0: ..., 1: ...})`. Phases (contract §6):
   - [x] 1. Three existing bugs fixed (contract §4.2; `tests/test_region_materials_phase1.py`, 66 tests, 47 fail on the old code): F-bar tangent and linear stiffness in `CoupledSolidShellDomain`; viscoelastic stress output (element index, and one extra Δt of relaxation after the commit); stale geometry in `Tet4Fbar`. Done 2026-12-25.
   - [x] 2. Core: `VolumetricMesh.regions`, `SolidDomain`, `Tet4Fbar`, coupled domain, history and checkpoints (`tests/test_region_materials_phase2.py`, 205 tests). `docs/05` §1.3 and `docs/11` §2.2 written. Done 2026-12-25.
   - [x] 3. ECSW, DEIM, contact-aware ECSW, stress-free solver (`tests/test_region_materials_phase3.py`). Also: `HyperReducedDynamicSolver` follows the viscoelastic history; `Tet4Fbar` is refused by the reduced models (it was silently wrong); `SolidDomain.copy()`. Done 2026-12-25.

@@ -1,5 +1,5 @@
 """
-Batched assembly of ``SolidDomain`` (contract ``batched_assembly.md``, phase 1).
+Batched assembly of ``SolidDomain`` (docs/05 §1.4).
 
 The reference is always the single-element kernel, evaluated and assembled by a loop written here,
 or a finite difference or closed form; never the batched code. Units: mm-g-s (stress in Pa).
@@ -47,7 +47,7 @@ from psierra.mesh.volumetric import VolumetricMesh
 
 RTOL = 1e-11
 RHO = 1040e-6  # g/mm^3
-BLOCK = 1024  # contract §3.2
+BLOCK = 1024  # docs/05 §1.4
 PRONY = ((0.3, 0.05), (0.2, 0.4))
 
 
@@ -348,7 +348,7 @@ def test_domain_equals_the_loop(element: type[Element], name: str) -> None:
     assert_same(evaluate_domain(domain, name in WITH_ENERGY), loop.evaluate(u, name in WITH_ENERGY))
 
 
-def test_block_size_of_the_contract() -> None:
+def test_block_size() -> None:
     assert solid_module._BLOCK_SIZE == BLOCK
 
 

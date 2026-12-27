@@ -246,7 +246,7 @@ def test_invalid_parameters_raise() -> None:
             GmshMesher(max_edge_length=length)
 
 
-# --- Netgen default and fallback (contract surface_cleaning.md §2.1, §5 item 11) ---
+# --- Netgen default and fallback (docs/13 §10) ---
 
 REAL_OPTIMIZE = gmsh.model.mesh.optimize
 REAL_GENERATE = gmsh.model.mesh.generate

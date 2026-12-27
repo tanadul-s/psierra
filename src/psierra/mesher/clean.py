@@ -1,6 +1,6 @@
 """Cleaning and isotropic remeshing of raw segmentation surfaces before volume meshing.
 
-Pipeline (contract `.claude/memory/contracts/surface_cleaning.md` §1):
+Pipeline (`docs/13` §2):
 
     raw surface ─ clean ─ remesh ─ (refine) ─ check ─┬─ passed ─────────────────> result
                                        ▲             └─ faults ─ local repair ─┐
@@ -195,7 +195,7 @@ class SurfaceCleaner:
             Accept nested parts wound outward (a tumor inside the brain), as in `GmshMesher`.
         feature_angle : float, optional
             Edges whose faces meet at more than this angle [deg] are kept sharp. None keeps none:
-            on segmented bone, kept edges also kept slivers (contract decision S1).
+            on segmented bone, kept edges also kept slivers (`docs/13` §3).
         elements_per_circle : int, optional
             n: refine where κ L > 2π / n, as gmsh's `Mesh.MeshSizeFromCurvature` and `read_step`
             (at least 3). None: no refinement.
@@ -207,7 +207,7 @@ class SurfaceCleaner:
         max_repairs : int, default=4
             Local repairs before giving up.
         rescue : {"wrap", "tetwild"}, optional
-            Replace the surface by a new closed one if cleaning fails (contract §1.2). Only for an
+            Replace the surface by a new closed one if cleaning fails (`docs/13` §7). Only for an
             input with one connected part.
 
         Raises:

@@ -1,5 +1,5 @@
 """
-Batched assembly of shells, coupled domains and viscoelastic solids (contract ``batched_assembly.md``, phase 2).
+Batched assembly of shells, coupled domains and viscoelastic solids (docs/05 §1.4).
 
 References: the single-element kernels, assembled by loops written here, and for the viscoelastic law an
 update formula written here (``reference_update``), because the pointwise law shares its volumetric part with

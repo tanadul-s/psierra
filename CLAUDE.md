@@ -84,7 +84,7 @@ Course lessons follow these levels: continuum physics → discretized physics �
 - Wall-clock tests, skipped under `-n`: `uv run pytest -m timing`
 - Example: `uv run python examples/<group>/<script>.py` (interactive ones accept `--headless`)
 
-`.claude/memory/` holds `PLAN.md` (open work), `OPINION.md` (lessons and decisions), `contracts/` (designs, cited by docstrings) and `archive/` (finished work). Read PLAN and OPINION before starting a task. When it is done, update them and move finished items to the archive.
+`.claude/memory/` holds `PLAN.md` (open work), `OPINION.md` (lessons and decisions), `contracts/` (designs of tasks that are not finished) and `archive/` (finished work). Read PLAN and OPINION before starting a task. When it is done, update them and move finished items to the archive.
 
 Work is organized as **Loop → Task → Step** (PLAN §2): a loop is a large goal, a task is one feature in it (`Task 3.6`), a step is a part of a task that is finished and tested on its own. Do not say "phase". PLAN §1 says where we are: update it when a step starts or ends, and name the task and step in reports.
 
@@ -97,9 +97,10 @@ Work is organized as **Loop → Task → Step** (PLAN §2): a loop is a large go
 - Without asking, fix only typos, broken links, stale comments and lint, and list them in the report. Errors in code you just wrote for the task are part of the task.
 - Explain decisions in plain words, in the language the user wrote in: what happens now, what each option changes, what you recommend. Files stay in English.
 
-**Order of a feature:** contract → user approval → code → tests → fixes → docs.
+**Order of a feature:** contract → user approval → start signal → code → tests → fixes → docs → delete the contract.
 
-- **Contract** for a feature, kernel or large refactor: `.claude/memory/contracts/<feature>.md`, modelled on `batched_assembly.md`. It gives equations, interfaces with shapes and units, edge cases, and verification targets with justified tolerances. Approval is not the start signal; wait until the user says to begin.
+- **Contract** for a feature, kernel or large refactor: `.claude/memory/contracts/<feature>.md`. Sections: goals and non-goals, measurements, user interface, design (equations, interfaces with shapes and units), traps, verification targets with justified tolerances, steps, decisions. Approval is not the start signal; wait until the user says to begin.
+- **A contract is temporary.** When its task is done, move what is still useful to `docs/` (design, limits, measurements), docstrings, and OPINION (decisions, lessons), then delete it; git keeps it. Code, tests, examples and docs therefore cite `docs/`, never a contract. Exception until Task 3.13 is done: `contact.md`.
 - **Performance work**: measure first and fix the largest cost. Keep a change only if it is clearly faster and the results are the same. Show both timings.
 - **Tests while working**: only the ones related to the change. Run the full suite once at the end of a step, and do not repeat passing runs.
 - **Independent tests**: after writing a new kernel, a solver, time-integration, material-history or reduced-model change, or a bug fix where correctness matters, start the `tester` subagent. An author who misreads an equation tends to repeat the mistake in the test, so give it a fresh context (not a fork), the contract and the changed files, but not your derivation or expected numbers.

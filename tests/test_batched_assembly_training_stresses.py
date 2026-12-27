@@ -1,5 +1,5 @@
 """
-ECSW training and element stresses in batches (contract ``batched_assembly.md``, phase 3).
+ECSW training and element stresses in batches (docs/05 §1.4, docs/09 §3).
 
 References: the single-element kernels and pointwise material laws, projected by loops written here, and
 closed forms or balance equations; never the batched code. Units: mm-g-s (stress in Pa).

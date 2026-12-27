@@ -2,7 +2,7 @@
 
 Chapters 1–11 start from a mesh. This chapter explains where a mesh of a patient organ comes from: a raw triangulated segmentation surface (STL from 3D Slicer, marching cubes) is cleaned and remeshed by [`SurfaceCleaner`](../src/psierra/mesher/clean.py), checked by `SurfaceReport` (chapter 12, §2.1), and filled with tetrahedra by [`GmshMesher`](../src/psierra/mesher/gmsh.py). The chapter is preprocessing: it uses no finite element theory, only discrete differential geometry and mesh-processing algorithms, and it needs the surface checks of [chapter 12, §2.1](12_contact_mechanics_contracts_and_baselines.md) (open, non-manifold and misoriented edges, intersections, thin triangles, nested parts).
 
-Contract: [`.claude/memory/contracts/surface_cleaning.md`](../.claude/memory/contracts/surface_cleaning.md). Example: [`0107_surface_cleaning.py`](../examples/01_basics/0107_surface_cleaning.py) (raw STL → `SurfaceCleaner` → `GmshMesher` → report).
+Example: [`0107_surface_cleaning.py`](../examples/01_basics/0107_surface_cleaning.py) (raw STL → `SurfaceCleaner` → `GmshMesher` → report).
 
 ---
 
@@ -60,9 +60,9 @@ Further properties of the implementation:
 
 The aim of the algorithm is edge lengths in $[\tfrac45 L, \tfrac43 L]$ with the nodes on the input surface; the tests check the median edge length (within 10 % of $L$) and the distance bound, not every edge. The input *triangles* are replaced; only the nodes remain on it. Hence the distance between the surfaces is bounded by the sagitta of the new triangles: a triangle of circumradius $\rho$ with corners on a sphere of radius $R$ dips $s = R - \sqrt{R^2 - \rho^2} \approx \rho^2/(2R)$ inside it, used as the expected value in `tests/test_mesher_clean.py`.
 
-**Sharp edges.** With `feature_angle=None` edges are not kept: remeshing rounds them. With `feature_angle` $=\varphi$ (pymeshlab `featuredeg`) edges whose faces meet at more than $\varphi$ are kept. Keeping them kept 310 slivers on a CT skull and made repair fail (contract decision S1), so the default keeps none; set `feature_angle=30` for CAD-like shapes.
+**Sharp edges.** With `feature_angle=None` edges are not kept: remeshing rounds them. With `feature_angle` $=\varphi$ (pymeshlab `featuredeg`) edges whose faces meet at more than $\varphi$ are kept. Keeping them kept 310 slivers on a CT skull and made repair fail, so the default keeps none; set `feature_angle=30` for CAD-like shapes.
 
-**Acceleration.** The filters are C++ (VCGlib through pymeshlab, Cignoni et al. 2008). Each step starts from NumPy arrays in a new `MeshSet`, because pymeshlab keeps filter state between calls: `selectedonly=True` stays on for later remeshing calls even on a new `MeshSet`, and a mesh from `current_mesh()` is invalid once its `MeshSet` is gone (contract §3.1). Every remeshing argument is passed explicitly, every time, in absolute lengths (`PureValue`), and the arrays are copied out (`_mesh_set`, `_arrays`). Tests: `test_other_options_before_leave_no_state`, `test_refinement_leaves_no_state`.
+**Acceleration.** The filters are C++ (VCGlib through pymeshlab, Cignoni et al. 2008). Each step starts from NumPy arrays in a new `MeshSet`, because pymeshlab keeps filter state between calls: `selectedonly=True` stays on for later remeshing calls even on a new `MeshSet`, and a mesh from `current_mesh()` is invalid once its `MeshSet` is gone. Every remeshing argument is passed explicitly, every time, in absolute lengths (`PureValue`), and the arrays are copied out (`_mesh_set`, `_arrays`). Tests: `test_other_options_before_leave_no_state`, `test_refinement_leaves_no_state`.
 
 ---
 
@@ -170,7 +170,7 @@ If `SurfaceReport` fails after steps 1–3, the cleaner removes the faulty regio
 
 The loop stops with `SurfaceCleaningError` if `max_repairs` is used up, if no faulty triangle is left to delete (the remaining fault is not local), or if the only fault is nested parts without `embedded_regions` (`SurfaceCleaner._raise_if_unrepairable`). `n_repairs` in `CleaningResult` counts the repairs.
 
-Measured (contract §3, trial scripts of 2026-12-21; `.claude/memory/archive/PLAN_LOOP3.md` for the implemented class): CT skull (61k triangles, $L=3$ mm), 2 repairs, p99 distance 0.80 mm and max 3.91 mm with patch-only repair (1.6 and 5.9 mm before it); a lesion with holes and spikes added, 2 repairs and no rescue needed. With features kept at 30° the same CT skull failed with 9 open edges.
+Measured (trial scripts of 2026-12-21; `.claude/memory/archive/PLAN_LOOP3.md` for the implemented class): CT skull (61k triangles, $L=3$ mm), 2 repairs, p99 distance 0.80 mm and max 3.91 mm with patch-only repair (1.6 and 5.9 mm before it); a lesion with holes and spikes added, 2 repairs and no rescue needed. With features kept at 30° the same CT skull failed with 9 open edges.
 
 ---
 
@@ -195,7 +195,7 @@ For a ball of radius $R$: $V=\tfrac43\pi R^3$, $A = 4\pi R^2$, so $t = R$. For a
 
 The check is a heuristic with one threshold. It catches shells (and any body thinner than $L$, which `GmshMesher` could not resolve anyway); it does not prove the rescued body is the right one. Compare `volume_change`, which warns above 10 %.
 
-**TetWild** (Hu et al. 2020) does not need a valid input: it builds a tetrahedral mesh from the "winding number" of the triangle soup and returns its boundary. It is robust to large holes, slow, and gives a different mesh on every run; `TetWildMesher` therefore breaks repeatability, and the cleaner says so in its limitations. If steps 1–5 fail on its surface, `SurfaceCleaner.clean` runs TetWild again, at most 3 times in total (`_TETWILD_ATTEMPTS`), with a `UserWarning` for each rejected surface; every attempt passes the same checks, and after the last one `SurfaceCleaningError` is raised. Measured on a sphere with three 5 mm holes under parallel load: the first attempt failed in 4 of 80 runs, and the second succeeded in all 3 runs that reached it (the other run hit a crash that is now fixed). Wrapping is not repeated. Tests: `test_tetwild_runs_again_after_a_bad_surface`, `test_rescue_raises_when_every_attempt_is_bad`. Quality of results (contract §3, measured): see §8.
+**TetWild** (Hu et al. 2020) does not need a valid input: it builds a tetrahedral mesh from the "winding number" of the triangle soup and returns its boundary. It is robust to large holes, slow, and gives a different mesh on every run; `TetWildMesher` therefore breaks repeatability, and the cleaner says so in its limitations. If steps 1–5 fail on its surface, `SurfaceCleaner.clean` runs TetWild again, at most 3 times in total (`_TETWILD_ATTEMPTS`), with a `UserWarning` for each rejected surface; every attempt passes the same checks, and after the last one `SurfaceCleaningError` is raised. Measured on a sphere with three 5 mm holes under parallel load: the first attempt failed in 4 of 80 runs, and the second succeeded in all 3 runs that reached it (the other run hit a crash that is now fixed). Wrapping is not repeated. Tests: `test_tetwild_runs_again_after_a_bad_surface`, `test_rescue_raises_when_every_attempt_is_bad`. Quality of results: see §8.
 
 **Not an option.** TriWild triangulates line segments in a plane (Hu et al. 2019) and does not accept a 3D surface.
 
@@ -203,7 +203,7 @@ The check is a heuristic with one threshold. It catches shells (and any body thi
 
 ## 8. Measured results on patient surfaces
 
-These are measurements from trial scripts and from the implemented class on the project's data; they are **not guarantees** and are not checked by the test suite unless stated. Sources: contract §3 (trials, 2026-12-21), PLAN.md and OPINION.md (implemented class, 2026-12-22/23). "Quality" is the worst tetrahedron after Netgen.
+These are measurements from trial scripts and from the implemented class on the project's data; they are **not guarantees** and are not checked by the test suite unless stated. Sources: trials of 2026-12-21, and the implemented class, 2026-12-22/23. "Quality" is the worst tetrahedron after Netgen.
 
 | Surface | Setting | Repairs | Result | Quality |
 | :--- | :--- | :--- | :--- | :--- |
@@ -258,7 +258,7 @@ Only the properties below have a test; everything else in this chapter is descri
 
 ## 10. Volume meshing (`GmshMesher`)
 
-See [chapter 12, §2.1](12_contact_mechanics_contracts_and_baselines.md) for the check and for the fill: HXT (a parallel Delaunay method; Marot et al. 2019) with the surface triangles as fixed boundary, one thread, fixed seed. The Netgen optimizer is the default (`optimize_netgen=True`, contract decision S4): it swaps and smooths interior tetrahedra, which raised the mean quality of the lesion (test) and the worst and mean quality of the MR brain (measurement, §8), at a few times the run time. HXT ignores the option `Mesh.OptimizeNetgen`, so the optimizer is called directly. The HXT mesh is copied out first; if Netgen raises, or the optimized mesh no longer has the surface triangles as boundary, that mesh is returned with a `UserWarning`.
+See [chapter 12, §2.1](12_contact_mechanics_contracts_and_baselines.md) for the check and for the fill: HXT (a parallel Delaunay method; Marot et al. 2019) with the surface triangles as fixed boundary, one thread, fixed seed. The Netgen optimizer is the default (`optimize_netgen=True`): it swaps and smooths interior tetrahedra, which raised the mean quality of the lesion (test) and the worst and mean quality of the MR brain (measurement, §8), at a few times the run time. HXT ignores the option `Mesh.OptimizeNetgen`, so the optimizer is called directly. The HXT mesh is copied out first; if Netgen raises, or the optimized mesh no longer has the surface triangles as boundary, that mesh is returned with a `UserWarning`.
 
 ---
 

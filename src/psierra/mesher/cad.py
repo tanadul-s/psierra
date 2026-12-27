@@ -28,7 +28,7 @@ def read_step(
     (gmsh option `Mesh.MeshSizeFromCurvature`). A hole of radius R is then resolved by about n
     edges. A flat face has κ = 0 and keeps the size given by the other options, so sharp edges
     between flat faces are not refined. `SurfaceCleaner` uses n with the same meaning for
-    triangulated surfaces (`contracts/surface_cleaning.md` §1.1).
+    triangulated surfaces (`docs/13` §5.2).
 
     The gmsh options are set for this call only: an open gmsh session gets its options and current
     model back.

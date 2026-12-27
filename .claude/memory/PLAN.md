@@ -16,9 +16,9 @@ What is open, and where we are. Rules are in `CLAUDE.md`, lessons in `OPINION.md
 | **Task** | One feature, large refactor or investigation in a loop. Numbered loop.task; the number never changes and says nothing about the order | Task 3.5 Batched assembly |
 | **Step** | A part of a task that is finished, tested and committed on its own | Task 3.5, Step 2 (shells) |
 
-Say "Task 3.6, Step 1". "Phase" is no longer used, because it meant a task in one place and a step in another. Older texts and commits still have it: "Loop 3, Phase 1" is Task 3.1, "Phase 2" is Tasks 3.2 to 3.11, "Phase 3" is Task 3.12; "batched assembly phase 3" or "contract phase 3" is a step.
+Say "Task 3.6, Step 1". "Phase" is no longer used, because it meant a task in one place and a step in another. Older texts and commits still have it: "Loop 3, Phase 1" is Task 3.1, "Phase 2" is Tasks 3.2 to 3.11, "Phase 3" is Task 4.1; "batched assembly phase 3" or "contract phase 3" is a step.
 
-A task goes through: **contract** (only for a new feature, kernel or large refactor) → **approval** → **start signal** → for each step: code, tests, fixes → **docs** → **archive**.
+A task goes through: **contract** (only for a new feature, kernel or large refactor) → **approval** → **start signal** → for each step: code, tests, fixes → **docs** → **delete the contract** → **archive**.
 
 ## 3. Loops
 
@@ -26,26 +26,28 @@ A task goes through: **contract** (only for a new feature, kernel or large refac
 |---|---|---|
 | 1 | Linear and nonlinear FEM core, POD and ECSW, inverse FEM | done ([archive](archive/PLAN_LOOP1.md)) |
 | 2 | F-bar, viscoelasticity, output and checkpoints, dynamic relaxation, DEIM, interactive brain shift | done ([archive](archive/PLAN_LOOP2.md)) |
-| **3** | Robust contact, patient meshes, real-time speed, multiphysics | **in progress** (finished tasks: [archive](archive/PLAN_LOOP3.md)) |
+| **3** | Robust contact, patient meshes, real-time speed | **in progress** (finished tasks: [archive](archive/PLAN_LOOP3.md)) |
+| 4 | Multiphysics: Biot poroelasticity | not started |
 
 ## 4. Tasks of Loop 3
 
-Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that the task had none.
+Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that the task had none. A contract is deleted when its task is done (CLAUDE.md §6); git keeps it.
 
 | Task | Status | Contract |
 |---|---|---|
-| 3.1 Contact rewrite | done 2026-12-02 | [contact](contracts/contact.md) |
+| 3.1 Contact rewrite | done 2026-12-02 | [contact](contracts/contact.md), until Task 3.13 |
 | 3.2 Meshers and surface checks | done 2026-12-21 | – |
-| 3.3 Surface cleaning | done 2026-12-23 | [surface_cleaning](contracts/surface_cleaning.md) |
-| 3.4 One material per region | done 2026-12-25 | [region_materials](contracts/region_materials.md) |
-| 3.5 Batched assembly | done 2026-12-27 | [batched_assembly](contracts/batched_assembly.md) |
+| 3.3 Surface cleaning | done 2026-12-23 | deleted, see `docs/13` |
+| 3.4 One material per region | done 2026-12-25 | deleted, see `docs/05` §1.3 |
+| 3.5 Batched assembly | done 2026-12-27 | deleted, see `docs/05` §1.4 |
 | **3.6 Linear solver** | **next**: approved, not started | [linear_solver](contracts/linear_solver.md) |
 | 3.7 Real-time reduced contact | partly done | – |
 | 3.8 Patient mesh pipeline | open | – |
 | 3.9 Thin corotational shells in static analysis | open | – |
 | 3.10 Low latency on the CPU | open | – |
 | 3.11 Flagship simulation | open | – |
-| 3.12 Biot poroelasticity | open | needed |
+| 3.12 | moved to Loop 4 as Task 4.1 | |
+| 3.13 Remove the contact contract | open | – |
 
 Larger bug fixes made between the tasks (`Shell3` signs, viscoelastic history, solvers) are in the archive. The order after 3.6 is not decided.
 
@@ -88,7 +90,19 @@ Optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced mode
 
 `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor, falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 
-### 3.12 Biot poroelasticity
+### 3.13 Remove the contact contract
+
+`contracts/contact.md` is finished, but the contact code, examples 08, 09 and 11, and tests cite its sections. Move what `docs/12` does not have there, point every citation to `docs/12`, then delete the contract.
+
+## 5. Tasks of Loop 4
+
+Starts after Loop 3.
+
+| Task | Status | Contract |
+|---|---|---|
+| 4.1 Biot poroelasticity | open | needed |
+
+### 4.1 Biot poroelasticity
 
 Chosen over vibro-acoustics: brain tissue is ~80 % fluid, and brain shift, edema and tumor mass effect are driven by pore-pressure dissipation. It continues the CSF drainage modelling and fits the existing implicit Newton solvers. Vibro-acoustics (ultrasound, elastography) needs very fine meshes for acoustic wavelengths and serves imaging more than navigation; deferred.
 
@@ -100,7 +114,7 @@ Governing equations (Biot 1941): $\nabla \cdot \boldsymbol{\sigma} + \rho \bolds
   $\begin{bmatrix} \boldsymbol{K}_{uu} & \boldsymbol{K}_{up} \\ \boldsymbol{K}_{pu} & \boldsymbol{K}_{pp} \end{bmatrix} \begin{bmatrix} \Delta \boldsymbol{u} \\ \Delta \boldsymbol{p} \end{bmatrix} = -\begin{bmatrix} \boldsymbol{R}_u \\ \boldsymbol{R}_p \end{bmatrix}$.
 - [ ] **Benchmark**: craniotomy CSF drainage with pore-pressure drop and parenchymal consolidation.
 
-## 5. Known problems
+## 6. Known problems
 
 Not assigned to a task. The numbers are cited in tests and in OPINION, so they do not change.
 
@@ -122,7 +136,7 @@ Not assigned to a task. The numbers are cited in tests and in OPINION, so they d
 - **P9. `Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
 - **P10. `mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 
-## 6. Other open work
+## 7. Other open work
 
 - [ ] **`course/`**: lessons that teach FEM through the package. Lesson 00 is the sample; the user judges its style before more lessons are written. On hold until Loop 3 is finished (user, 2026-12-27).
 - [ ] `docs/` stays the reference and usage guide. Remove or test unsupported claims, e.g. `docs/05` §1.2 (facet tractions "cancel out identically": for Tet4 only the nodal forces balance) and `docs/09` §2.1 (reduced solve "in nanoseconds", r ≈ 5, while the brain models use r ≥ 100).

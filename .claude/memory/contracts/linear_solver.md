@@ -19,7 +19,7 @@ Scope: `src/psierra/solver/`, `analysis/` (`newton.py`, `linear_dynamic.py`, `in
 **Non-goals**
 - Iterative or multigrid solvers, GPU, out-of-core factorization.
 - Dense reduced systems (Cholesky of the online models).
-- Unsymmetric matrices. No current model produces one (§1.3). Biot poroelasticity (PLAN, Task 3.12) must be written in symmetric form or needs its own matrix type.
+- Unsymmetric matrices. No current model produces one (§1.3). Biot poroelasticity (PLAN, Task 4.1) must be written in symmetric form or needs its own matrix type.
 - Using the number of negative eigenvalues (inertia) in the Newton algorithm.
 - Reusing the symbolic analysis between solves (§8).
 
@@ -42,7 +42,7 @@ Intel Core Ultra 7 255HX, 20 logical CPUs, 4 threads unless stated. The matrices
 
 "–" = not measured. The METIS, CHOLMOD and PARDISO times include the ordering, except METIS for K_eff and the CT brain.
 
-- **The ordering recommended earlier is wrong in general.** MMD (`batched_assembly.md` §8) is 1.5 times faster on the brain and 3 times slower on Hertz.
+- **The ordering recommended earlier is wrong in general.** MMD (`MMD_AT_PLUS_A`, suggested after Task 3.5) is 1.5 times faster on the brain and 3 times slower on Hertz.
 - Back-substitution on the brain: SuperLU 38 ms, PARDISO 14–17 ms; 20 right-hand sides together 77 ms.
 - PARDISO on 1 / 4 / 8 / default threads: 0.58 / 0.27 / 0.23 / 0.30 s (whole solve). Even one thread is 10 times faster than today.
 - An old factorization as preconditioner for CG needs 0.6–0.8 s on the brain and does not converge for self-contact. Not worthwhile.

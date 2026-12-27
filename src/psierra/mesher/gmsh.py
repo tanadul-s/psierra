@@ -32,7 +32,7 @@ class GmshMesher:
     same mesh on one machine; other gmsh versions may give a different one.
 
     By default the Netgen optimizer runs after HXT, which raises the mean element quality at a few
-    times the run time (trials on patient surfaces: `contracts/surface_cleaning.md` §3). Its result
+    times the run time (trials on patient surfaces: `docs/13` §8). Its result
     is checked like the HXT mesh. If Netgen raises, or the optimized mesh no longer has the surface
     triangles as its boundary, the HXT mesh from before the optimization is returned instead, with a
     `UserWarning`. That mesh is the one `optimize_netgen=False` gives.

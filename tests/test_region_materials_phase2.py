@@ -1,6 +1,5 @@
 """
-Verification of phase 2 of the region-materials contract
-(``.claude/memory/contracts/region_materials.md`` §5 items 1-8 and 10, §4.1 and §4.3).
+One material per region (docs/05 §1.3): domains, history, checkpoints and errors.
 
 Expected values come from sources outside the multi-region code:
 
@@ -479,7 +478,7 @@ class TestAssembly:
     @pytest.mark.parametrize("element", TET4 + TET10)
     def test_two_materials_equal_the_sum_of_independent_bodies(self, element: type[Element]) -> None:
         """
-        Pi, f, K and M are sums over regions (contract §1). For Tet4Fbar this also states §1.1: J is averaged
+        Pi, f, K and M are sums over regions (docs/05 §1.3). For Tet4Fbar this also states docs/11 §2.2: J is averaged
         as if the other region did not exist, for the linear stiffness, tangent, force, energy and stress.
         """
         mesh = make_box(element)

@@ -1,6 +1,5 @@
 """
-Verification of phase 3 of the region-materials contract
-(``.claude/memory/contracts/region_materials.md`` §4, §5 targets 9 and 11): reduced and inverse models.
+One material per region (docs/05 §1.3): reduced and inverse models.
 
 Expected values come from outside the reduced models:
 

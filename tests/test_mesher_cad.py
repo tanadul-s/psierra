@@ -3,7 +3,7 @@
 Expected values come from the geometry of an inscribed polygon: a circle of radius R resolved by m
 edges has chord length 2 R sin(π/m) and encloses (m/2) R² sin(2π/m) instead of π R². gmsh sizes from
 curvature as h = 2π / (n κ) (gmsh manual, "Mesh element sizes"), so a circle of radius R gets
-2πR / h = n edges, clipped to [min_mesh_size, max_mesh_size] (contract surface_cleaning.md §1.1, §2.2).
+2πR / h = n edges, clipped to [min_mesh_size, max_mesh_size] (docs/13 §5.2, §5.3).
 """
 
 from __future__ import annotations

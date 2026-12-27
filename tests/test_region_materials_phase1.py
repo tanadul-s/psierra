@@ -1,6 +1,5 @@
 """
-Regression tests for phase 1 of the region-materials contract
-(``.claude/memory/contracts/region_materials.md`` §4.2, §5 items 10 and 12).
+One material per region (docs/05 §1.3): regression tests for three bugs that affected single materials too.
 
 Expected values come from central differences, closed-form constitutive laws written
 out here, scaling laws, and equilibrium, not from the code under test:

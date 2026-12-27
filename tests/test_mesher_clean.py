@@ -1,4 +1,4 @@
-"""SurfaceCleaner, phases 2 and 3 (contract `.claude/memory/contracts/surface_cleaning.md` §5 targets 1-10, 12, §4).
+"""SurfaceCleaner: cleaning, repair, refinement and rescue (docs/13).
 
 Expected values come from the geometry of the test surfaces, not from runs of the cleaner:
 
@@ -260,7 +260,7 @@ def test_clean_sphere_keeps_radius_volume_and_edge_length(sphere: tuple[np.ndarr
     assert abs(V_out / V_sphere - 1.0) <= bound
     assert result.volume_change == pytest.approx((V_out - V_in) / V_in, rel=1e-9, abs=1e-12)
     assert abs(result.volume_change) <= bound
-    # Median edge within 10 % of L (contract §5.1)
+    # Median edge within 10 % of L (docs/13 §3)
     e = unique_edges(f)
     assert np.median(np.linalg.norm(x[e[:, 1]] - x[e[:, 0]], axis=1)) == pytest.approx(L, rel=0.1)
     # Both surfaces lie in the shell [R - delta_in - delta_L, R], so they are that close to each other
@@ -779,13 +779,13 @@ def test_raw_brain_with_tumor_to_two_regions(raw_brain_result: CleaningResult) -
 #
 # Expected values:
 # - Refinement selects triangles with a node where kappa L > 2 pi / n, kappa the largest principal
-#   curvature (contract §1.1): 1/R on a sphere and on a cylinder (where H = 1/(2R) is half of it),
+#   curvature (docs/13 §5.1): 1/R on a sphere and on a cylinder (where H = 1/(2R) is half of it),
 #   0 on flat faces, and ~ sqrt(2)/h on a 90-degree edge discretised with spacing h
 #   (tests/test_mesher_curvature.py). The discrete kappa of a remeshed surface is noisy (+- ~10 %),
 #   so n is chosen with a margin of at least ~30 % on each side of the threshold.
 # - The remesher keeps edges in [4/5, 4/3] of its target (Botsch & Kobbelt 2004); median edge
 #   lengths of plain runs are ~1.03-1.07 x the target, so "reaches about L_r" is |median/L_r - 1| <= 0.15.
-# - Alpha wrapping with offset d = 0.05 L (contract §2) puts the wrap on the offset surface of the
+# - Alpha wrapping with offset d = 0.05 L (docs/13 §7) puts the wrap on the offset surface of the
 #   input: a node of the wrap is at distance d from the input, so on a sphere of radius R its radius
 #   is at most R + d.
 # =================================================================================================
@@ -909,7 +909,7 @@ def test_sphere_above_threshold_is_refined_to_L_r(
 def test_refined_sphere_stays_on_the_input_surface(fine_sphere_mesh: tuple[np.ndarray, np.ndarray]) -> None:
     """
     Refinement exists to resolve curvature: the refined nodes must lie on the input surface
-    (contract §1 step 2: "project back onto the input"), i.e. within delta_in of the true sphere,
+    (docs/13 §3: "project back onto the input"), i.e. within delta_in of the true sphere,
     and the refined polyhedron dips at most (4 L_r / 3)^2 / (6R) inside. The discrete kappa of a
     surface sampled on the sphere at spacing L_r is 1/R to a few per cent (test_mesher_curvature).
     """
@@ -1202,7 +1202,7 @@ def test_tetwild_rescues_wide_holes(fine_sphere_mesh: tuple[np.ndarray, np.ndarr
     Three holes of radius 5 mm (120-132 border edges > max_hole_edges = 100) at +x, +y, +z.
     A flat fill of each hole removes a cap of height h = R (1 - cos a), a = 2 asin(5 / 2R), so the
     filled sphere has at least V_sphere - 3 pi h^2 (3R - h) / 3 (-3.4 %). TetWild's winding-number fill
-    may dip below the flat plane; the bound used is the 10 % volume tolerance of contract §4.
+    may dip below the flat plane; the bound used is the 10 % volume tolerance of docs/13 §4.
     Slow (TetWild, ~6 s) and not repeatable: one test only.
     """
     nodes, faces = fine_sphere_mesh
