@@ -81,7 +81,7 @@ def compute_projected_forces(domain: Domain, Phi: np.ndarray, snapshots: np.ndar
     Virtual work Phi_e^T f_e(u_e) of every element in every snapshot.
 
     No element index is given to the materials, because the snapshots carry no history: a
-    viscoelastic material responds elastically, and raises ValueError once a time step is set.
+    viscoelastic material responds elastically. The callers refuse one with a time step (``check_no_time_step``).
 
     Parameters:
     -----------

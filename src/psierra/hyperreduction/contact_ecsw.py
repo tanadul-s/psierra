@@ -28,7 +28,7 @@ from psierra.domain.solid import SolidDomain, _split_into_blocks
 from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
-from psierra.hyperreduction.elements import check_elements_are_local
+from psierra.hyperreduction.elements import check_elements_are_local, check_no_time_step
 from psierra.hyperreduction.training import (
     compute_projected_forces,
     compute_projected_stiffness,
@@ -233,6 +233,7 @@ class ContactAwareECSWTrainingMatrix:
         if not isinstance(domain, SolidDomain):
             raise ValueError(f"build_joint supports SolidDomain only, got {type(domain).__name__}.")
         check_elements_are_local(domain)
+        check_no_time_step(domain)
 
         # Format snapshot matrix
         if isinstance(snapshots, np.ndarray):

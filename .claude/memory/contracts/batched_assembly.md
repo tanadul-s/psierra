@@ -190,7 +190,8 @@ Each phase ends with the full test suite.
 - Largest relative difference to the loop: 5e-14 (training matrices), 9e-12 (stresses). Two training sets on the brain (tolerance 0.02) give the same elements, weights equal to 6e-13. `0903` and `0905` print the same results.
 - The three training loops are one module, `hyperreduction/training.py`. The sub-bases are gathered per block, so they are never all in memory.
 - Tet10: the gradients at the centroid are still computed one element at a time (D1).
-- Exception to target 1 of §5: the stiffness rows of HGO with `tension_only=True`. Its tangent jumps at E = 0, so round-off in F decides which fibers are active in K_e(0); the loop has the same scatter (up to 1.8 % for a change of one ulp in the coordinates). Open in PLAN §4.3.
+- Exception to target 1 of §5: the stiffness rows of HGO with `tension_only=True`. Its tangent jumps at E = 0, so round-off in F decides which fibers are active in K_e(0); the loop has the same scatter (up to 1.8 % for a change of one ulp in the coordinates). Accepted by the user on 2026-12-27.
+- Training refuses a viscoelastic material with a time step explicitly (`check_no_time_step`). Before, `Tet4Linear` trained with the relaxed stiffness, and a mesh of one element wrote the trial history.
 - Tests: `tests/test_batched_assembly_training_stresses.py`.
 
 ---

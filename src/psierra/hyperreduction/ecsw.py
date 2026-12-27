@@ -20,7 +20,7 @@ import numpy as np
 import scipy.optimize as spopt
 
 from psierra.domain.base import Domain
-from psierra.hyperreduction.elements import check_elements_are_local
+from psierra.hyperreduction.elements import check_elements_are_local, check_no_time_step
 from psierra.hyperreduction.training import compute_projected_forces, compute_projected_stiffness
 from psierra.reduction.basis import PODBasis
 
@@ -236,6 +236,7 @@ class ECSWTrainingMatrix:
             Target projected full-order quantity vector across all snapshots.
         """
         check_elements_are_local(domain)
+        check_no_time_step(domain)
 
         # Format snapshot matrix: (n_dofs, m)
         if isinstance(snapshots, np.ndarray):

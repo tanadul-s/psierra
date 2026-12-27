@@ -33,6 +33,21 @@ def check_elements_are_local(domain: Domain) -> None:
         )
 
 
+def check_no_time_step(domain: Domain) -> None:
+    """
+    Raises ValueError if a material with history (viscoelastic) has a time step.
+
+    The ECSW training knows displacements only. With a time step, the force would depend on the
+    material history or on the relaxed moduli, and evaluating it could write the trial state.
+    """
+    for material in domain.history_materials:
+        if material.dt is not None:
+            raise ValueError(
+                f"{type(material).__name__} already has a time step (dt = {material.dt:g} s), but the ECSW training "
+                "ignores the material history: train on a domain with new material objects (domain.copy() keeps the time step)."
+            )
+
+
 def compute_element_force_and_tangent(
     element: Element, node_coords: np.ndarray, u_nodes: np.ndarray, elem_index: int
 ) -> tuple[np.ndarray, np.ndarray]:
