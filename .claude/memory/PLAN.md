@@ -4,7 +4,7 @@ What is open, and where we are. Rules are in `CLAUDE.md`, lessons in `OPINION.md
 
 ## 1. Where we are
 
-> **Loop 3 → between tasks.** Task 3.6 is done; the user has not chosen the next one yet (open: 3.7 to 3.12).
+> **Loop 3 → Task 3.7 Real-time reduced contact → Step 1 (accuracy gate) finished 2026-12-27: 0906 fails, 1102 and 1104 pass.** Waiting for the user's decision on 0906 (§4, 3.7).
 >
 > Finished last: Task 3.6 Linear solver (2026-12-27).
 
@@ -57,7 +57,8 @@ Benchmark: `1102 --headless`, 24 ms per DR iteration on 2026-12-10, 14 ms with o
 - Now (1102): about 6 ms per ECSW evaluation with one BLAS thread, 8 ms per skull contact call. Finished parts are in the archive.
 - Next: run BLAS single-threaded online, and evaluate forces only (dynamic relaxation discards the element and contact stiffness).
 - Interactive loop: warm start from the previous frame and a fixed small iteration budget per frame. Re-run the 10 % gate after each change.
-- [ ] Gate: run the `--verify` gate of 0906, 1102 and 1104 with the reduced models rebuilt on 2026-12-26; `fom_probe_gate.npz` was removed and is recomputed. One 1104 position took 1.5–1.8 h with SuperLU (> 170 s per factorization); PARDISO needs 3.4 s, so the gate should now be much shorter (not measured).
+- [x] Step 1, gate of the reduced models rebuilt on 2026-12-26 (run 2026-12-27; worst error in peak displacement / force): 1102 pass (-8.1 / +8.0 %), 1104 pass (-6.0 / +4.4 %), **0906 FAIL (-11.4 / +9.7 %)** at vertex (-10.5, 71.2, -23.4). All reduced solves converged. With all elements at weight 1 all three pass (0906 and 1102: -5.8 / +6.0 %, 1104: -6.1 / +6.6 %), so the 0906 failure comes from the ECSW element selection. With PARDISO a full-order position takes 22–25 s (0906) and 61–78 s (1104).
+- [ ] Decide how to repair the 0906 element selection. Also open: the gate does not check `last_converged` of the reduced solver, and has no skull contact.
 - [ ] Problem: ECSW element selection in 0906 with skull contact and probe: 3.92 mm instead of 4.04 mm (−3 %) although trained to 2 %. The training states contain no skull contact.
 
 ### 3.8 Patient mesh pipeline
