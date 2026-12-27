@@ -49,6 +49,7 @@ from psierra.element.tet4_linear import Tet4Linear
 from psierra.element.tet4_total_lagrangian import Tet4TotalLagrangian
 from psierra.inverse import FullOrderShapeSensingSolver, SensorObservationOperator
 from psierra.material.hookean import Hookean
+from psierra.mesh import VolumetricMesh
 from psierra.reduction.basis import EnrichedPODBasis
 from psierra.solver.sparse_linear_solver import DirectSolver
 
@@ -112,7 +113,7 @@ def test_linear_trajectories_and_factorizations(body: str, count: Count) -> None
     initial_value_problem(domain, CASES["all"])
     simulation = InteractiveDynamicSimulation(domain, damping, manager, dt, rho, f)
     assert_same_motion(simulate(simulation, n), expected, TOL)
-    assert count() == (2, 2)
+    assert count() == (3, 1)
 
 
 def test_a_linear_step_that_cannot_be_solved_changes_nothing() -> None:
@@ -225,11 +226,11 @@ def test_nonlinear_trajectories_and_factorizations(body: str, modified: bool, co
     # A tolerance that is never reached: every step makes all its corrections
     options = {"nonlinear": True, "nr_max_iter": corrections, "nr_tol": 1e-15, "modified_newton": modified}
     simulation = InteractiveDynamicSimulation(domain, damping, manager, dt, rho, f, **options)
-    assert count() == (1, 1)
+    assert count() == (2, 0)
     actual = simulate(simulation, n)
     assert (simulation.recovered_steps, simulation.rejected_steps) == (0, 0)
     assert_same_motion(actual, expected, TOL)
-    assert count() == (1, 1 if modified else 1 + n * corrections)
+    assert count() == (2, 0 if modified else n * corrections)
 
 
 # =============================================================================
@@ -312,17 +313,187 @@ def test_shape_sensing_on_free_dofs(count: Count) -> None:
     assert count() == (3, 0)
 
 
-@pytest.mark.skipif(
-    DirectSolver().backend != "pardiso", reason="SuperLU does not find this case (docs/06, section 1.4)"
-)
-def test_shape_sensing_without_enough_sensors_raises() -> None:
-    """One sensor leaves three rotations free. H^T W d is always balanced, so only the pivots show it."""
+def dofs(nodes: np.ndarray, components: tuple[int, ...] = (0, 1, 2)) -> np.ndarray:
+    return (3 * np.atleast_1d(nodes)[:, None] + np.array(components)).ravel()
+
+
+def springs(K: spsp.spmatrix, held: np.ndarray, stiffness: float) -> spsp.csr_matrix:
+    """K with springs [uN/mm] from the DOFs ``held`` to the ground: supports contained in K."""
+    diagonal = np.zeros(K.shape[0])
+    diagonal[held] = stiffness
+    return (K + spsp.diags(diagonal)).tocsr()
+
+
+def is_determined(H: np.ndarray, K: spsp.spmatrix, free: np.ndarray) -> bool:
+    """No null space of H^T H + alpha K on the free DOFs, scaled to unit diagonal, alpha ~ 1 / max|K|."""
+    A = H.T @ H + K.toarray() / abs(K).max()
+    A = A[np.ix_(free, free)]
+    d = 1.0 / np.sqrt(np.diag(A))
+    eigenvalues = np.linalg.eigvalsh(A * d[:, None] * d)
+    ratio = eigenvalues[0] / eigenvalues[-1]
+    assert ratio < 1e-14 or ratio > 1e-11, "neither clearly singular nor clearly regular"
+    return bool(ratio > 1e-11)
+
+
+@pytest.mark.parametrize("backend", ["pardiso", "superlu"])
+def test_shape_sensing_without_enough_sensors_raises(backend: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One sensor leaves three rotations free (docs/10, section 1.3). H^T W d never works on them, so the
+    solver alone does not find this error reliably: the constructor must, whatever the backend."""
+    if backend == "pardiso" and DirectSolver().backend != "pardiso":
+        pytest.skip("PARDISO is not available")
+    monkeypatch.setattr("psierra.inverse.shape_sensing.DirectSolver", lambda: DirectSolver(backend))
     material = Hookean(elastic_parameters(3000.0, 0.45))
     mesh = make_box((3, 2, 1))
     K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
-    solver = FullOrderShapeSensingSolver(SensorObservationOperator.from_node_indices(mesh, [0]), K, alpha=1e-3)
-    with pytest.raises(np.linalg.LinAlgError):
-        solver.solve(np.array([1.0, 0.0, 0.0]))
+    with pytest.raises(np.linalg.LinAlgError, match="rigid"):
+        FullOrderShapeSensingSolver(SensorObservationOperator.from_node_indices(mesh, [0]), K, alpha=1e-3)
+
+
+PLACES = {  # scale, offset [mm], single precision
+    "at_origin": (1.0, 0.0, False),
+    "far_single": (1.0, 1e3, True),
+    "tiny": (1e-4, 0.0, False),
+    "huge_far": (1e4, 1e11, False),  # 3e5 times its size away
+}
+# name: (sensors, constrained DOFs, springs in K, determined). "01m" is the sensor position x = 0, y = 1,
+# z = 0.5 in units of the box; "axis" is its edge x = y = 0.
+SETUPS = {
+    "three_sensors": (["000", "100", "010"], None, None, True),
+    "two_sensors": (["000", "111"], None, None, False),
+    "three_on_a_line": (["000", "00m", "001"], None, None, False),
+    "same_sensor_three_times": (["100", "100", "100"], None, None, False),
+    "roller_one_sensor": (["111"], ("bottom", (2,)), None, False),  # turns about the vertical through it
+    "roller_sensors_above_each_other": (["110", "111"], ("bottom", (2,)), None, False),
+    "roller_two_sensors": (["011", "111"], ("bottom", (2,)), None, True),
+    "hinge_sensor_on_axis": (["001"], ("axis", (0, 1, 2)), None, False),
+    "hinge_sensor_off_axis": (["101"], ("axis", (0, 1, 2)), None, True),
+    "clamp": (["111"], ("bottom", (0, 1, 2)), None, True),
+    "clamp_in_K": (["111"], None, ("bottom", (0, 1, 2)), True),
+    "roller_in_K_one_sensor": (["111"], None, ("bottom", (2,)), False),
+    "roller_in_K_two_sensors": (["011", "111"], None, ("bottom", (2,)), True),
+    "roller_and_hinge_in_K": (["001"], ("bottom", (2,)), ("axis", (0, 1, 2)), False),
+}
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_rigid_motion_check_agrees_with_the_null_space(place: str) -> None:
+    """Verdict of the constructor against the eigenvalues of the dense system matrix (docs/10, section 1.3)."""
+    scale, offset, single = PLACES[place]
+    grid = make_box((3, 2, 2), jitter=0.0)
+    unit = grid.nodes / grid.nodes.max(axis=0)
+    ugrid = grid._ugrid.copy()  # noqa: SLF001
+    ugrid.points = (scale * grid.nodes + offset * np.array([1.0, -0.5, 0.7])).astype(np.float32 if single else float)
+    mesh = VolumetricMesh(ugrid)
+    material = Hookean(elastic_parameters(3000.0, 0.45))
+    K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
+    bottom = np.flatnonzero(unit[:, 2] < 1e-9)
+    groups = {"bottom": bottom, "axis": np.flatnonzero((unit[:, 0] < 1e-9) & (unit[:, 1] < 1e-9))}
+    values = {"0": 0.0, "m": 0.5, "1": 1.0}
+
+    for name, (corners, constrained, supports, determined) in SETUPS.items():
+        targets = np.array([[values[c] for c in corner] for corner in corners])
+        sensors = [int(np.argmin(np.linalg.norm(unit - t, axis=1))) for t in targets]
+        operator = SensorObservationOperator.from_node_indices(mesh, sensors)
+        free = np.arange(K.shape[0])
+        if constrained is not None:
+            free = np.setdiff1d(free, dofs(groups[constrained[0]], constrained[1]))
+        K_used = K if supports is None else springs(K, dofs(groups[supports[0]], supports[1]), 0.1 * abs(K).max())
+        assert is_determined(operator.matrix.toarray(), K_used, free) == determined, name
+        try:
+            solver = FullOrderShapeSensingSolver(operator, K_used, alpha=1.0 / abs(K).max(), free_dofs=free)
+        except np.linalg.LinAlgError:
+            assert not determined, f"{name}: a determined setup was refused"
+        else:
+            assert determined, f"{name}: an undetermined setup was accepted"
+            assert np.all(np.isfinite(solver.solve(np.ones(3 * len(sensors))).displacement))
+
+
+@pytest.mark.parametrize(
+    ("youngs_modulus", "size"),
+    [(3000.0, (10.0, 10.0, 10.0)), (200e9, (1.0, 1.0, 100.0))],
+    ids=["tissue", "steel_needle"],
+)
+def test_body_held_by_soft_springs_in_K_is_accepted(youngs_modulus: float, size: tuple) -> None:
+    """Every node on a tissue foundation, E A / thickness with E = 2500 Pa and 1 mm thickness, one sensor.
+
+    The springs prevent every rigid motion. The system is regular: a prescribed u is recovered.
+    """
+    cells = (2, 2, 40) if size[2] > 50.0 else (3, 3, 3)
+    grid = make_box(cells, h=1.0, jitter=0.0)
+    ugrid = grid._ugrid.copy()  # noqa: SLF001
+    ugrid.points = grid.nodes / np.array(cells) * np.array(size)
+    mesh = VolumetricMesh(ugrid)
+    material = Hookean(elastic_parameters(youngs_modulus, 0.3))
+    K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
+    surface_area = 2.0 * (size[0] * size[1] + size[1] * size[2] + size[0] * size[2])
+    K = springs(K, np.arange(K.shape[0]), 2500.0 * surface_area / mesh.n_nodes)
+    operator = SensorObservationOperator.from_node_indices(mesh, [mesh.n_nodes - 1])
+
+    A = operator.matrix.T @ operator.matrix + 1e-3 * K
+    u = np.random.default_rng(0).normal(size=K.shape[0]) + 3.0
+    assert relative_error(DirectSolver().solve(A, A @ u), u) < 1e-6
+    FullOrderShapeSensingSolver(operator, K, alpha=1e-3)
+
+
+CONSTRUCTORS = {
+    "volume_surface": lambda mesh, points: SensorObservationOperator.from_surface_coordinates(mesh, points),
+    "volume": lambda mesh, points: SensorObservationOperator.from_volumetric_coordinates(mesh, points),
+    "direct": lambda mesh, points: SensorObservationOperator(mesh, points),
+    "surface_mesh": lambda mesh, points: SensorObservationOperator.from_surface_coordinates(mesh.surface, points),
+}
+
+
+@pytest.mark.parametrize("constructor", CONSTRUCTORS)
+def test_rigid_motion_check_for_every_operator_constructor(constructor: str) -> None:
+    """Three sensors on the top face, on a line or not; then one sensor and a clamp, which needs node positions."""
+    material = Hookean(elastic_parameters(3000.0, 0.45))
+    mesh = make_box((3, 2, 1), h=1.0, jitter=0.0)  # 3 x 2 x 1 mm
+    domain = SolidDomain(mesh, material, Tet4Linear(material))
+    K, build = domain.assemble_stiffness_matrix(), CONSTRUCTORS[constructor]
+    triangle = build(mesh, [[0.3, 0.2, 1.0], [2.6, 0.4, 1.0], [1.1, 1.7, 1.0]])
+    line = build(mesh, [[0.3, 0.2, 1.0], [1.3, 0.7, 1.0], [2.3, 1.2, 1.0]])
+    for stiffness in (K, domain):
+        FullOrderShapeSensingSolver(triangle, stiffness, alpha=1e-3)
+        with pytest.raises(np.linalg.LinAlgError, match="rigid"):
+            FullOrderShapeSensingSolver(line, stiffness, alpha=1e-3)
+    single = build(mesh, [[2.6, 0.4, 1.0]])
+    free = np.setdiff1d(np.arange(K.shape[0]), dofs(np.flatnonzero(mesh.nodes[:, 2] < 1e-9)))
+    FullOrderShapeSensingSolver(single, domain, alpha=1e-3, free_dofs=free)
+    assert (single.node_coordinates is None) == (constructor == "surface_mesh")
+    if constructor == "surface_mesh":
+        with pytest.raises(np.linalg.LinAlgError, match="node positions are unknown"):
+            FullOrderShapeSensingSolver(single, K, alpha=1e-3, free_dofs=free)
+    else:
+        np.testing.assert_allclose(single.node_coordinates, mesh.nodes)
+        FullOrderShapeSensingSolver(single, K, alpha=1e-3, free_dofs=free)
+
+
+def test_closely_spaced_sensors_determine_the_body() -> None:
+    """Three sensors 0.003 mm apart on a body of 3 mm: badly conditioned, but no motion is undetermined."""
+    material = Hookean(elastic_parameters(3000.0, 0.45))
+    mesh = make_box((3, 2, 1), h=1.0, jitter=0.0)
+    K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
+    points = np.array([1.31, 0.42, 0.53]) + 3e-3 * np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    operator = SensorObservationOperator.from_volumetric_coordinates(mesh, points)
+    assert is_determined(operator.matrix.toarray(), K, np.arange(K.shape[0]))
+    FullOrderShapeSensingSolver(operator, K, alpha=1e-3)
+
+
+@pytest.mark.parametrize("positions", ["known", "unknown"])
+def test_sensors_in_one_spot_do_not_determine_the_body(positions: str) -> None:
+    """Five sensors within 1e-7 of the body size: rotations have no measurable effect on them.
+
+    Noise of 1e-3 mm would turn the body by 1e4 rad, whether or not the node positions are known.
+    """
+    material = Hookean(elastic_parameters(3000.0, 0.45))
+    mesh = make_box((3, 2, 1), h=1.0, jitter=0.0)
+    K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
+    points = np.array([1.31, 0.42, 0.53]) + 1e-7 * np.random.default_rng(0).uniform(-1.0, 1.0, (5, 3))
+    operator = SensorObservationOperator.from_volumetric_coordinates(mesh, points)
+    if positions == "unknown":
+        operator = SensorObservationOperator.from_sensors(operator.sensors, operator.n_dofs)
+    with pytest.raises(np.linalg.LinAlgError, match="rigid"):
+        FullOrderShapeSensingSolver(operator, K, alpha=1e-3)
 
 
 # =============================================================================

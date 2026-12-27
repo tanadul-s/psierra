@@ -79,7 +79,9 @@ The resulting full-order observation matrix $\boldsymbol{H} \in \mathbb{R}^{3 N_
 ---
 
 ### 1.3 Subspace-Projected Reduced-Order iFEM (ROM iFEM)
-Full-order iFEM solves a sparse $n \times n$ system, factorized once and then used for every measurement. The sensors must fix the rigid motions (at least three that are not on one line), or `free_dofs` must leave out the clamped DOFs. Otherwise the matrix is singular: with PARDISO `solve` raises `LinAlgError`, but **with the SuperLU backend it returns an arbitrary field that fits the sensors**. Intraoperative navigation and robotic visual servoing require sub-millisecond updates ($> 1{,}000\text{--}50{,}000\text{ Hz}$).
+Full-order iFEM solves a sparse $n \times n$ system, factorized once and then used for every measurement. The sensors, the constrained DOFs (those not in `free_dofs`) or $\boldsymbol{K}$ must prevent every rigid motion. Otherwise infinitely many displacement fields fit the measurements equally well, and the constructor raises `LinAlgError`. Without constrained DOFs this takes three sensors that are not on one line. The check covers motions of the whole body, not of a loose part, and needs the node positions: build the operator from the volumetric mesh, or pass the domain instead of the matrix.
+
+Intraoperative navigation and robotic visual servoing require sub-millisecond updates ($> 1{,}000\text{--}50{,}000\text{ Hz}$).
 
 Substituting the low-dimensional POD modal expansion $\boldsymbol{u} \approx \boldsymbol{\Phi} \boldsymbol{u}_r$ ($\boldsymbol{\Phi} \in \mathbb{R}^{n \times r}, r \ll n$) into the functional yields:
 $$\mathcal{J}(\boldsymbol{u}_r) = \frac{1}{2} (\boldsymbol{H}_r \boldsymbol{u}_r - \hat{\boldsymbol{u}})^T \boldsymbol{W} (\boldsymbol{H}_r \boldsymbol{u}_r - \hat{\boldsymbol{u}}) + \frac{\alpha}{2} \boldsymbol{u}_r^T \boldsymbol{K}_r \boldsymbol{u}_r$$

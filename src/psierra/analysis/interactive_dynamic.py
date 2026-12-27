@@ -243,7 +243,9 @@ class InteractiveDynamicSimulation(Analysis):
             f_int = self.domain.assemble_internal_force_vector()
         self._acceleration_load = self.f_ext_base + self.f_ext_dynamic
         r = (self._acceleration_load - f_int)[self.free_dofs] - self.C_ff @ self.v_f
-        self.a_f = self._linear_solver.solve(self.M_ff, r)
+        # factorize, not solve: it avoids PARDISO for small models, whose threads would
+        # stay busy for a while afterwards and slow the following steps down
+        self.a_f = self._linear_solver.factorize(self.M_ff).solve(r)
         self.a_full[self.free_dofs] = self.a_f
         self.domain.update_state(a=self.a_full)
 

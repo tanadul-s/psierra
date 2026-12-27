@@ -4,9 +4,9 @@ What is open, and where we are. Rules are in `CLAUDE.md`, lessons in `OPINION.md
 
 ## 1. Where we are
 
-> **Loop 3 → Task 3.6 Linear solver → Steps 1–3 coded, tested and documented** (2026-12-27). Before closing (delete the contract, move the task to the archive), two user decisions: SuperLU back-substitution for small systems (linear `1101` fell from 11 700 to about 2 000 Hz), and a check that sensors and `free_dofs` fix the rigid motions in `FullOrderShapeSensingSolver` (SuperLU returns an arbitrary field).
+> **Loop 3 → between tasks.** Task 3.6 is done; the user has not chosen the next one yet (open: 3.7 to 3.12).
 >
-> Finished last: Task 3.5 Batched assembly (2026-12-27).
+> Finished last: Task 3.6 Linear solver (2026-12-27).
 
 ## 2. How the work is organized
 
@@ -16,7 +16,7 @@ What is open, and where we are. Rules are in `CLAUDE.md`, lessons in `OPINION.md
 | **Task** | One feature, large refactor or investigation in a loop. Numbered loop.task; the number never changes and says nothing about the order | Task 3.5 Batched assembly |
 | **Step** | A part of a task that is finished, tested and committed on its own | Task 3.5, Step 2 (shells) |
 
-Say "Task 3.6, Step 1". "Phase" is no longer used, because it meant a task in one place and a step in another. Older texts and commits still have it: "Loop 3, Phase 1" is Task 3.1, "Phase 2" is Tasks 3.2 to 3.11, "Phase 3" is Task 4.1; "batched assembly phase 3" or "contract phase 3" is a step.
+Say "Task 3.7, Step 1". "Phase" is no longer used, because it meant a task in one place and a step in another. Older texts and commits still have it: "Loop 3, Phase 1" is Task 3.1, "Phase 2" is Tasks 3.2 to 3.11, "Phase 3" is Task 4.1; "batched assembly phase 3" or "contract phase 3" is a step.
 
 A task goes through: **contract** (only for a new feature, kernel or large refactor) → **approval** → **start signal** → for each step: code, tests, fixes → **docs** → **delete the contract** → **archive**.
 
@@ -40,7 +40,7 @@ Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that th
 | 3.3 Surface cleaning | done 2026-12-23 | deleted, see `docs/13` |
 | 3.4 One material per region | done 2026-12-25 | deleted, see `docs/05` §1.3 |
 | 3.5 Batched assembly | done 2026-12-27 | deleted, see `docs/05` §1.4 |
-| **3.6 Linear solver** | **in progress**: steps done, two open decisions (§1) | [linear_solver](contracts/linear_solver.md) |
+| 3.6 Linear solver | done 2026-12-27 | deleted, see `docs/06` §1.4 |
 | 3.7 Real-time reduced contact | partly done | – |
 | 3.8 Patient mesh pipeline | open | – |
 | 3.9 Thin corotational shells in static analysis | open | – |
@@ -48,15 +48,7 @@ Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that th
 | 3.11 Flagship simulation | open | – |
 | 3.12 Remove the contact contract | open | – |
 
-Larger bug fixes made between the tasks (`Shell3` signs, viscoelastic history, solvers) are in the archive. The order after 3.6 is not decided.
-
-### 3.6 Linear solver
-
-SuperLU takes about 90 % of a static solve on the brain. PARDISO replaces it (6.0 → 0.22 s per factorization); SuperLU stays where PARDISO is not available.
-
-- [x] Step 1: `DirectSolver` with both backends, `Factorization`, Newton with a singular matrix.
-- [x] Step 2: dynamics, shape sensing, `basis.py`, examples.
-- [x] Step 3: docs.
+Larger bug fixes made between the tasks (`Shell3` signs, viscoelastic history, solvers) are in the archive. The order of the remaining tasks is not decided.
 
 ### 3.7 Real-time reduced contact
 
@@ -139,4 +131,5 @@ Not assigned to a task. The numbers are cited in tests and in OPINION, so they d
 
 - [ ] **`course/`**: lessons that teach FEM through the package. Lesson 00 is the sample; the user judges its style before more lessons are written. On hold until Loop 3 is finished (user, 2026-12-27).
 - [ ] `docs/` stays the reference and usage guide. Remove or test unsupported claims, e.g. `docs/05` §1.2 (facet tractions "cancel out identically": for Tet4 only the nodal forces balance) and `docs/09` §2.1 (reduced solve "in nanoseconds", r ≈ 5, while the brain models use r ≥ 100).
+- [ ] After Task 3.6, optional: contact and assembly are now the largest cost of 0804 and 0806, measure them next. Keeping the symbolic analysis while the sparsity pattern stays the same saves about 0.07 of 0.22 s per brain factorization. A METIS ordering (`pymetis`) makes the SuperLU fallback about 4 times faster on the brain, if ARM computers become a target; its symmetric mode needs tests with contact matrices.
 - [ ] 110 remaining `ruff check` findings (2026-12-05): unused variables (mostly plot handles in examples), `zip()` without `strict=`, semicolon statements. Fix by hand; do not use `--unsafe-fixes` blindly.

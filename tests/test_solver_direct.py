@@ -563,6 +563,35 @@ def test_auto_is_pardiso_here() -> None:
     assert DirectSolver("superlu").backend == "superlu"
 
 
+def test_factorize_chooses_the_backend_by_size(monkeypatch) -> None:  # noqa: ANN001
+    """docs/06, section 1.4: "auto" keeps small factorizations (n < 2000) in SuperLU, explicit choices are honoured."""
+    superlu_sizes = []
+    original = spspla.splu
+
+    def recorded(A, *args: object, **kwargs: object):  # noqa: ANN001, ANN202
+        superlu_sizes.append(A.shape[0])
+        return original(A, *args, **kwargs)
+
+    monkeypatch.setattr(spspla, "splu", recorded)
+    large = DirectSolver().backend  # "superlu" where PARDISO is not available
+    explicit = ["superlu"] + (["pardiso"] if large == "pardiso" else [])
+    for n in (1, 1999, 2000, 2001):
+        A, x = _laplace(n, shift=-1.0), np.linspace(1.0, 2.0, n)
+        for choice in ("auto", *explicit):
+            expected = choice if choice != "auto" else ("superlu" if n < 2000 else large)
+            superlu_sizes.clear()
+            solver = DirectSolver(choice)
+            factorization = solver.factorize(A)
+            assert factorization.backend == expected, (n, choice)
+            assert superlu_sizes == ([n] if expected == "superlu" else []), (n, choice)
+            np.testing.assert_allclose(factorization.solve(A @ x), x, rtol=1e-12)
+            superlu_sizes.clear()
+            np.testing.assert_allclose(solver.solve(A, A @ x), x, rtol=1e-12)
+            one_shot = large if choice == "auto" else choice
+            assert superlu_sizes == ([n] if one_shot == "superlu" else []), (n, choice)
+            assert solver.backend == one_shot
+
+
 _FALLBACK_SCRIPT = """
 import sys, warnings
 if sys.argv[1] == "missing package":

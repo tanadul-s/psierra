@@ -141,11 +141,14 @@ class FullOrderShapeSensingSolver:
             Default is uniform identity weighting (all 1.0).
         free_dofs : Sequence of int, optional
             Indices of the unconstrained degrees of freedom (no boolean mask, no duplicates).
-            The displacement of all others is zero. Default: every DOF is free; the
-            sensors must then fix the rigid motions (at least three that are not on one
-            line). Limitation: otherwise the matrix is singular, but only the PARDISO
-            backend raises ``numpy.linalg.LinAlgError``. SuperLU returns an arbitrary
-            field that fits the sensors, because the load H^T W d is always balanced.
+            The displacement of all others is zero. Default: every DOF is free.
+
+        Raises:
+        -------
+        numpy.linalg.LinAlgError
+            If the body can still move rigidly, because neither the sensors, the
+            constrained DOFs nor K prevent it (see ``_check_rigid_motions``). Without
+            constrained DOFs this needs three sensors that are not on one line.
         """
         if alpha <= 0.0:
             raise ValueError(f"Regularization parameter alpha must be strictly positive, got {alpha}.")
@@ -185,10 +188,87 @@ class FullOrderShapeSensingSolver:
         else:
             self.free_dofs = np.arange(self.n_dofs, dtype=np.int64)
 
+        nodes = observation_operator.node_coordinates
+        if nodes is None and hasattr(stiffness_matrix, "mesh"):
+            nodes = stiffness_matrix.mesh.nodes
+        self._check_rigid_motions(nodes)
+
         # Precompute system matrix
         self._system_matrix: spsp.csr_matrix | None = None
         self._factorization: Factorization | None = None
         self._build_system_matrix()
+
+    def _check_rigid_motions(self, nodes: np.ndarray | None) -> None:
+        """
+        Raises ``LinAlgError`` if a rigid motion of the whole body is not determined.
+
+        A rigid motion moves a point x by t + w × (x - c). Its six parameters q = (t, L w),
+        with c the centre and L the size of the body, are determined if
+
+            [H R; R_p] q = 0  only for  q = 0,
+
+        where R (n_dofs, 6) holds the motions of all nodes and R_p its rows at the
+        constrained DOFs. Otherwise the remaining motions must be resisted by K (supports
+        contained in K). The solver cannot find this error reliably itself: the load
+        H^T W d never works on an undetermined motion, so the singular system has solutions.
+
+        Limitations: only motions of the whole body are checked, not those of a loose part.
+        K must belong to the reference positions; the tangent of a rotated body resists the
+        rotations used here, so that undetermined ones can be accepted.
+
+        Parameters:
+        -----------
+        nodes : np.ndarray of shape (n_dofs / 3, 3), or None if unknown
+            Without them only the sensors count, and an undetermined motion raises.
+        """
+        tolerance = 1e-5  # relative to the size of the body; coordinates may have single precision
+        known = nodes is not None and 3 * len(nodes) == self.n_dofs
+        points = np.asarray(nodes, dtype=np.float64) if known else self.observation_operator.closest_points
+        center = points.mean(axis=0)
+        size = float(np.max(np.linalg.norm(points - center, axis=1), initial=0.0))
+        if not known:
+            # The spread of the sensors says nothing about the body: sensors in one spot would look
+            # far apart. The distance from the origin is the only other length available.
+            size = max(size, float(np.max(np.linalg.norm(points, axis=1), initial=0.0)))
+        size = size or 1.0
+
+        def compute_motions(x: np.ndarray) -> np.ndarray:
+            r = (x - center) / size
+            R = np.zeros((len(x), 3, 6))
+            R[:, :, :3] = np.eye(3)
+            for k in range(3):  # column of rotation k: e_k × r
+                R[:, :, 3 + k] = np.cross(np.eye(3)[k], r)
+            return R.reshape(-1, 6)
+
+        fixed = np.ones(self.n_dofs, dtype=bool)
+        fixed[self.free_dofs] = False
+        if known:
+            R = compute_motions(points)
+            rows = np.vstack([self.observation_operator.matrix @ R, R[fixed]])
+        else:
+            rows = compute_motions(points)
+        _, singular_values, directions = np.linalg.svd(rows.T @ rows / len(rows))
+        # Eigenvalues of the 6 × 6 matrix are squares of the relative motions
+        undetermined = directions[singular_values <= tolerance**2 * singular_values[0]].T
+        if undetermined.shape[1] == 0:
+            return
+        if known:
+            motion = R @ undetermined
+            force = self.K @ motion
+            # Roundoff of K times a rigid motion: measured up to 6e-17 of |K| |motion|
+            roundoff = 1e-14 * float(np.max(abs(self.K) @ np.abs(motion), initial=0.0))
+            if np.linalg.svd(force, compute_uv=False)[-1] > roundoff * np.sqrt(self.n_dofs):
+                return
+        hint = (
+            ""
+            if known
+            else " The node positions are unknown, so constrained DOFs could not be checked: build the operator from the volumetric mesh, or pass the domain as stiffness_matrix."
+        )
+        raise np.linalg.LinAlgError(
+            "The displacement is not determined: the body can still move rigidly with the "
+            f"{self.n_sensors} sensor(s) and the constrained DOFs given. Use at least three sensors that are not on one "
+            f"line, or pass free_dofs without the clamped DOFs.{hint}"
+        )
 
     @staticmethod
     def _resolve_weights(weights: np.ndarray | Sequence[float] | None, n_sensors: int) -> np.ndarray:

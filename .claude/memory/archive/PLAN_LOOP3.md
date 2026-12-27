@@ -37,6 +37,15 @@
 - [x] 3. ECSW training (`hyperreduction/training.py`) and element stresses. Done 2026-12-27 (`tests/test_batched_assembly_training_stresses.py`, 194 tests). Training on the coupled brain with 30 snapshots: about 5 min → 6 s.
 - [x] 4. Docs: `docs/05` §1.4 (blocks), `docs/02` §4.4 and §5 (force without B, batched kernels), `docs/09` §1.4 and §3. Done 2026-12-27.
 
+## Task 3.6 Linear solver
+
+SuperLU took about 90 % of a static brain solve. PARDISO replaced it: 6.0 → 0.22 s per factorization, `0402` 635 → 29 s together with Task 3.5 (`docs/06` §1.4; approved, done 2026-12-27).
+
+- [x] 1. `DirectSolver` with PARDISO and SuperLU, `Factorization`, Newton regularizes a singular matrix (`tests/test_solver_direct.py`, `tests/test_newton_singular.py`). `FactorizedSolver` removed.
+- [x] 2. Dynamics, shape sensing, `basis.py` (one factorization for all contact modes, errors no longer hidden), seven examples (`tests/test_solver_call_sites.py`). Same results as before to 3e-13.
+- [x] 3. Docs.
+- [x] Decided during the work (user): second check for stiff-on-soft models; pivot check and symmetry limit kept; `factorize` uses SuperLU below 2000 unknowns (linear `1101`: 9 300 Hz, 11 700 before the checks); `FullOrderShapeSensingSolver` solves on `free_dofs` and refuses undetermined rigid motions; `InteractiveDynamicSimulation.step` refuses a load that is not finite.
+
 ## Fixes between tasks: `Shell3` signs
 
 - [x] **`Shell3` signs**: fixed 2026-12-26 in the element kernel and in `_compute_batch_local_stiffness`. The DKT entries of w had the wrong sign (th_x, th_y counted against the right-hand rule) and the drilling row had dN/dx and dN/dy swapped. A rigid rotation cost energy and the nodal moments did not balance the forces. The large-deflection cantilever (P L²/EI = 1) now gives w/L = 0.3018 (exact 0.3017); the old corotational shell diverged in the first load step. `0202` unchanged, `0203` sag 25.30 → 25.40 mm. Tests: `tests/test_element_shell3_equilibrium.py` (194; 132 fail on the old element).

@@ -214,7 +214,12 @@ class SensorObservationOperator:
         Dimension of full-order displacement vector (3 * N_nodes).
     matrix : scipy.sparse.csr_matrix
         Sparse observation operator matrix of shape (3 * N_sensor, n_dofs).
+    node_coordinates : np.ndarray of shape (n_dofs / 3, 3) or None
+        Reference node coordinates of the volumetric mesh; None if the operator was
+        built from sensors or from a surface mesh.
     """
+
+    _node_coordinates: np.ndarray | None = None
 
     def __init__(
         self,
@@ -257,6 +262,7 @@ class SensorObservationOperator:
             self._sensor_coordinates = op.sensor_coordinates
             self._closest_points = op.closest_points
             self._distances = op.projection_distances
+            self._node_coordinates = op.node_coordinates
 
     def _init_from_sensors(self, sensors: Sequence[DiscreteSensor], n_dofs: int) -> None:
         if len(sensors) == 0:
@@ -370,7 +376,9 @@ class SensorObservationOperator:
                 )
             )
 
-        return cls.from_sensors(sensors, n_dofs)
+        operator = cls.from_sensors(sensors, n_dofs)
+        operator._node_coordinates = None if vmesh is None else np.array(vmesh.nodes, dtype=np.float64)
+        return operator
 
     @classmethod
     def from_node_indices(
@@ -421,7 +429,9 @@ class SensorObservationOperator:
                 )
             )
 
-        return cls.from_sensors(sensors, n_dofs)
+        operator = cls.from_sensors(sensors, n_dofs)
+        operator._node_coordinates = None if vmesh is None else np.array(vmesh.nodes, dtype=np.float64)
+        return operator
 
     @classmethod
     def from_volumetric_coordinates(
@@ -493,7 +503,9 @@ class SensorObservationOperator:
                 )
             )
 
-        return cls.from_sensors(sensors, n_dofs)
+        operator = cls.from_sensors(sensors, n_dofs)
+        operator._node_coordinates = np.array(mesh.nodes, dtype=np.float64)
+        return operator
 
     # =========================================================================
     # Helpers
@@ -565,6 +577,11 @@ class SensorObservationOperator:
     def matrix(self) -> spsp.csr_matrix:
         """Sparse observation matrix H in R^(3 * N_sensor x n_dofs)."""
         return self._matrix
+
+    @property
+    def node_coordinates(self) -> np.ndarray | None:
+        """Reference node coordinates (n_dofs / 3, 3) of the volumetric mesh, or None if unknown."""
+        return self._node_coordinates
 
     @property
     def sensor_coordinates(self) -> np.ndarray:

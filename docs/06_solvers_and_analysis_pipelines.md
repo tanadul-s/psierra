@@ -47,15 +47,15 @@ x = factorization.solve(b)          # solve many times
 
 $\boldsymbol{A}$ must be symmetric; it may be indefinite, as an exact contact Hessian can be. `Factorization` keeps its own copy of the matrix and its own factors, so later solves do not change it. Neither object can be copied or pickled.
 
-**Backends.** `DirectSolver(backend=...)`; `solver.backend` tells which one is in use.
+**Backends.** `DirectSolver(backend=...)`; `solver.backend` and `factorization.backend` tell which one is in use.
 
 | `backend` | Behaviour |
 | :--- | :--- |
-| `"auto"` (default) | PARDISO; SuperLU with one `RuntimeWarning` per process where PARDISO is not available |
+| `"auto"` (default) | PARDISO, but SuperLU in `factorize` below 2000 unknowns, where its single solves are faster. SuperLU everywhere, with one `RuntimeWarning` per process where PARDISO is not available |
 | `"pardiso"` | $\boldsymbol{L}\boldsymbol{D}\boldsymbol{L}^T$, Intel MKL. `ImportError` where it is not available. Linux and Windows on x86-64 only |
 | `"superlu"` | $\boldsymbol{L}\boldsymbol{U}$ with COLAMD ordering, SciPy. Runs everywhere |
 
-SuperLU replaces PARDISO only where PARDISO cannot be loaded, never after a numerical failure.
+SuperLU is never tried after a numerical failure of PARDISO.
 
 **Checks.** Both backends raise `numpy.linalg.LinAlgError` instead of returning a wrong vector:
 
@@ -72,12 +72,12 @@ The last check is for a stiff body on a soft one, e.g. aluminium on brain tissue
 A model without enough supports therefore stops with an error. The Newton solver of §3.2 regularizes a singular matrix and tries again, which a body needs that is pushed towards an obstacle it does not touch yet.
 
 **Limits**
-- A body without supports whose loads are in equilibrium has solutions, so its singular matrix is not always detected; $\boldsymbol{x}$ then contains an arbitrary rigid motion. PARDISO often finds this case through its pivots, SuperLU does not. Shape sensing with fewer than three sensors is an example ([Chapter 10](10_inverse_fem_and_parameter_identification.md)).
+- A body without supports whose loads are in equilibrium has solutions, so its singular matrix is not always detected; $\boldsymbol{x}$ then contains an arbitrary rigid motion. PARDISO often finds this case through its pivots, SuperLU does not; so with `"auto"`, `factorize` on a small system does not either. Shape sensing always has such a load and therefore checks the rigid motions itself ([Chapter 10](10_inverse_fem_and_parameter_identification.md)).
 - PARDISO refuses some regular matrices with zeros on the diagonal, such as $\text{tridiag}(-1, 0, -1)$.
 - A soft column with a much stiffer body on top can be refused as too badly conditioned. Aluminium on brain tissue: from a soft part about 4 times as long as it is wide (1×1×4 mm); up to about 7 times, rounding decides. A higher stiffness ratio lowers this length.
 - Tangents of elements stretched about 140 times or more can exceed the symmetry limit. The step is then handled as one that cannot be solved.
 
-**Threads.** `pSierra` does not set the number of threads. MKL reads `MKL_NUM_THREADS`; 4 to 8 were fastest for the brain. Use one thread for small interactive models and when several processes solve at the same time. With several threads, repeated solves differ in the last digits.
+**Threads.** `pSierra` does not set the number of threads. MKL reads `MKL_NUM_THREADS`; 4 to 8 were fastest for the brain. Use one thread when several processes solve at the same time. With several threads, repeated solves differ in the last digits.
 
 **Measured** (December 2026, Intel Core Ultra 7 255HX, 4 threads; $n$ = free DOFs):
 
@@ -88,13 +88,14 @@ A model without enough supports therefore stops with an error. The Newton solver
 | Brain with shell skin | 49 566 | 16.8 s | 0.50 s |
 | CT brain | 137 466 | > 170 s (stopped) | 3.4 s |
 
-For small systems with a kept factorization PARDISO is slower. One thread, including the checks:
+With a kept factorization, SuperLU is faster for small systems. Tet4 blocks, including the checks, which cost about 0.02 ms for the smallest:
 
-| One `Factorization.solve` | SuperLU without checks | PARDISO |
-| :--- | ---: | ---: |
-| 336 DOFs | 0.02 ms | 0.08 ms |
-| 1 911 DOFs | 0.25 ms | 0.35 ms |
-| 31 944 DOFs | 47 ms | 20 ms |
+| One `Factorization.solve` | SuperLU | PARDISO, 1 thread | PARDISO, 4 threads |
+| :--- | ---: | ---: | ---: |
+| 675 DOFs | 0.06 ms | 0.12 ms | 0.12 ms |
+| 1 911 DOFs | 0.28 ms | 0.29 ms | 0.35 ms |
+| 4 131 DOFs | 1.2 ms | 0.68 ms | 0.56 ms |
+| 28 611 DOFs | 39 ms | 17 ms | 8.9 ms |
 
 **Licence.** `pypardiso` is BSD, but it loads Intel MKL, which is closed source. Its licence allows free use and redistribution, and says that MKL is not intended for systems whose failure may cause injury or death. A clinical product needs a legal review, or `backend="superlu"`.
 
@@ -383,7 +384,7 @@ For surgical robotics training, interactive virtual reality, and haptic feedback
    remains strictly constant across all time steps. It is factorized once at initialization (`DirectSolver.factorize`, §1.4), so each physics step is one forward and backward substitution:
    $$\boldsymbol{u}_{f,n+1} = \boldsymbol{K}_{\text{eff}}^{-1} \boldsymbol{f}_{\text{eff}}$$
    where $\boldsymbol{f}_{\text{eff}}$ contains the constant load $-\boldsymbol{K}_{fp}\boldsymbol{u}_p$ of prescribed displacements,
-   For the 771-DOF beam of `1101` this gives about 2 000 steps per second with the default number of MKL threads and 4 600 with `MKL_NUM_THREADS=1` (December 2026). A load that is not finite raises `numpy.linalg.LinAlgError` before the step changes any state.
+   For the 771-DOF beam of `1101` this gives about 9 000 steps per second (December 2026). A load that is not finite raises `numpy.linalg.LinAlgError` before the step changes any state.
 
 2. **Decoupled Physics & Rendering Clocks**:
    Rendering runs at screen refresh rates ($60 - 144 \text{ FPS}$), whereas dynamic stability requires fixed physics increments $\Delta t \approx 1 - 2 \text{ ms}$ ($500 - 1000 \text{ Hz}$). The method `advance_wall_clock(dt_wall, max_substeps=20)` accumulates elapsed real time and takes sub-steps to keep physics synchronized with reality while clamping sub-steps to prevent the "spiral of death" during GUI freezes.

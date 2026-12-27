@@ -21,6 +21,11 @@ RESIDUAL_TOLERANCE = 1e-6
 # supports in Newton runs. Not a sharp border: slender soft columns lie between.
 CORRECTION_TOLERANCE = 1e-4
 
+# Below this number of unknowns ``factorize`` with backend "auto" uses SuperLU, whose triangular
+# solves are then faster. Measured on Tet4 blocks with 1, 4 and all threads: 0.06 against 0.12 ms
+# at 675 DOFs, equal at 1911, 1.2 against 0.7 ms at 4131.
+SMALL_SYSTEM = 2000
+
 # PARDISO matrix type: real, symmetric, indefinite.
 _MATRIX_TYPE = -2
 _ERROR_OUT_OF_MEMORY = -2
@@ -182,6 +187,11 @@ class Factorization:
 
     __reduce_ex__ = _refuse_copy
 
+    @property
+    def backend(self) -> Literal["pardiso", "superlu"]:
+        """The backend that holds the factors."""
+        return "pardiso" if isinstance(self._handle, _PardisoHandle) else "superlu"
+
     def solve(self, b: np.ndarray) -> np.ndarray:
         """Solve A x = b.
 
@@ -238,7 +248,10 @@ class DirectSolver(SparseLinearSolver):
 
     Args:
         backend: "auto" uses PARDISO, or SuperLU with a warning where PARDISO is
-            not available. "pardiso" raises ``ImportError`` there.
+            not available. ``factorize`` with "auto" also uses SuperLU for fewer than
+            2000 unknowns, because its single solves are faster there. "pardiso" and
+            "superlu" always use that one; "pardiso" raises ``ImportError`` where it is
+            not available.
 
     References: Schenk & Gärtner (2004), *Solving unsymmetric sparse systems of
     linear equations with PARDISO*, Future Gener. Comput. Syst. 20; Li (2005), *An
@@ -247,6 +260,7 @@ class DirectSolver(SparseLinearSolver):
     """
 
     # Class-level defaults: a subclass that does not call __init__ gets "auto".
+    _automatic: bool = True
     _backend: Literal["pardiso", "superlu"] | None = None
     _handle: _PardisoHandle | _SuperLUHandle | None = None
 
@@ -255,13 +269,14 @@ class DirectSolver(SparseLinearSolver):
             raise ValueError(f"unknown backend {backend!r}; use 'auto', 'pardiso' or 'superlu'")
         if backend == "pardiso" and (problem := _find_pardiso_problem()) is not None:
             raise ImportError(f"PARDISO is not available ({problem})")
-        self._backend = _choose_backend() if backend == "auto" else backend
+        self._automatic = backend == "auto"
+        self._backend = _choose_backend() if self._automatic else backend
 
     __reduce_ex__ = _refuse_copy
 
     @property
     def backend(self) -> Literal["pardiso", "superlu"]:
-        """The backend in use."""
+        """The backend of ``solve``; see ``Factorization.backend`` for that of ``factorize``."""
         return self._backend if self._backend is not None else _choose_backend()
 
     def _create_handle(self) -> _PardisoHandle | _SuperLUHandle:
@@ -280,7 +295,8 @@ class DirectSolver(SparseLinearSolver):
     def factorize(self, A: spsp.spmatrix) -> Factorization:
         """Factorize A (n, n) once, for many solves. The result is independent of this solver."""
         A = _check_matrix(A)
-        handle = self._create_handle()
+        small = self._automatic and A.shape[0] < SMALL_SYSTEM
+        handle = _SuperLUHandle() if small else self._create_handle()
         if A.shape[0] > 0:
             handle.factorize(A)
         return Factorization(handle, A)

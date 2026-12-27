@@ -230,11 +230,11 @@ Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4) the ratio-3 case give
 
 | Mode | Kinematics | Steps | Physics rate | Result |
 | :--- | :--- | :---: | :---: | :--- |
-| Bending | linear (default) | 1000 | 2 000 Hz (4 600 Hz) | peak tip sag −1379 mm |
+| Bending | linear (default) | 1000 | 9 300 Hz | peak tip sag −1379 mm |
 | Bending | `--nonlinear` (TL) | 1000 | 8 Hz | peak tip sag −280.7 mm |
-| Torsion | linear (default) | 1000 | 1 900 Hz (3 800 Hz) | max tip twist 23.95° |
+| Torsion | linear (default) | 1000 | 6 800 Hz | max tip twist 23.95° |
 
-Linear rates: default MKL threads, in brackets `MKL_NUM_THREADS=1` (2026-12-27). With SuperLU they were 11 700 and 7 800 Hz: for a system this small PARDISO is slower ([Chapter 06, §1.4](06_solvers_and_analysis_pipelines.md)).
+Linear rates measured 2026-12-27. They were 11 700 and 7 800 Hz before every solve was checked ([Chapter 06, §1.4](06_solvers_and_analysis_pipelines.md)).
 
 **What this shows.** The linear engine is fast enough for interaction (> 1 kHz), but on this soft beam it is not physical: −1379 mm is about seven times the 200 mm span. The nonlinear engine gives a plausible −281 mm but runs at 8 Hz, far from real time; making nonlinear (and contact) models interactive is what the reduced models of chapters 08, 09 and 12 are for.
 
@@ -259,7 +259,7 @@ Linear rates: default MKL threads, in brackets `MKL_NUM_THREADS=1` (2026-12-27).
 | `0602` | `0602_brain.py` | dynamic relaxation, brain | aperture +3.1 mm | converged (tol 10⁻²) |
 | `0701` | `0701_beam.py` | quasi-static viscoelastic | max displacement 50.2 → 76.1 mm at 1.0 s | 15 steps |
 | `0702` | `0702_brain.py` | quasi-static viscoelastic, brain | 13.7 → 15.1 mm at 0.15 s, tumor 8.1 mm | 3 steps |
-| `1101` | `1101_beam.py --headless` | interactive dynamic | 2 kHz linear (4.6 kHz with one MKL thread); 8 Hz nonlinear | linear result unphysical on this beam |
+| `1101` | `1101_beam.py --headless` | interactive dynamic | 9 kHz linear; 8 Hz nonlinear | linear result unphysical on this beam |
 
 ### 3.1 Problems found while writing this chapter (2026-12-02)
 

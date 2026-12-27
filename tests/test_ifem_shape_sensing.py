@@ -152,10 +152,10 @@ class TestFullOrderShapeSensing:
         mesh = beam_simulation_setup["mesh"]
         K = beam_simulation_setup["K"]
 
-        op = SensorObservationOperator.from_node_indices(mesh, [1, 2])
-        weights = [10.0, 1.0]
+        op = SensorObservationOperator.from_node_indices(mesh, [1, 2, 10])  # three sensors fix the free body
+        weights = [10.0, 1.0, 1.0]
         solver = FullOrderShapeSensingSolver(op, K, alpha=1e-3, weights=weights)
-        assert solver.weights.shape == (6,)
+        assert solver.weights.shape == (9,)
         assert np.allclose(solver.weights[:3], 10.0)
         assert np.allclose(solver.weights[3:], 1.0)
 
