@@ -24,21 +24,21 @@ In `pSierra`, instead of modifying sparse structures in place, we collect index 
 flowchart LR
     ElemK["Element k_e<br/>Dense Array"]
     COO["Coordinate Triplets<br/>(rows, cols, data)"]
-    CSC["Compressed Sparse Column (CSC)<br/>scipy.sparse.csc_matrix"]
+    CSR["Compressed Sparse Row (CSR)<br/>scipy.sparse.csr_matrix"]
     LU["Direct SuperLU Factorization<br/>splu(K_ff)"]
 
     ElemK -- "Mesh Topology Mapping" --> COO
-    COO -- "Duplicate Summation" --> CSC
-    CSC -- "Submatrix Slicing [free_dofs]" --> LU
+    COO -- "Duplicate Summation" --> CSR
+    CSR -- "Slicing [free_dofs], then CSC" --> LU
 ```
 
-### 1.2 Transition to Compressed Sparse Column (CSC)
-Once all element contributions are collected into flat 1D arrays, `pSierra` constructs a `scipy.sparse.coo_matrix` and converts it to **Compressed Sparse Column (`csc_matrix`)**:
+### 1.2 From Triplets to Compressed Sparse Row (CSR)
+Once all element contributions are collected into flat 1D arrays, [`assemble_sparse_matrix`](../src/psierra/utility/assembly.py) builds a `scipy.sparse.coo_matrix` and converts it to **Compressed Sparse Row (`csr_matrix`)**:
 ```python
-K_coo = sp.coo_matrix((data, (rows, cols)), shape=(n_dofs, n_dofs))
-K_csc = K_coo.tocsc()
+coo = spsp.coo_matrix((data, (rows, cols)), shape=(total_dofs, total_dofs))
+K = coo.tocsr()
 ```
-The `.tocsc()` operation automatically sums overlapping contributions from elements sharing common nodes and edges. The CSC format provides $\mathcal{O}(1)$ column slicing and optimal memory alignment for sparse LU factorization routines.
+The conversion sums the overlapping contributions of elements that share nodes. `rows` and `cols` depend only on the connectivity, so each domain computes them once. The solvers slice the free DOFs and convert that block to Compressed Sparse Column (CSC), the format SuperLU factorizes.
 
 #### Physical Meaning of Global Matrix Assembly (Newton's Third Law)
 - **Cancellation of Internal Interface Tractions**: Consider two adjacent tetrahedral elements sharing a triangular facet. By Newton's Third Law (action and reaction), the internal stress traction that Element 1 exerts across the facet onto Element 2 is equal in magnitude and opposite in direction to the traction that Element 2 exerts on Element 1:
@@ -69,6 +69,54 @@ Example: [`0403_brain_tumor.py`](../examples/04_nonlinear_static/0403_brain_tumo
 - Equilibrium makes the traction $\boldsymbol{P}\boldsymbol{N}$ continuous in the weak sense. Strain and the other stress components **jump**, so do not average cell stresses to the nodes across an interface (`smooth_to_nodes=True` does).
 - Gravity uses $\boldsymbol{M}$ (§3.2), hence each region's own density. Pass `solid_density` to `BuoyancyLoad` only if the whole body has that density.
 - `Tet4Fbar` averages $J$ inside each region only ([Chapter 11, §2](11_biomechanical_continua_and_dynamic_relaxation.md)).
+
+### 1.4 Evaluating the Elements in Blocks
+The sum of §1.1 has two parts: evaluating $\boldsymbol{k}_e$ and $\boldsymbol{f}_e$, and adding them at the global DOFs. The formulas are the same for every element; only the numbers differ. A Python loop over the elements therefore spends most of its time on interpreter overhead, not on arithmetic. On a brain with 90 586 `Tet4` elements it cost more than the linear solver.
+
+`pSierra` instead gathers $p$ elements into stacked arrays, for example $\boldsymbol{F}$ with shape $(p, 3, 3)$, and evaluates each formula once for the whole stack:
+$$\underbrace{\boldsymbol{X}_e,\ \boldsymbol{u}_e = \boldsymbol{L}_e \boldsymbol{u}}_{\text{gather, }(p,\,4,\,3)} \;\to\; \underbrace{V_e,\ \boldsymbol{H}_e}_{\text{reference}} \;\to\; \underbrace{\boldsymbol{F}_e,\ \boldsymbol{S}_e,\ \boldsymbol{C}_e}_{\text{material}} \;\to\; \underbrace{\boldsymbol{f}_e\ (p,\,12),\ \boldsymbol{k}_e\ (p,\,12,\,12)}_{\text{element}} \;\to\; \underbrace{\sum_e \boldsymbol{L}_e^T(\cdot)}_{\text{scatter}}$$
+
+The element formulas are in [Chapter 02, §5](02_solid_continua_linear_tet4.md).
+
+**Blocks.** A domain takes 1024 elements at a time (`_BLOCK_SIZE` in [`solid.py`](../src/psierra/domain/solid.py)), so that the temporary arrays stay in the CPU cache. All tangents of the brain took 151 ms in blocks and 240 ms in one piece. Each region (§1.3) is split into its own blocks, because a block uses one material.
+
+**Which evaluation uses which kernel.** Each quantity has its own kernel, so a force evaluation does not build tangents:
+
+| Domain method | Batched kernel | Elements that have it |
+| :--- | :--- | :--- |
+| `assemble_internal_force_vector` | `compute_batch_forces` | `Tet4TotalLagrangian`, `Tet4Linear` |
+| `assemble_tangent_stiffness_matrix` | `compute_batch_forces_and_tangents` | the same, and `Shell3Corotational` (also for its force) |
+| `compute_strain_energy` | `compute_batch_strain_energies` | `Tet4TotalLagrangian`, `Tet4Linear` |
+| `assemble_stiffness_matrix` | `compute_batch_linear_stiffness_matrices` | `Tet4` and `Shell3` elements, except `Tet4Fbar` |
+| `assemble_mass_matrix` | `compute_batch_mass_matrices` | `Tet4` elements |
+| `SolidDomain.compute_element_stresses` | `compute_batch_reference`, material `compute_batch_output_stresses` | `Tet4` elements; `Tet10` loops only over its gradients |
+
+All other elements are evaluated one by one, with the same results. `Tet4Fbar` couples neighbouring elements and has its own assembly ([Chapter 11, §4](11_biomechanical_continua_and_dynamic_relaxation.md)).
+
+**Materials.** `NeoHookean`, `Hookean` and `Viscoelastic` evaluate all points at once. The other laws use the default of [`Material`](../src/psierra/material/base.py), which loops over the points; the element part is still batched.
+
+**A batched kernel must belong to the same formula.** It is a second implementation of an element kernel. A subclass that changes only the element kernel would inherit the batched kernel of its parent and silently get the wrong physics. [`has_batch_kernel`](../src/psierra/element/base.py) therefore compares which class provides each of the two, and falls back to the loop if they do not match. Materials are protected in the same way (`Material.__init_subclass__`).
+
+**What the method must respect**
+- *Geometry*: $V_e$ and $\boldsymbol{H}_e$ are recomputed in every evaluation (about 10 ms for the brain). Nothing is cached, so replacing `mesh.nodes` cannot leave old geometry behind.
+- *History*: a force evaluation writes the trial history of a viscoelastic material, which `commit_state` accepts. Stress output uses a separate method, `compute_batch_output_stresses`, which changes no state.
+- *Inversion*: if one element of a block has $\det \boldsymbol{F} \le 0$, the evaluation raises `ValueError` before the history of that block is written. Stress output reports such elements as zero instead.
+- *Round-off*: the order of the operations differs from the loop, so results agree to round-off, not bit by bit.
+
+**Measured** (brain, 18 397 nodes, 90 586 `Tet4TotalLagrangian`, December 2026):
+
+| Evaluation | Loop | Blocks |
+| :--- | :--- | :--- |
+| Internal force, Neo-Hookean | 6.5 s | 0.08 s |
+| Tangent with COO → CSR | 6.8 s | 0.41 s |
+| Strain energy | 0.99 s | 0.04 s |
+| Tangent of a skin with 12 284 `Shell3Corotational` | 3.8 s | 0.12 s |
+| Element stresses, Neo-Hookean | 5.1 s | 0.53 s |
+| Example `0402`, one load step | 107.7 s | 28.4 s |
+
+The whole solve gains less than the assembly, because the sparse factorizations did not change and now take most of the time.
+
+**Tests.** Batched and single evaluation agree to a relative error below $10^{-11}$, also at the block limits (1023, 1024 and 1025 elements), with interleaved regions, history and inverted elements: [`test_batched_assembly_solid.py`](../tests/test_batched_assembly_solid.py), [`test_batched_assembly_shell_viscoelastic.py`](../tests/test_batched_assembly_shell_viscoelastic.py), [`test_batched_assembly_training_stresses.py`](../tests/test_batched_assembly_training_stresses.py). A test with the `timing` mark requires at least a factor of 10 over the loop.
 
 ---
 
@@ -244,6 +292,8 @@ Node-to-segment contact, mortar contact, vertex pseudonormal smoothing, the elas
 | Domain Base Interface | Abstract `Domain` ABC | [`base.py`](../src/psierra/domain/base.py) | `Domain` |
 | Solid Domain Container | Solid Mesh + Material + Element | [`solid.py`](../src/psierra/domain/solid.py) | `SolidDomain.assemble_stiffness_matrix()` |
 | One Material per Region | $\sum_r \boldsymbol{f}_r$, $\sum_r \boldsymbol{K}_r$, $\sum_r \boldsymbol{M}_r$ | [`solid.py`](../src/psierra/domain/solid.py), [`volumetric.py`](../src/psierra/mesh/volumetric.py) | `SolidDomain.materials`, `SolidDomain.element_at()`, `VolumetricMesh.regions` |
+| Evaluation in Blocks | $\boldsymbol{f}_e$, $\boldsymbol{k}_e$ of $p$ elements at once (§1.4) | [`solid.py`](../src/psierra/domain/solid.py), [`shell.py`](../src/psierra/domain/shell.py), [`base.py`](../src/psierra/element/base.py) | `SolidDomain._compute_element_forces()`, `ShellDomain._compute_element_forces()`, `has_batch_kernel()` |
+| Scatter to Global Arrays | $\sum_e \boldsymbol{L}_e^T \boldsymbol{k}_e \boldsymbol{L}_e$, $\sum_e \boldsymbol{L}_e^T \boldsymbol{f}_e$ | [`assembly.py`](../src/psierra/utility/assembly.py) | `assemble_sparse_matrix()`, `assemble_vector()` |
 | Shell Domain Container | Surface Mesh + Material + Shell Element | [`shell.py`](../src/psierra/domain/shell.py) | `ShellDomain.assemble_stiffness_matrix()` |
 | Coupled Domain Container | Monolithic Solid + Shell Coupling | [`coupled.py`](../src/psierra/domain/coupled.py) | `CoupledSolidShellDomain.assemble_stiffness_matrix()` |
 | Dirichlet Management | $\mathcal{F}, \mathcal{P}, \boldsymbol{u}_p$ | [`dirichlet.py`](../src/psierra/boundary/dirichlet.py) | `DirichletManager` |

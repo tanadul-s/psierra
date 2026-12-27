@@ -6,7 +6,7 @@ Open work only. Rules are in `CLAUDE.md`, lessons in `OPINION.md`, finished work
 
 - **Loop 1** ([archive](archive/PLAN_LOOP1.md)): linear and nonlinear FEM core, POD and ECSW, inverse FEM.
 - **Loop 2** ([archive](archive/PLAN_LOOP2.md)): F-bar, viscoelasticity, output and checkpoints, dynamic relaxation, DEIM, interactive brain shift.
-- **Loop 3 so far** ([archive](archive/PLAN_LOOP3.md)): contact rewrite, meshers and surface checks, surface cleaning, one material per region, batched assembly phases 1 to 3, `Shell3` signs, viscoelastic history and solver fixes.
+- **Loop 3 so far** ([archive](archive/PLAN_LOOP3.md)): contact rewrite, meshers and surface checks, surface cleaning, one material per region, batched assembly, `Shell3` signs, viscoelastic history and solver fixes.
 
 ## 2. Phase 2 — real time, meshing, flagship
 
@@ -22,10 +22,8 @@ Open work only. Rules are in `CLAUDE.md`, lessons in `OPINION.md`, finished work
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).
   - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
-- [ ] **Batched full-order assembly** (contract [`contracts/batched_assembly.md`](contracts/batched_assembly.md), approved 2026-12-26, phases 1 to 3 done; the user starts phase 4). On the 90 586-element brain: internal force 6.5 → 0.08 s, tangent 6.8 → 0.41 s, whole `0402` solve with one load step 107.7 → 28.4 s, viscoelastic `0702` 302 → 54 s, ECSW training 22.6 → 0.54 s for 2 snapshots, same results. Phases (contract §6):
-  - [ ] 4. Docs: `docs/05`, `docs/02`, and `docs/09` §3.1 (still names `NeoHookean` as the only vectorized material).
 - [ ] **Thin corotational shells in `NonlinearStaticAnalysis`** (found 2026-12-26): on the large-deflection cantilever of `tests/test_element_shell3_equilibrium.py`, residual backtracking (no shell energy, tangent without geometric stiffness) needs about 83 iterations per small load step and fails at larger ones (reported as not converged); plain Newton needs about 9.
-- [ ] **Linear solver** (after batched assembly, needs its own contract): SuperLU will then take about 90 % of a static solve. Symmetric ordering: 4.6 instead of 6.8 s per factorization on the brain, but restricted pivoting needs tests with contact matrices (contract `batched_assembly.md` §8).
+- [ ] **Linear solver** (needs its own contract; batched assembly is done): SuperLU takes about 90 % of a static solve on the brain. Symmetric ordering: 4.6 instead of 6.8 s per factorization on the brain, but restricted pivoting needs tests with contact matrices (contract `batched_assembly.md` §8).
 - [ ] **CPU low-latency execution**: optimise dense Cholesky / BLAS inner loops for online ROM and hyper-reduced models; profile toward < 15 µs response (> 1000 Hz) for haptic and visual streaming.
 - [ ] **Flagship simulation** `1401_neurosurgical_digital_twin_complete.py`: patient MRI brain with segmented tumor (needs one material per region), falx cerebri membrane (`Shell3`), CSF drainage, tool indentation, sensor fusion (optical + iUS), real-time shape sensing.
 

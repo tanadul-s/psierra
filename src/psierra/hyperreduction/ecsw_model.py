@@ -76,7 +76,7 @@ class HyperReducedECSWModel:
     - Pre-caches element modal sub-bases Phi_e for all p elements in the Reduced Integration Domain (RID).
     - Eliminates all full-order mesh loops during online evaluations (O(p) complexity instead of O(N_e)).
     - Evaluates elements of one formulation together when it has a batched kernel
-      (``Tet4TotalLagrangian``, ``Shell3Corotational``); other formulations are looped over.
+      (``Tet4TotalLagrangian``, ``Tet4Linear``, ``Shell3Corotational``); other formulations are looped over.
     - Strictly preserves tangent stiffness symmetry: K_r_t = K_r_t^T (energy conservation).
     - Directly reconstructs 3D surface mesh geometry in microseconds via pre-sliced SurfacePODBasis.
     """

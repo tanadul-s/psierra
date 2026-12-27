@@ -1,6 +1,6 @@
 # Contract: Batched Full-Order Assembly
 
-Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phases 1 and 2 done 2026-12-26, phase 3 on 2026-12-27; the user starts phase 4 (docs).
+Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phases 1 and 2 done 2026-12-26, phases 3 and 4 on 2026-12-27: complete.
 Scope: `src/psierra/domain/` (`solid.py`, `shell.py`, `coupled.py`), `element/` (`base.py`, `tet4_base.py`, `tet4_linear.py`, `tet4_total_lagrangian.py`), `material/` (`base.py`, `neohookean.py`, `hookean.py`, `viscoelastic.py`), `hyperreduction/` (`ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`, `training.py`).
 
 ---
@@ -143,7 +143,7 @@ All existing tests must pass unmodified.
 1. **Solid**: new kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Tests 1–3, 5, 7–11. This gives the 3.5 times measured above. **Done 2026-12-26**; result below.
 2. **Shell and viscoelastic**: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Tests 4, 6 and 11 (`0702`). **Done 2026-12-26**; result below.
 3. **ECSW training and stresses**: snapshot evaluation in `ecsw.py` and `contact_ecsw.py`; `compute_element_stresses`. The selected elements and weights may change in the last digits, because NNLS is sensitive to round-off; the error bound must still hold. **Done 2026-12-27**; result below.
-4. **Docs**: `docs/05` (assembly in blocks), `docs/02` (force without B), PLAN and OPINION.
+4. **Docs**: `docs/05` (assembly in blocks), `docs/02` (force without B), PLAN and OPINION. **Done 2026-12-27**: `docs/05` §1.4, `docs/02` §4.4 and §5, `docs/09` §1.4 and §3.
 
 Each phase ends with the full test suite.
 

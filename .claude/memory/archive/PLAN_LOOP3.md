@@ -30,11 +30,12 @@
   - [x] 4. Example `0403_brain_tumor.py`, `docs/05` §1.3, `docs/07` §2.8. Tumor 3x as stiff as the brain, same density (D5). Done 2026-12-25.
   - [x] Examples that reported a stopped or unconverged solve as a result now raise: `0402`, `0701`, `0702` (checked the first step only), `0903`, `1006`. Fixed 2026-12-25.
 
-## Batched full-order assembly: phases 1 and 2
+## Batched full-order assembly
 
 - [x] 1. Solid: kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Done 2026-12-26 (`tests/test_batched_assembly_solid.py`, 297 tests).
 - [x] 2. Shell and viscoelastic: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Done 2026-12-26 (`tests/test_batched_assembly_shell_viscoelastic.py`, 274 tests). Shell force of the brain skin 3.7 → 0.07 s.
 - [x] 3. ECSW training (`hyperreduction/training.py`) and element stresses. Done 2026-12-27 (`tests/test_batched_assembly_training_stresses.py`, 194 tests). Training on the coupled brain with 30 snapshots: about 5 min → 6 s.
+- [x] 4. Docs: `docs/05` §1.4 (blocks), `docs/02` §4.4 and §5 (force without B, batched kernels), `docs/09` §1.4 and §3. Done 2026-12-27.
 
 ## Shell3 signs
 

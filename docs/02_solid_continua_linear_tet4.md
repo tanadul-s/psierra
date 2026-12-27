@@ -158,9 +158,18 @@ The element internal restoring force is:
 $$\boldsymbol{f}_{int} = \int_{\Omega_e} \boldsymbol{B}^T \boldsymbol{S}_{voigt} \, d\Omega_e = \left( \boldsymbol{B}^T \boldsymbol{S}_{voigt} \right) V_e \in \mathbb{R}^{12}$$
 - **Physical Meaning**: $\boldsymbol{f}_{int}$ represents the net elastic forces that the deformed material fibers exert back onto the 4 vertices to return to the undeformed reference state. In static equilibrium, the sum of internal forces at every free node must exactly balance the applied external loads ($\boldsymbol{f}_{int} = \boldsymbol{f}_{ext}$).
 
+**The same force without $\boldsymbol{B}$.** $\boldsymbol{S}$ is symmetric, so only the symmetric part of $\boldsymbol{F}^T\delta\boldsymbol{F}$ does work:
+$$\delta\boldsymbol{E} : \boldsymbol{S} = (\boldsymbol{F}^T \delta\boldsymbol{F}) : \boldsymbol{S} = \delta\boldsymbol{F} : \boldsymbol{P}, \qquad \boldsymbol{P} = \boldsymbol{F}\boldsymbol{S}$$
+$\boldsymbol{P}$ is the first Piola–Kirchhoff stress. With $\boldsymbol{H}_a = \nabla_{\boldsymbol{X}} N_a$ (row $a$ of $\boldsymbol{H}$, as a column vector) and $\delta\boldsymbol{F} = \sum_a \delta\boldsymbol{u}_a \otimes \boldsymbol{H}_a$, the virtual work is $V_e \sum_a \delta\boldsymbol{u}_a \cdot \boldsymbol{P}\boldsymbol{H}_a$, and the force on node $a$ is
+$$\boxed{\ \boldsymbol{f}_a = V_e\, \boldsymbol{P}\, \boldsymbol{H}_a, \qquad a = 0,\dots,3\ }$$
+- **Meaning**: $\boldsymbol{H}_a$ is normal to the face opposite node $a$ and points towards the node. With $A_a$ the reference area of that face and $\boldsymbol{N}_a$ its outward normal, $V_e \boldsymbol{H}_a = -\tfrac13 A_a \boldsymbol{N}_a$. The nodal force is therefore minus one third of the traction force $\boldsymbol{P}\boldsymbol{N}_a A_a$ on the opposite face.
+- **Balance**: $\sum_a \boldsymbol{H}_a = \boldsymbol{0}$, so the four forces add up to zero.
+
 ---
 
 ## 5. Computational & Algorithmic Notes
+
+Notes 1 and 2 describe the kernels for a single element, which are written for reading and serve as the reference in the tests. The domains use the batched kernels of note 3, which evaluate $p$ elements at once ([Chapter 05, §1.4](05_system_assembly_boundaries_and_domain_coupling.md)).
 
 1. **Constant Strain Tetrahedra (CST) Advantage**:
    Because $\boldsymbol{H}$, $\boldsymbol{F}$, $\boldsymbol{B}$, and $\boldsymbol{S}$ are spatially constant inside a 4-node tetrahedron, all volume integrals reduce to a single evaluation multiplied by $V_e$. No multi-point Gauss integration loops are required, making `Tet4` extremely fast.
@@ -170,6 +179,15 @@ $$\boldsymbol{f}_{int} = \int_{\Omega_e} \boldsymbol{B}^T \boldsymbol{S}_{voigt}
    S_hat = np.kron(np.identity(3, dtype=np.float64), S)
    k_geo = (G.T @ S_hat @ G) * V
    ```
+3. **Batched Kernels**:
+   Three formulas are rewritten so that they need fewer operations and no loop. The results equal the single-element kernels to a relative error below $10^{-11}$, and energy, force and tangent match each other by finite differences ([`test_batched_assembly_solid.py`](../tests/test_batched_assembly_solid.py)).
+   - **Gradients from edges** (`compute_batch_reference`). With the edges $\boldsymbol{a}, \boldsymbol{b}, \boldsymbol{c}$ from node 0 to nodes 1, 2, 3, the condition $N_1 = 1$ at node 1 and $0$ at the other nodes gives $\boldsymbol{H}_1 \cdot \boldsymbol{a} = 1$, $\boldsymbol{H}_1 \cdot \boldsymbol{b} = \boldsymbol{H}_1 \cdot \boldsymbol{c} = 0$. So $\boldsymbol{H}_1$ is parallel to $\boldsymbol{b}\times\boldsymbol{c}$, and cyclically:
+     $$d = \boldsymbol{a}\cdot(\boldsymbol{b}\times\boldsymbol{c}) = 6V_e, \quad \boldsymbol{H}_1 = \frac{\boldsymbol{b}\times\boldsymbol{c}}{d}, \quad \boldsymbol{H}_2 = \frac{\boldsymbol{c}\times\boldsymbol{a}}{d}, \quad \boldsymbol{H}_3 = \frac{\boldsymbol{a}\times\boldsymbol{b}}{d}, \quad \boldsymbol{H}_0 = -(\boldsymbol{H}_1+\boldsymbol{H}_2+\boldsymbol{H}_3)$$
+     This replaces the inverse of the $4\times4$ matrix $\boldsymbol{A}$ (§2.2).
+   - **Force** (`compute_batch_forces`): $\boldsymbol{f}_a = V_e \boldsymbol{P}\boldsymbol{H}_a$ (§4.4). Neither $\boldsymbol{B}$ nor the material tangent is formed. `Tet4Linear` uses the same form with $\boldsymbol{\sigma} = \boldsymbol{C}:\boldsymbol{\varepsilon}$ in place of $\boldsymbol{P}$.
+   - **Tangent** (`compute_batch_forces_and_tangents`): $\boldsymbol{B}$ follows directly from $\boldsymbol{F}$, without splitting it into $\boldsymbol{B}_L + \boldsymbol{B}_{NL}$, and the geometric part needs neither $\boldsymbol{G}$ nor $\hat{\boldsymbol{S}}$. For node $a$, component $i$ and Voigt row $(I,J)$:
+     $$B_{(IJ),(ai)} = \begin{cases} F_{iI} H_{aI} & I = J \\ F_{iI} H_{aJ} + F_{iJ} H_{aI} & I \ne J \end{cases}, \qquad (k_{geo})_{(ai),(bj)} = \delta_{ij}\, V_e\, \boldsymbol{H}_a^T \boldsymbol{S}\, \boldsymbol{H}_b$$
+     $\boldsymbol{F} = \boldsymbol{I}$ gives $\boldsymbol{B}_L$, which `compute_batch_linear_stiffness_matrices` uses.
 
 ---
 
@@ -227,8 +245,12 @@ The corotational formulation resolves this by **decoupling rigid-body rotation f
 | Consistent Mass $\boldsymbol{m}_e$ | $\frac{\rho V_e}{20} [\dots]$ | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_mass_matrix()` |
 | TL Tangent Stiffness $\boldsymbol{k}_{tan}$ | $\boldsymbol{k}_{mat} + \boldsymbol{k}_{geo}$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness()` |
 | TL Internal Force $\boldsymbol{f}_{int}$ | $(\boldsymbol{B}^T \boldsymbol{S}_{voigt}) V_e$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_nonlinear_force_and_tangent_stiffness()` |
+| Batched $V_e, \boldsymbol{H}$ | Edge cross products (§5) | [`tet4_base.py`](../src/psierra/element/tet4_base.py) | `Tet4Base.compute_batch_reference()` |
+| Batched $\boldsymbol{f}_{int}$ | $\boldsymbol{f}_a = V_e \boldsymbol{P} \boldsymbol{H}_a$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py), [`tet4_linear.py`](../src/psierra/element/tet4_linear.py) | `compute_batch_forces()` |
+| Batched $\boldsymbol{k}_{tan}$ | $V_e \boldsymbol{B}^T \boldsymbol{C} \boldsymbol{B} + \boldsymbol{k}_{geo}$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_batch_forces_and_tangents()` |
+| Batched Energy | $V_e \Psi(\boldsymbol{F})$ | [`tet4_total_lagrangian.py`](../src/psierra/element/tet4_total_lagrangian.py) | `Tet4TotalLagrangian.compute_batch_strain_energies()` |
 | Polar Decomposition | $\boldsymbol{F} = \boldsymbol{R} \boldsymbol{U}$ | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_polar_decomposition()` |
-| Corotational $\boldsymbol{f}_{int}, \boldsymbol{K}_{tan}$ | $\boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{u}_l, \boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{\mathcal{R}}^T$ | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_nonlinear_force_and_tangent_stiffness()` |
+| Corotational $\boldsymbol{f}_{int}, \boldsymbol{K}_{tan}$ | $\boldsymbol{\mathcal{R}} \boldsymbol{K}_0 \boldsymbol{u}_l$; $\boldsymbol{K}_{tan}$ from $\delta\boldsymbol{P}$ (§6.1) | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_nonlinear_force_and_tangent_stiffness()` |
 | Corotational Cauchy Stress | $\boldsymbol{\sigma} = \boldsymbol{R} \boldsymbol{\sigma}_l \boldsymbol{R}^T$ | [`tet4_corotational.py`](../src/psierra/element/tet4_corotational.py) | `Tet4Corotational.compute_corotational_stress()` |
 
 ---

@@ -125,7 +125,7 @@ The pressure is averaged over the nodal patches, as $J$ is. It is the projected 
 
 ## 4. Numerical Notes
 
-- Element kinematics ($\boldsymbol{F}_e$, $J_e$, $\partial J_e/\partial\boldsymbol{u}$, the element blocks) are vectorized with `einsum`. The material is evaluated in a Python loop over elements, as in `Tet4TotalLagrangian`.
+- Element kinematics ($\boldsymbol{F}_e$, $J_e$, $\partial J_e/\partial\boldsymbol{u}$, the element blocks) are vectorized with `einsum`. Force, tangent and energy evaluate the material in a Python loop over the elements, unlike `Tet4TotalLagrangian` ([Chapter 05, §1.4](05_system_assembly_boundaries_and_domain_coupling.md)). Only the stress output calls it in one batch.
 - The averaging operator $\boldsymbol{M}$ and the reference gradients are cached, and rebuilt when the mesh object, its node coordinates or the element ids change (`Tet4Fbar._setup_cache`). The sparsity of $\boldsymbol{Y}^T\operatorname{diag}(\cdot)\boldsymbol{Y}$ (2-ring coupling) makes the tangent denser than a standard Tet4 matrix, which raises factorization cost on large meshes.
 - Materials without a stored energy (e.g. `Viscoelastic`) still get a force and tangent from the same chain rule. Only the energy raises `NotImplementedError`, and the solver then uses residual backtracking.
 
