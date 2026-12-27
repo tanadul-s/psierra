@@ -38,7 +38,6 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -53,6 +52,7 @@ from psierra.inverse import (
 )
 from psierra.material import Hookean, IsotropicElasticParameters
 from psierra.mesh import VolumetricMesh
+from psierra.solver import DirectSolver
 
 install(show_locals=False)
 console = Console()
@@ -249,7 +249,7 @@ def main() -> None:
     K_scan = domain_naive.assemble_stiffness_matrix()
     M_scan = domain_naive.assemble_mass_matrix()
     f_surg_naive = g_surg.compute_force_vector(M_scan)
-    u_naive_f = spspla.spsolve(K_scan[free_dofs, :][:, free_dofs], f_surg_naive[free_dofs])
+    u_naive_f = DirectSolver().solve(K_scan[free_dofs, :][:, free_dofs], f_surg_naive[free_dofs])
     u_naive = np.zeros(scan_mesh.n_dofs, dtype=np.float64)
     u_naive[free_dofs] = u_naive_f
     x_biased = X_scan + u_naive.reshape(-1, 3)
@@ -260,7 +260,7 @@ def main() -> None:
     K_ref = domain_correct.assemble_stiffness_matrix()
     M_ref = domain_correct.assemble_mass_matrix()
     f_surg_correct = g_surg.compute_force_vector(M_ref)
-    u_correct_f = spspla.spsolve(K_ref[free_dofs, :][:, free_dofs], f_surg_correct[free_dofs])
+    u_correct_f = DirectSolver().solve(K_ref[free_dofs, :][:, free_dofs], f_surg_correct[free_dofs])
     u_correct = np.zeros(ref_mesh.n_dofs, dtype=np.float64)
     u_correct[free_dofs] = u_correct_f
     x_true = X_0_star + u_correct.reshape(-1, 3)

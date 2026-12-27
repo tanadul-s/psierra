@@ -49,7 +49,6 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -68,6 +67,7 @@ from psierra.inverse.shape_sensing import (
 from psierra.material import IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
 from psierra.reduction import SnapshotManager
+from psierra.solver import DirectSolver
 
 install(show_locals=False)
 console = Console()
@@ -340,7 +340,7 @@ def main() -> None:
     K_global = domain.assemble_stiffness_matrix()
     K_ff = K_global[free_dofs, :][:, free_dofs]
 
-    u_base_free = spspla.spsolve(K_ff, f_grav[free_dofs])
+    u_base_free = DirectSolver().solve(K_ff, f_grav[free_dofs])
     u_base = np.zeros(domain.n_dofs, dtype=np.float64)
     u_base[free_dofs] = u_base_free
     u_base_3d = u_base.reshape(-1, 3)

@@ -17,7 +17,8 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.linalg as spla
 import scipy.sparse as spsp
-import scipy.sparse.linalg as spspla
+
+from psierra.solver.sparse_linear_solver import DirectSolver
 
 
 @dataclass(frozen=True)
@@ -341,7 +342,8 @@ class EnrichedPODBasis(PODBasis):
             Nodal contact force snapshots from contact interfaces.
         K_0 : spmatrix or ndarray of shape (n_dofs, n_dofs), optional
             Linear or tangent stiffness matrix used to generate Krylov contact
-            compliance modes (K_0^{-1} f_c).
+            compliance modes (K_0^{-1} f_c). It must be symmetric and regular
+            (rigid motions fixed); otherwise ``numpy.linalg.LinAlgError`` is raised.
         energy_threshold_bulk : float, default=0.999
             Cumulative energy threshold for bulk POD modes.
         max_bulk_modes : int, optional
@@ -387,18 +389,11 @@ class EnrichedPODBasis(PODBasis):
             F_c = np.asarray(contact_forces, dtype=np.float64)
             if F_c.ndim == 1:
                 F_c = F_c.reshape(-1, 1)
-            for col in range(F_c.shape[1]):
-                f_vec = F_c[:, col]
-                if np.linalg.norm(f_vec) > 1e-10:
-                    try:
-                        if spsp.issparse(K_0):
-                            psi = spspla.spsolve(K_0.tocsc(), f_vec)
-                        else:
-                            psi = np.linalg.solve(K_0, f_vec)
-                        if np.all(np.isfinite(psi)) and np.linalg.norm(psi) > 1e-12:
-                            contact_vectors.append(psi / np.linalg.norm(psi))
-                    except Exception:
-                        pass
+            # Columns without force have no compliance mode; a NaN column is kept so that the solver reports it
+            loaded = ~(np.linalg.norm(F_c, axis=0) <= 1e-10)
+            if np.any(loaded):
+                Psi = DirectSolver().solve(spsp.csr_matrix(K_0), F_c[:, loaded])
+                contact_vectors.extend((Psi / np.linalg.norm(Psi, axis=0)).T)
 
         # 2B. Contact displacement residual modes: r = u_c - Phi_bulk @ (Phi_bulk^T u_c)
         if contact_snapshots is not None:

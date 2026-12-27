@@ -2,7 +2,7 @@
 Example 1101: Real-Time Interactive Dynamic Cantilever Beam Simulation.
 ========================================================================
 Demonstrates high-performance interactive 3D dynamic continuum FEA simulation using
-Generalized-alpha implicit time integration with pre-factorized SuperLU reuse:
+Generalized-alpha implicit time integration with one factorization reused for all steps:
 1. Multi-Modal Disturbance Modes:
    - Bending Mode (--mode bending): Dynamic gravity settlement, transverse impulse perturbations, and harmonic excitation.
    - Torsion Mode (--mode torsion): Exact pure torsional force couple producing dynamic twisting moment M_z and coolwarm twist angle fields.

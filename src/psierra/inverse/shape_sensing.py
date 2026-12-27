@@ -25,7 +25,7 @@ Euler-Lagrange Stationarity:
 Full-Order iFEM Solve:
     A_full = H^T W H + alpha * K in R^(n_dofs x n_dofs)  (symmetric positive-definite)
     b_full = H^T W d_hat in R^n_dofs
-    u = A_full^{-1} b_full  (sparse Cholesky solve in milliseconds)
+    u = A_full^{-1} b_full  (sparse direct solve, factorized once per system matrix)
 
 Reduced-Order iFEM Solve (ROM iFEM):
     Substituting u = Phi @ u_r into J(u):
@@ -61,7 +61,6 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.linalg as spla
 import scipy.sparse as spsp
-import scipy.sparse.linalg as spspla
 
 from psierra.domain.base import Domain
 from psierra.inverse.observation import (
@@ -70,6 +69,7 @@ from psierra.inverse.observation import (
 )
 from psierra.reduction.basis import PODBasis
 from psierra.reduction.model import ReducedLinearModel
+from psierra.solver.sparse_linear_solver import DirectSolver, Factorization
 
 
 @dataclass(frozen=True)
@@ -179,7 +179,7 @@ class FullOrderShapeSensingSolver:
 
         # Precompute system matrix
         self._system_matrix: spsp.csr_matrix | None = None
-        self._solver_prefactor = None
+        self._factorization: Factorization | None = None
         self._build_system_matrix()
 
     @staticmethod
@@ -205,7 +205,7 @@ class FullOrderShapeSensingSolver:
             )
 
     def _build_system_matrix(self) -> None:
-        """Assembles and pre-factorizes the full-order normal equations matrix."""
+        """Assembles the full-order normal equations matrix; the next ``solve`` factorizes it."""
         H = self.observation_operator.matrix
         W = self.W
 
@@ -217,6 +217,7 @@ class FullOrderShapeSensingSolver:
         # Symmetrize to eliminate floating-point non-symmetry: A = 0.5 * (A + A^T)
         A = 0.5 * (A + A.T)
         self._system_matrix = A.tocsr()
+        self._factorization = None
         self._HtW = HtW
 
     def set_alpha(self, alpha: float) -> None:
@@ -265,8 +266,10 @@ class FullOrderShapeSensingSolver:
         b = self._HtW @ d_hat
 
         t0 = time.perf_counter()
-        # Direct sparse solve
-        u = spspla.spsolve(self.system_matrix, b)
+        # One factorization per system matrix, used for all measurements
+        if self._factorization is None:
+            self._factorization = DirectSolver().factorize(self.system_matrix)
+        u = self._factorization.solve(b)
         t_solve = time.perf_counter() - t0
 
         # Post-process results

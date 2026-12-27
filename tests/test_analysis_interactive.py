@@ -51,7 +51,7 @@ class TestInteractiveDynamicSimulation:
         assert np.isclose(sim.alpha_f, 4.0 / 9.0)
         assert sim.step_count == 0
         assert sim.current_time == 0.0
-        assert hasattr(sim, "_solve_step")
+        assert hasattr(sim, "_factorization")
 
     def test_interactive_stepping_and_time_advancement(self, beam_domain: SolidDomain) -> None:
         """Verifies step() and advance_time() execution."""

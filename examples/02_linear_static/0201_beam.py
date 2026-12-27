@@ -8,7 +8,7 @@ Demonstrates:
    - `--load gravity`: Body load self-weight along -Y (consistent mass integration)
    - `--load tip`: Distributed traction/nodal load at tip (Z_max) along -Y
    - `--load both`: Coupled gravity and tip load
-4. Direct sparse SuperLU factorization (LinearStaticAnalysis).
+4. Direct sparse factorization (LinearStaticAnalysis).
 5. Result isolation into parameter-tagged subdirectories.
 """
 
@@ -142,7 +142,7 @@ def main() -> None:
     console.print("\n[bold yellow][5/6] Executing Linear Static Solver[/bold yellow]")
     analysis = LinearStaticAnalysis(domain)
     u_sol = analysis.solve(dirichlet=dirichlet, f_ext=f_ext)
-    console.print("  [green]✓ Sparse SuperLU direct solve converged successfully.[/green]")
+    console.print("  [green]✓ Sparse direct solve converged successfully.[/green]")
 
     # 6. Results & Verification
     console.print("\n[bold yellow][6/6] Verifying Results & State Export[/bold yellow]")

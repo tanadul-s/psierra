@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-import scipy.sparse.linalg as spspla
 from rich import print
 
 from psierra.analysis.base import Analysis
@@ -12,6 +11,7 @@ from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.base import Domain
 from psierra.exchange.writer import SimulationWriter
+from psierra.solver.sparse_linear_solver import DirectSolver
 
 
 @dataclass
@@ -230,8 +230,9 @@ class LinearDynamicAnalysis(Analysis):
         # K_eff = (1 - alpha_f) * K_ff + (1 - alpha_m) * a0 * M_ff + (1 - alpha_f) * a1 * C_ff
         K_eff = ((1.0 - alpha_f) * K_ff + (1.0 - alpha_m) * a0 * M_ff + (1.0 - alpha_f) * a1 * C_ff).tocsc()
 
-        # Factorize K_eff ONCE via SuperLU for blazingly fast O(N) back-substitutions
-        solve_step = spspla.factorized(K_eff)
+        # Factorize K_eff once; each time step is then one back-substitution
+        linear_solver = DirectSolver()
+        factorization = linear_solver.factorize(K_eff)
 
         # 5. Initialize State on Free DOFs
         u_f = self.domain.u[free_dofs].copy()
@@ -244,8 +245,7 @@ class LinearDynamicAnalysis(Analysis):
         else:
             # Initial acceleration: M_ff * a0_f = F_ext_f - C_ff * v_f - K_ff * u_f
             r0 = f_ext_f - C_ff @ v_f - K_ff @ u_f
-            M_ff_csc = M_ff.tocsc()
-            a_f = spspla.spsolve(M_ff_csc, r0)
+            a_f = linear_solver.solve(M_ff, r0)
 
         # Full vectors for output
         u_full = np.zeros(self.domain.n_dofs, dtype=np.float64)
@@ -290,8 +290,8 @@ class LinearDynamicAnalysis(Analysis):
             k_part = -alpha_f * (K_ff @ u_f)
             f_eff = f_ext_f + M_ff @ m_part + C_ff @ c_part + k_part
 
-            # Solve for next displacement u_{t+dt} via pre-factorized solver
-            u_f_next = solve_step(f_eff)
+            # Solve for next displacement u_{t+dt} with the factorization of K_eff
+            u_f_next = factorization.solve(f_eff)
 
             # Compute next acceleration and velocity using Newmark kinematic relations
             a_f_next = a0 * (u_f_next - u_f) - a2 * v_f - a3 * a_f

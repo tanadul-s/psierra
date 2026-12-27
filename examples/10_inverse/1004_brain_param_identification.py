@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -45,6 +44,7 @@ from psierra.inverse import (
 from psierra.material import Hookean, IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
 from psierra.reduction import SnapshotManager
+from psierra.solver import DirectSolver
 
 install(show_locals=False)
 console = Console()
@@ -172,7 +172,7 @@ def run_linear_calibration(
     f_unit[indenter_dof_z] = -1.0e6
 
     f_unit_f = f_unit[free_dofs]
-    u_unit_f = spspla.spsolve(K_true_ff, f_unit_f)
+    u_unit_f = DirectSolver().solve(K_true_ff, f_unit_f)
     u_unit = np.zeros(mesh.n_dofs, dtype=np.float64)
     u_unit[free_dofs] = u_unit_f
 
@@ -195,7 +195,7 @@ def run_linear_calibration(
     K_0 = domain_0.assemble_stiffness_matrix()
     K_0_ff = K_0[free_dofs, :][:, free_dofs]
 
-    u_0_f = spspla.spsolve(K_0_ff, f_unit_f)
+    u_0_f = DirectSolver().solve(K_0_ff, f_unit_f)
     u_0 = np.zeros(mesh.n_dofs, dtype=np.float64)
     u_0[free_dofs] = u_0_f
     compliance_0 = -u_0[indenter_dof_z] / 1.0e6

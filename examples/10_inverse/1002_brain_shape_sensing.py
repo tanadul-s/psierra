@@ -35,7 +35,6 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -54,6 +53,7 @@ from psierra.inverse import (
 from psierra.material import Hookean, IsotropicElasticParameters
 from psierra.mesh import VolumetricMesh
 from psierra.reduction import SnapshotManager
+from psierra.solver import DirectSolver
 
 install(show_locals=False)
 console = Console()
@@ -218,7 +218,7 @@ def main() -> None:
     f_f = f_ext[free_dofs]
 
     t0_fom = time.perf_counter()
-    u_f = spspla.spsolve(K_ff, f_f)
+    u_f = DirectSolver().solve(K_ff, f_f)
     t_fom_forward = time.perf_counter() - t0_fom
 
     u_truth = np.zeros(domain.n_dofs, dtype=np.float64)

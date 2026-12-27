@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-import scipy.sparse.linalg as spspla
 
 from psierra.analysis.base import Analysis
 from psierra.boundary.dirichlet import DirichletBoundaryCondition, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
 from psierra.domain.base import Domain
+from psierra.solver.sparse_linear_solver import DirectSolver
 
 
 @dataclass
@@ -35,7 +35,7 @@ class SimulationStats:
 class InteractiveDynamicSimulation(Analysis):
     """
     High-performance real-time dynamic simulation pipeline using Generalized-alpha
-    implicit time integration with single-factorization SuperLU reuse.
+    implicit time integration that reuses a single factorization.
 
     Features:
     ---------
@@ -159,8 +159,9 @@ class InteractiveDynamicSimulation(Analysis):
         # Force of the prescribed displacements on the free DOFs (linear mode)
         self._f_prescribed = self.K[self.free_dofs, :][:, self.p_dofs] @ self.u_p
 
-        # Pre-factorize K_eff ONCE via SuperLU for ultra-fast O(N) back-substitutions
-        self._solve_step = spspla.factorized(self.K_eff)
+        # Factorize K_eff once; each step is then a back-substitution
+        self._linear_solver = DirectSolver()
+        self._factorization = self._linear_solver.factorize(self.K_eff)
 
         # External loads
         self.f_ext_base = (
@@ -242,7 +243,7 @@ class InteractiveDynamicSimulation(Analysis):
             f_int = self.domain.assemble_internal_force_vector()
         self._acceleration_load = self.f_ext_base + self.f_ext_dynamic
         r = (self._acceleration_load - f_int)[self.free_dofs] - self.C_ff @ self.v_f
-        self.a_f = spspla.spsolve(self.M_ff.tocsc(), r)
+        self.a_f = self._linear_solver.solve(self.M_ff, r)
         self.a_full[self.free_dofs] = self.a_f
         self.domain.update_state(a=self.a_full)
 
@@ -259,10 +260,13 @@ class InteractiveDynamicSimulation(Analysis):
 
         In the nonlinear mode a step whose correction would invert an element or make
         the balance of forces worse is handled by ``_recover_step``; if that fails too, by ``_reject_step``.
+        A load that is not finite raises ``numpy.linalg.LinAlgError`` and leaves the state unchanged.
         """
         t0 = time.perf_counter()
 
         self._update_harmonic_forces()
+        if not np.all(np.isfinite(self.f_ext_base + self.f_ext_dynamic)):
+            raise np.linalg.LinAlgError("The external load contains NaN or infinite values; the step was not started.")
         if self.step_count == 0 and not np.array_equal(self.f_ext_base + self.f_ext_dynamic, self._acceleration_load):
             # A load set after the start acts from t = 0, like one given to the constructor
             self._update_acceleration()
@@ -289,7 +293,7 @@ class InteractiveDynamicSimulation(Analysis):
         self.total_wall_time += time.perf_counter() - t0
 
     def _solve_linear_step(self, f_ext_f: np.ndarray) -> np.ndarray:
-        """End displacement of a linear step: K_eff u_{n+1} = f_eff, by O(N) SuperLU back-substitution."""
+        """End displacement of a linear step: K_eff u_{n+1} = f_eff, by back-substitution with the factorized K_eff."""
         # Constant supports: their elastic coupling is the load -K_fp u_p
         f_eff = (
             f_ext_f
@@ -306,7 +310,7 @@ class InteractiveDynamicSimulation(Analysis):
                 - self.alpha_f * self.v_f
             )
         )
-        return self._solve_step(f_eff)
+        return self._factorization.solve(f_eff)
 
     def _compute_residual(
         self, u_next: np.ndarray, f_ext_f: np.ndarray, constants: tuple[float, float, float, float, float, float]
@@ -345,7 +349,7 @@ class InteractiveDynamicSimulation(Analysis):
             + (1.0 - self.alpha_m) * constants[0] * self.M_ff
             + (1.0 - self.alpha_f) * constants[1] * self.C_ff
         ).tocsc()
-        return spspla.spsolve(K_eff, residual)
+        return self._linear_solver.solve(K_eff, residual)
 
     def _is_converged_at_roundoff(
         self,
@@ -385,7 +389,7 @@ class InteractiveDynamicSimulation(Analysis):
         End displacement after at most ``nr_max_iter`` Newton corrections; None if the step needs recovery.
 
         With few iterations (real-time use) a residual may remain. The step needs
-        recovery if a correction inverts an element, or if the residual after the last
+        recovery if a correction cannot be solved or inverts an element, or if the residual after the last
         correction is larger than at the start of the step (the correction made the
         balance worse than no motion at all). That last residual is estimated without
         another assembly, with f_int(u_mid) ~ (1 - alpha_f) f_int(u_{n+1}) + alpha_f f_int(u_n)
@@ -407,7 +411,13 @@ class InteractiveDynamicSimulation(Analysis):
                 f_int_start = self._f_int_mid  # u_mid = u_n in the first iteration
             if np.linalg.norm(residual) <= self.nr_tol * force_scale:
                 return u_next
-            du = self._solve_step(residual) if self.modified_newton else self._solve_tangent(residual, constants)
+            try:
+                if self.modified_newton:
+                    du = self._factorization.solve(residual)
+                else:
+                    du = self._solve_tangent(residual, constants)
+            except np.linalg.LinAlgError:
+                return None
             if self._is_converged_at_roundoff(residual, du, u_next, constants):
                 return u_next
             u_next = u_next + du

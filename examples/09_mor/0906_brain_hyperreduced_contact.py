@@ -49,7 +49,6 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-import scipy.sparse.linalg as spspla
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -82,6 +81,7 @@ from psierra.hyperreduction.static import HyperReducedStaticSolver
 from psierra.material import IsotropicElasticParameters, NeoHookean
 from psierra.mesh import VolumetricMesh
 from psierra.reduction import PODBasis
+from psierra.solver import DirectSolver
 
 install(show_locals=False)
 console = Console()
@@ -727,12 +727,12 @@ def main() -> None:
             f"[green]{rid.n_selected}[/green] / {rid.n_total_elements:,} cubature elements in {(time.perf_counter() - t0_load) * 1000:.1f} ms"
         )
     else:
-        console.print("  • No precomputed archive used. Harvesting high-fidelity snapshots via SuperLU...")
+        console.print("  • No precomputed archive used. Harvesting high-fidelity snapshots...")
         t0_snap = time.perf_counter()
         K_global = coupled_domain.assemble_stiffness_matrix()
         K_ff = K_global[free_dofs, :][:, free_dofs].tocsc()
-        console.print("    [dim]Factorizing K_ff with SuperLU (done once)...[/dim]")
-        lu = spspla.splu(K_ff)
+        console.print("    [dim]Factorizing K_ff (done once)...[/dim]")
+        factorization = DirectSolver().factorize(K_ff)
 
         # Head poses (pitch, roll, yaw): the six surgical presets and ±45° tilts. Yaw (Z axis) is what turns the
         # head sideways here; roll (Y axis) alone turns it about the gravity axis and leaves the load unchanged.
@@ -781,7 +781,7 @@ def main() -> None:
             r_mat = Rotation.from_euler("xyz", pose, degrees=True).as_matrix()
             g_vec = r_mat.T @ orientation.g_world
             f_load = compute_net_external_load(g_vec, csf_state)
-            u_f = lu.solve(f_load[free_dofs])
+            u_f = factorization.solve(f_load[free_dofs])
             u_full = np.zeros(coupled_domain.n_dofs, dtype=np.float64)
             u_full[free_dofs] = u_f
             snapshots_list.append(safe_scale_u(u_full))
@@ -802,7 +802,7 @@ def main() -> None:
                     total_force=0.3 * surface_modulus(coupled_domain) * a**2,
                 )
                 u_full = np.zeros(coupled_domain.n_dofs, dtype=np.float64)
-                u_full[free_dofs] = lu.solve(load.compute_force_vector(coupled_domain.n_dofs)[free_dofs])
+                u_full[free_dofs] = factorization.solve(load.compute_force_vector(coupled_domain.n_dofs)[free_dofs])
                 snapshots_list.append(safe_scale_u(u_full))
 
         snap_mat = np.column_stack(snapshots_list)
