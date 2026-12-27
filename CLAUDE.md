@@ -1,6 +1,6 @@
 # pSierra — Project Rules (CLAUDE.md)
 
-The rules for everyone working in this repository, human or Claude. Claude Code loads this file automatically. Project memory (roadmap, lessons, contracts, archive) lives in `.claude/memory/` (§6); subagent role definitions live in `.claude/agents/` (§7).
+The rules for everyone working in this repository, human or Claude. Claude Code loads this file automatically. Project memory (roadmap, lessons, contracts, archive) lives in `.claude/memory/` (§6); the workflow and the independent `tester` subagent (`.claude/agents/`) are described in §7. `AGENTS.md` is the same file for Codex: change both together.
 
 ---
 
@@ -203,20 +203,58 @@ Read OPINION and PLAN before starting a milestone; update them when it is done. 
 
 ---
 
-## 7. Roles
+## 7. Workflow & Roles
 
-Feature work can follow four roles, available as Claude Code subagents in [`.claude/agents/`](.claude/agents/):
+There are two roles. The main session is the **engineer**: it designs, implements and documents, in direct discussion with the user. The **`tester`** is a separate subagent ([`.claude/agents/tester.md`](.claude/agents/tester.md)). It stays separate because an author who misreads an equation tends to write a test with the same misreading; a fresh context does not inherit it.
 
 ```text
-[ manager ]  ──>  [ developer ]  ──>  [ tester ]  ──>  [ teacher ]
-  contract          code & examples     independent tests   theory docs
+contract ──> user approval ──> code & examples ──> tester ──> fixes ──> docs
+engineer                       engineer            subagent   engineer  engineer
 ```
 
-| Role | Mandate | Writes | Does not write |
-| :--- | :--- | :--- | :--- |
-| `manager` | Turns requirements into typed contracts: module placement, signatures, edge cases, verification targets | contracts (`.claude/memory/contracts/`, PLAN) | production code, tests |
-| `developer` | Implements kernels, classes and examples with full docstrings | `src/psierra/`, `examples/` | tests |
-| `tester` | Writes adversarial, physics-based tests independently of the implementation | `tests/` | `src/psierra/` |
-| `teacher` | Writes theory documentation matched 1:1 to the docstrings | `docs/` | code, examples |
+| Role | Writes | Does not write |
+| :--- | :--- | :--- |
+| engineer (main session) | contracts, `src/psierra/`, `examples/`, `docs/`, project memory | the independent tests of its own code, where the tester is required (§7.3) |
+| `tester` (subagent) | `tests/` | `src/psierra/`, `examples/`, `docs/` |
 
-The full pipeline is optional. Small changes can be made directly. For a new physics kernel, or a bug fix whose correctness matters, the tests should be written by someone other than the code's author (the `tester` role).
+Small changes (typos, docs, plots, example parameters, refactors covered by existing tests) skip the contract and the tester.
+
+### 7.1 Contract
+
+A new feature, physics kernel or large refactor starts with a contract in `.claude/memory/contracts/<feature>.md` and a one-line entry in PLAN. Implementation starts only when the user says so. The contract states:
+
+1. Target modules, checked against the actual package layout.
+2. Governing equations and formulation, with references.
+3. Data models and typed class interfaces: array shapes, units, exceptions raised.
+4. Edge cases: inverted elements (J ≤ 0), singular systems, degenerate facets, rank-deficient bases, contact feature switches (face/edge/vertex), partial overlaps, deep penetration.
+5. Verification targets: finite-difference checks, patch tests and rigid-body invariance, momentum balance, analytical benchmarks. Each tolerance has a justification.
+
+### 7.2 Implementation
+
+- Do not change a public signature agreed in the contract without saying why.
+- Check every new energy, force and tangent against central differences in a scratch script before calling the tester. Force and tangent must come from the same definition of the gap or energy.
+- `compute_*` methods do not change history state (friction anchors, lagged quantities). State changes happen in explicit `update_*` or `commit_*` calls. The one exception is the trial state of a constitutive update (`compute_stress_and_tangent`), which `commit_state` accepts or `revert_state` discards.
+- Never allocate dense `n_dofs × n_dofs` matrices for global operators.
+- Do not silence numerical warnings or swallow exceptions.
+- Run every example you touch and report whether it converged.
+
+### 7.3 Independent tests
+
+The `tester` is **required** for new physics kernels (energy, force, tangent, gap, material law), for solver, time-integration and material-history changes, for reduced models, and for bug fixes whose correctness matters. The engineer starts it without asking the user first.
+
+- Start it with a fresh context, never as a fork of the author's session.
+- Give it the contract (or, for a bug fix, the governing equations and the intended behaviour), the list of changed files and the public interface. Do not give it your derivation, your expected numbers, your own check scripts, or the places where you believe the code is right.
+- Fix what it reports in `src/psierra/`. Do not edit, loosen or delete its tests to make them pass. If a test itself is wrong, send the reason back to the tester; if you still disagree, ask the user.
+- After fixes, let the tester check them again.
+
+### 7.4 Documentation
+
+Write or update `docs/` last, after the tester's findings are fixed, because they change what the docs must say. Each feature document has:
+
+1. The derivation: strong form → weak form → discretization → linearization, then contact, reduction or inverse formulation where relevant.
+2. Algorithmic notes.
+3. A code map table: concept | formula | source file | class/method.
+4. A walkthrough of the matching example, with results from a real run.
+5. References with chapter and section.
+
+Document what the code does, not what it should do. If the code differs from the textbook, or a claim has no test, say so in the document and report it to the user. Keep the learning path in `docs/` free of forward dependencies, and keep `docs/README.md` and the docs list in `README.md` in sync with the files.

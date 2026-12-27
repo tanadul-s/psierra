@@ -108,6 +108,6 @@ Comprehensive mathematical derivations, algorithmic notes, and 1:1 code implemen
 
 ---
 
-## Multi-Agent Architecture
+## Project Rules & Workflow
 
-For details on the project mission, coding standards, and multi-agent roles (`manager`, `developer`, `tester`, `teacher`), see [`CLAUDE.md`](CLAUDE.md).
+For the project mission, coding standards and workflow (one engineer role plus an independent `tester`), see [`CLAUDE.md`](CLAUDE.md), or [`AGENTS.md`](AGENTS.md) for Codex.
