@@ -95,7 +95,7 @@ def _run_recorded(name: str, monkeypatch, keep: bool = False):  # noqa: ANN001, 
 # The solver takes a 3.5e14 direction, CCD caps α ≈ 2e-17, and Armijo on Π accepts the
 # step although ‖g_f‖ grows 33.3 → 37.7 (×1.13). Measured, not decided (policy question).
 # Accepted by the user 2026-11-29 as a documented exception (contract Phase 3 status);
-# kept as strict xfail to monitor the behaviour until it is revisited (PLAN.md §2.6).
+# kept as strict xfail to monitor the behaviour until it is revisited (PLAN.md §4.2).
 _GROWTH_XFAIL = {
     "plane_force": "energy (Armijo) line search accepted a step with ‖g_f‖ growth ×1.13 "
     "(33.33 → 37.68, α = 2.0e-17 on a 3.5e14 direction from a singular K_ff before contact)",

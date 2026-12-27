@@ -362,7 +362,7 @@ def _growth_case(name: str, monkeypatch) -> LineSearchRecorder:  # noqa: ANN001
 
 
 # Accepted by the user 2026-11-29 as a documented exception (contract Phase 3 status);
-# kept as strict xfail to monitor the behaviour until it is revisited (PLAN.md §2.6).
+# kept as strict xfail to monitor the behaviour until it is revisited (PLAN.md §4.2).
 _DYN_GROWTH = {
     "incline_stick": "energy (Armijo) line search accepted 9 of 624 non-predictor steps with ‖g_f‖ growth, "
     "worst ×3.84, with velocity smoothing ε_u = ε_v dt = 2e-6 (stiffer friction near stick)",

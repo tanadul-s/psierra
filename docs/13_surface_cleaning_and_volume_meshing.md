@@ -170,7 +170,7 @@ If `SurfaceReport` fails after steps 1–3, the cleaner removes the faulty regio
 
 The loop stops with `SurfaceCleaningError` if `max_repairs` is used up, if no faulty triangle is left to delete (the remaining fault is not local), or if the only fault is nested parts without `embedded_regions` (`SurfaceCleaner._raise_if_unrepairable`). `n_repairs` in `CleaningResult` counts the repairs.
 
-Measured (contract §3, trial scripts of 2026-12-21; PLAN.md for the implemented class): CT skull (61k triangles, $L=3$ mm), 2 repairs, p99 distance 0.80 mm and max 3.91 mm with patch-only repair (1.6 and 5.9 mm before it); a lesion with holes and spikes added, 2 repairs and no rescue needed. With features kept at 30° the same CT skull failed with 9 open edges.
+Measured (contract §3, trial scripts of 2026-12-21; `.claude/memory/archive/PLAN_LOOP3.md` for the implemented class): CT skull (61k triangles, $L=3$ mm), 2 repairs, p99 distance 0.80 mm and max 3.91 mm with patch-only repair (1.6 and 5.9 mm before it); a lesion with holes and spikes added, 2 repairs and no rescue needed. With features kept at 30° the same CT skull failed with 9 open edges.
 
 ---
 
@@ -208,7 +208,7 @@ These are measurements from trial scripts and from the implemented class on the 
 | Surface | Setting | Repairs | Result | Quality |
 | :--- | :--- | :--- | :--- | :--- |
 | MR brain with tumor, 193k triangles, $L=3.5$ mm | features $\ge 30°$ kept | 0 | passes; moved p99 0.29, max 0.89 mm (trial); 6.5 s | 0.241 |
-| MR skull, 452k, $L=3$ mm | no features | 0 | passes; p99 0.41, max 3.55 mm (trial), 0.33 mm p99 (class, PLAN.md) | 0.183 |
+| MR skull, 452k, $L=3$ mm | no features | 0 | passes; p99 0.41, max 3.55 mm (trial), 0.33 mm p99 (class, PLAN_LOOP3.md) | 0.183 |
 | CT skull, 61k, $L=3$ mm | no features | 2 | passes; p99 0.80, max 3.91 mm, volume −0.38 %, 92351 Tet4 (implemented class, patch-only repair; the trial before it: p99 1.61, max 5.29 mm) | 0.129 (trial: 0.111) |
 | CT skull | features $\ge 30°$ kept | 3 | **fails**, 9 open edges | – |
 | Lesion with holes and spikes added, $L=2$ mm | features $\ge 30°$ kept | 2 | passes | 0.140 |
