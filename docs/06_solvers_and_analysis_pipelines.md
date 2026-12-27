@@ -19,10 +19,9 @@ $$\boldsymbol{K}_{ff} \boldsymbol{u}_f = \boldsymbol{f}_f - \boldsymbol{K}_{fp} 
 
 ### 1.2 Solution Algorithm
 
-Because $\boldsymbol{K}_{ff}$ is symmetric and positive definite (for well-constrained physical systems), `pSierra` leverages **SuperLU** direct sparse LU decomposition with column approximate minimum degree (COLAMD) permutation:
-$$\boldsymbol{P} \boldsymbol{K}_{ff} \boldsymbol{Q} = \boldsymbol{L} \boldsymbol{U}$$
-The solution is evaluated via triangular forward and backward substitutions:
-$$\boldsymbol{u}_f = \boldsymbol{U}^{-1} \left( \boldsymbol{L}^{-1} (\boldsymbol{P} \boldsymbol{f}_{eff}) \right)$$
+$\boldsymbol{K}_{ff}$ is sparse and symmetric. [`DirectSolver`](../src/psierra/solver/sparse_linear_solver.py) factorizes it with **PARDISO**:
+$$\boldsymbol{P} \boldsymbol{K}_{ff} \boldsymbol{P}^T = \boldsymbol{L} \boldsymbol{D} \boldsymbol{L}^T$$
+where $\boldsymbol{P}$ is a permutation that keeps the number of new nonzeros in $\boldsymbol{L}$ small, and $\boldsymbol{D}$ has $1 \times 1$ and $2 \times 2$ blocks. Forward and backward substitution then give $\boldsymbol{u}_f$. All implicit analyses use this solver; §1.4 describes it.
 
 ### 1.3 Post-Processing Quantities
 
@@ -33,6 +32,73 @@ $$\boldsymbol{u}_f = \boldsymbol{U}^{-1} \left( \boldsymbol{L}^{-1} (\boldsymbol
 
 - **Minimum Total Potential Energy**: Linear static equilibrium corresponds physically to the state of **minimum total potential energy** $\Pi(\boldsymbol{u}) = U(\boldsymbol{u}) - W_{ext}(\boldsymbol{u})$. The gradient $\frac{\partial \Pi}{\partial \boldsymbol{u}} = \boldsymbol{K}\boldsymbol{u} - \boldsymbol{f} = \boldsymbol{0}$ defines this stationary equilibrium point.
 - **Physical Meaning of Strain Energy $U$**: Represents the internal potential energy stored in the stretched and sheared interatomic bonds of the material. By conservation of energy, the work performed by external forces during gradual loading ($W_{ext} = \frac{1}{2} \boldsymbol{f}_{ext}^T \boldsymbol{u}$) is entirely converted into elastic strain energy ($U$).
+
+### 1.4 The Sparse Direct Solver (`DirectSolver`)
+
+```python
+from psierra.solver import DirectSolver
+
+solver = DirectSolver()             # default of every analysis
+x = solver.solve(A, b)              # factorize and solve; b is (n,) or (n, k)
+
+factorization = solver.factorize(A)  # factorize once
+x = factorization.solve(b)          # solve many times
+```
+
+$\boldsymbol{A}$ must be symmetric; it may be indefinite, as an exact contact Hessian can be. `Factorization` keeps its own copy of the matrix and its own factors, so later solves do not change it. Neither object can be copied or pickled.
+
+**Backends.** `DirectSolver(backend=...)`; `solver.backend` tells which one is in use.
+
+| `backend` | Behaviour |
+| :--- | :--- |
+| `"auto"` (default) | PARDISO; SuperLU with one `RuntimeWarning` per process where PARDISO is not available |
+| `"pardiso"` | $\boldsymbol{L}\boldsymbol{D}\boldsymbol{L}^T$, Intel MKL. `ImportError` where it is not available. Linux and Windows on x86-64 only |
+| `"superlu"` | $\boldsymbol{L}\boldsymbol{U}$ with COLAMD ordering, SciPy. Runs everywhere |
+
+SuperLU replaces PARDISO only where PARDISO cannot be loaded, never after a numerical failure.
+
+**Checks.** Both backends raise `numpy.linalg.LinAlgError` instead of returning a wrong vector:
+
+| Check | Limit |
+| :--- | :--- |
+| $\boldsymbol{A}$, $\boldsymbol{b}$, $\boldsymbol{x}$ finite | – |
+| Symmetry, $\max\lvert\boldsymbol{A} - \boldsymbol{A}^T\rvert / \max\lvert\boldsymbol{A}\rvert$ | $10^{-10}$ |
+| Too small pivots (PARDISO), zero pivot (SuperLU) | none allowed |
+| Residual $\lVert\boldsymbol{A}\boldsymbol{x} - \boldsymbol{b}\rVert / \lVert\boldsymbol{b}\rVert$, per column | $10^{-6}$ |
+| Only if the residual of a column is larger: correction, all columns $\lVert\boldsymbol{A}^{-1}(\boldsymbol{b} - \boldsymbol{A}\boldsymbol{x})\rVert / \lVert\boldsymbol{x}\rVert$ | $10^{-4}$ |
+
+The last check is for a stiff body on a soft one, e.g. aluminium on brain tissue. The stiff part moves far under a small force, so rounding $\boldsymbol{x}$ alone gives a residual above $10^{-6}$ although $\boldsymbol{x}$ is accurate (measured corrections up to $4 \times 10^{-6}$ for a cube of both; from $3 \times 10^{-3}$ for singular systems in Newton runs). The border is not sharp: of 35 552 random loads on singular matrices, one was accepted. If PARDISO runs out of memory it raises `MemoryError`.
+
+A model without enough supports therefore stops with an error. The Newton solver of §3.2 regularizes a singular matrix and tries again, which a body needs that is pushed towards an obstacle it does not touch yet.
+
+**Limits**
+- A body without supports whose loads are in equilibrium has solutions, so its singular matrix is not always detected; $\boldsymbol{x}$ then contains an arbitrary rigid motion. PARDISO often finds this case through its pivots, SuperLU does not. Shape sensing with fewer than three sensors is an example ([Chapter 10](10_inverse_fem_and_parameter_identification.md)).
+- PARDISO refuses some regular matrices with zeros on the diagonal, such as $\text{tridiag}(-1, 0, -1)$.
+- A soft column with a much stiffer body on top can be refused as too badly conditioned. Aluminium on brain tissue: from a soft part about 4 times as long as it is wide (1×1×4 mm); up to about 7 times, rounding decides. A higher stiffness ratio lowers this length.
+- Tangents of elements stretched about 140 times or more can exceed the symmetry limit. The step is then handled as one that cannot be solved.
+
+**Threads.** `pSierra` does not set the number of threads. MKL reads `MKL_NUM_THREADS`; 4 to 8 were fastest for the brain. Use one thread for small interactive models and when several processes solve at the same time. With several threads, repeated solves differ in the last digits.
+
+**Measured** (December 2026, Intel Core Ultra 7 255HX, 4 threads; $n$ = free DOFs):
+
+| One factorization | $n$ | SuperLU | PARDISO |
+| :--- | ---: | ---: | ---: |
+| Brain, static (`0402`) | 31 134 | 6.0 s | 0.22 s |
+| Hertz contact, Tet10 (`0804`) | 19 494 | 2.9 s | 0.16 s |
+| Brain with shell skin | 49 566 | 16.8 s | 0.50 s |
+| CT brain | 137 466 | > 170 s (stopped) | 3.4 s |
+
+For small systems with a kept factorization PARDISO is slower. One thread, including the checks:
+
+| One `Factorization.solve` | SuperLU without checks | PARDISO |
+| :--- | ---: | ---: |
+| 336 DOFs | 0.02 ms | 0.08 ms |
+| 1 911 DOFs | 0.25 ms | 0.35 ms |
+| 31 944 DOFs | 47 ms | 20 ms |
+
+**Licence.** `pypardiso` is BSD, but it loads Intel MKL, which is closed source. Its licence allows free use and redistribution, and says that MKL is not intended for systems whose failure may cause injury or death. A clinical product needs a legal review, or `backend="superlu"`.
+
+**Tests.** [`test_solver_direct.py`](../tests/test_solver_direct.py), [`test_newton_singular.py`](../tests/test_newton_singular.py), [`test_solver_call_sites.py`](../tests/test_solver_call_sites.py).
 
 ---
 
@@ -126,11 +192,11 @@ $$\begin{aligned}
 \end{aligned}$$
 
 #### Computational Acceleration: Single Factorization
-In linear dynamics, $\boldsymbol{K}_{eff}$ is **constant over time**. Therefore, $\boldsymbol{K}_{eff}$ is factorized **only once** at step 0 via SuperLU:
+In linear dynamics, $\boldsymbol{K}_{eff}$ is **constant over time**. Therefore, $\boldsymbol{K}_{eff}$ is factorized **only once**, before the first step (§1.4):
 ```python
-solve_step = spspla.factorized(K_eff)
+factorization = DirectSolver().factorize(K_eff)
 ```
-Each subsequent time step requires only an $\mathcal{O}(N)$ back-substitution.
+Each time step then needs one back-substitution, `factorization.solve(f_eff)`.
 
 ---
 
@@ -163,7 +229,7 @@ $$\Pi(\boldsymbol{u}) = \Pi_{\text{int}}(\boldsymbol{u}) - \lambda\,\boldsymbol{
 
 where $\Pi_{\text{int}}$ is `Domain.compute_strain_energy()` and $E_c$ the contact potentials of [Chapter 12](12_contact_mechanics_contracts_and_baselines.md) (none for a contact-free problem). Per iteration ([`IncrementalPotentialSolver.solve`](../src/psierra/analysis/newton.py)):
 
-1. Solve $\boldsymbol{K}_{ff}\,\boldsymbol{d}_f = -\boldsymbol{g}_f - \boldsymbol{K}_{fp}\boldsymbol{d}_p$ (with $\boldsymbol{d}_p$ the prescribed increment still to apply). If $\boldsymbol{g}^T\boldsymbol{d} \ge 0$ (indefinite tangent), regularize $\boldsymbol{K}_{ff} + \tau\boldsymbol{I}$ ($\tau$ ×10, up to 5 tries) before failing.
+1. Solve $\boldsymbol{K}_{ff}\,\boldsymbol{d}_f = -\boldsymbol{g}_f - \boldsymbol{K}_{fp}\boldsymbol{d}_p$ (with $\boldsymbol{d}_p$ the prescribed increment still to apply). If $\boldsymbol{g}^T\boldsymbol{d} \ge 0$ (indefinite tangent) or $\boldsymbol{K}_{ff}$ is singular (e.g. no contact yet and no other support), regularize $\boldsymbol{K}_{ff} + \tau\boldsymbol{I}$ ($\tau$ ×10, up to 5 tries) before failing.
 2. With contact: update the candidate pairs over the step and cap $\alpha_0$ by the continuous-collision step bound; without contact $\alpha_0 = 1$.
 3. Backtrack $\alpha \leftarrow \tfrac12\alpha$ from $\alpha_0$ until the **Armijo condition on the potential** holds, $\Pi(\boldsymbol{u}+\alpha\boldsymbol{d}) \le \Pi(\boldsymbol{u}) + c_1 \alpha\,\boldsymbol{g}^T\boldsymbol{d}$, $c_1 = 10^{-4}$. Trial states that cannot be evaluated (element inversion, inadmissible material state: `ValueError`) count as rejections, which is the **inversion guard**.
 4. Domains without a strain energy (`Shell3Corotational`, `Viscoelastic`) fall back to residual backtracking, $\|\boldsymbol{g}_f(\boldsymbol{u}+\alpha\boldsymbol{d})\| \le (1 - c_1\alpha)\,\|\boldsymbol{g}_f(\boldsymbol{u})\|$, which never accepts residual growth.
@@ -307,17 +373,17 @@ Opening `result.pvd` in ParaView provides an interactive animation time slider a
 
 For surgical robotics training, interactive virtual reality, and haptic feedback, physical simulation must operate in real time ($>60 \text{ FPS}$ rendering, $>1,000 \text{ Hz}$ haptic rate) with asynchronous user disturbances (force pulses, needle probes, continuous sinusoidal harmonic excitations).
 
-[`InteractiveDynamicSimulation`](../src/psierra/analysis/interactive_dynamic.py) provides a dedicated online dynamic solver leveraging single-factorization SuperLU reuse and Generalized-$\alpha$ time integration.
+[`InteractiveDynamicSimulation`](../src/psierra/analysis/interactive_dynamic.py) provides a dedicated online dynamic solver that reuses a single factorization, with Generalized-$\alpha$ time integration.
 
 ### 6.1 Architectural Pillars for Real-Time Physics
 
 1. **Pre-Factorized Dynamic Stiffness $\boldsymbol{K}_{\text{eff}}$**:
    In linear dynamics, the effective dynamic stiffness:
    $$\boldsymbol{K}_{\text{eff}} = (1 - \alpha_f) \boldsymbol{K}_{ff} + (1 - \alpha_m) a_0 \boldsymbol{M}_{ff} + (1 - \alpha_f) a_1 \boldsymbol{C}_{ff}$$
-   remains strictly constant across all time steps. By computing its sparse LU factorization once at initialization (`scipy.sparse.linalg.factorized`), each subsequent physics time step reduces to a pure forward/backward substitution $\mathcal{O}(N)$:
+   remains strictly constant across all time steps. It is factorized once at initialization (`DirectSolver.factorize`, §1.4), so each physics step is one forward and backward substitution:
    $$\boldsymbol{u}_{f,n+1} = \boldsymbol{K}_{\text{eff}}^{-1} \boldsymbol{f}_{\text{eff}}$$
    where $\boldsymbol{f}_{\text{eff}}$ contains the constant load $-\boldsymbol{K}_{fp}\boldsymbol{u}_p$ of prescribed displacements,
-   achieving physics calculation times under $85\,\mu\text{s}$ per step ($> 12,000 \text{ Hz}$).
+   For the 771-DOF beam of `1101` this gives about 2 000 steps per second with the default number of MKL threads and 4 600 with `MKL_NUM_THREADS=1` (December 2026). A load that is not finite raises `numpy.linalg.LinAlgError` before the step changes any state.
 
 2. **Decoupled Physics & Rendering Clocks**:
    Rendering runs at screen refresh rates ($60 - 144 \text{ FPS}$), whereas dynamic stability requires fixed physics increments $\Delta t \approx 1 - 2 \text{ ms}$ ($500 - 1000 \text{ Hz}$). The method `advance_wall_clock(dt_wall, max_substeps=20)` accumulates elapsed real time and takes sub-steps to keep physics synchronized with reality while clamping sub-steps to prevent the "spiral of death" during GUI freezes.
@@ -340,7 +406,7 @@ For surgical robotics training, interactive virtual reality, and haptic feedback
    The initial acceleration follows from the balance at $t = 0$, $\boldsymbol{M}_{ff}\boldsymbol{a}_0 = \boldsymbol{f}_{ext,f} - \boldsymbol{C}_{ff}\boldsymbol{v}_0 - \boldsymbol{f}_{int,f}(\boldsymbol{u}_0)$, with the prescribed values in $\boldsymbol{u}_0$ and every load set before the first step (`InteractiveDynamicSimulation._update_acceleration`), as in `LinearDynamicAnalysis` and `NonlinearDynamicAnalysis`.
 
 6. **Step Recovery (nonlinear mode)**:
-   With few modified-Newton iterations and a large $\Delta t$, a correction can invert an element, or leave a larger residual than no motion at all. The second case is detected without another assembly, with $\boldsymbol{f}_{int}(\boldsymbol{u}_{mid}) \approx (1-\alpha_f)\boldsymbol{f}_{int}(\boldsymbol{u}_{n+1}) + \alpha_f\boldsymbol{f}_{int}(\boldsymbol{u}_n)$. The step is then solved again with the full Newton method and residual backtracking, in internal steps $\Delta t/4, \dots, \Delta t/64$, halved whenever one does not converge (`InteractiveDynamicSimulation._recover_step`). This is slower than real time; `SimulationStats.recovered_steps` counts such steps. If the smallest internal step fails too, the step is given up: the displacement is kept, the velocity is halved, a `RuntimeWarning` appears once per run and `rejected_steps` counts it. A residual that is large but smaller than at the start of the step is accepted, as intended for real-time use.
+   With few modified-Newton iterations and a large $\Delta t$, a correction can fail to solve, invert an element, or leave a larger residual than no motion at all. The second case is detected without another assembly, with $\boldsymbol{f}_{int}(\boldsymbol{u}_{mid}) \approx (1-\alpha_f)\boldsymbol{f}_{int}(\boldsymbol{u}_{n+1}) + \alpha_f\boldsymbol{f}_{int}(\boldsymbol{u}_n)$. The step is then solved again with the full Newton method and residual backtracking, in internal steps $\Delta t/4, \dots, \Delta t/64$, halved whenever one does not converge (`InteractiveDynamicSimulation._recover_step`). This is slower than real time; `SimulationStats.recovered_steps` counts such steps. If the smallest internal step fails too, the step is given up: the displacement is kept, the velocity is halved, a `RuntimeWarning` appears once per run and `rejected_steps` counts it. A residual that is large but smaller than at the start of the step is accepted, as intended for real-time use.
 
 ---
 
@@ -348,6 +414,7 @@ For surgical robotics training, interactive virtual reality, and haptic feedback
 
 | Solver / Concept | Formulation | Source File | Class & Method |
 | --- | --- | --- | --- |
+| Sparse Direct Solver | $\boldsymbol{P}\boldsymbol{A}\boldsymbol{P}^T = \boldsymbol{L}\boldsymbol{D}\boldsymbol{L}^T$ | [`sparse_linear_solver.py`](../src/psierra/solver/sparse_linear_solver.py) | `DirectSolver.solve()`, `DirectSolver.factorize()`, `Factorization.solve()` |
 | Linear Static Solver | $\boldsymbol{K}_{ff}\boldsymbol{u}_f = \boldsymbol{f}_{eff}$ | [`linear_static.py`](../src/psierra/analysis/linear_static.py) | `LinearStaticAnalysis.solve()` |
 | Linear Dynamic Solver | Implicit Generalized-$\alpha$ | [`linear_dynamic.py`](../src/psierra/analysis/linear_dynamic.py) | `LinearDynamicAnalysis.solve()` |
 | Rayleigh Damping | $\boldsymbol{C} = \alpha \boldsymbol{M} + \beta \boldsymbol{K}$ | [`rayleigh.py`](../src/psierra/damping/rayleigh.py) | `RayleighDamping.assemble_damping_matrix()` |
@@ -371,7 +438,7 @@ flowchart TD
     Start["Physical Engineering Problem"] --> TimeDep{"Time-Dependent<br/>Dynamics?"}
 
     TimeDep -- No: Static --> Nonlin{"Geometric or<br/>Material Nonlinearity?"}
-    Nonlin -- "No: Small Strain (ε << 1)" --> Case1["<b>Case 1: Linear Static</b><br/>LinearStaticAnalysis<br/>Direct Sparse SuperLU"]
+    Nonlin -- "No: Small Strain (ε << 1)" --> Case1["<b>Case 1: Linear Static</b><br/>LinearStaticAnalysis<br/>Sparse Direct Solver"]
     Nonlin -- "Yes: Large Strain / Rotation" --> ContactCheck{"Contact Constraints<br/>Present?"}
     ContactCheck -- No --> Case3["<b>Case 3: Nonlinear Static</b><br/>NonlinearStaticAnalysis<br/>Incremental Newton-Raphson + Line Search"]
     ContactCheck -- Yes --> Case6A["<b>Case 6A: Static Contact</b><br/>NonlinearStaticAnalysis + SurfaceContact / ObstacleContact<br/>Barrier or penalty potential, CCD-capped Newton"]
@@ -393,11 +460,11 @@ The following master matrix cross-references every analysis case against its und
 
 | Analysis Case | Physical Regime & Kinematics | Continuum Governing Equation | Discrete Algebraic System & Residual | Solution Algorithm | Primary Code Classes & Methods | Canonical Examples & Output Formats |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Case 1: Linear Static** | Infinitesimal small strains ($\|\nabla \boldsymbol{u}\| \ll 1$), time-independent steady state | $\nabla \cdot \boldsymbol{\sigma} + \boldsymbol{b} = \boldsymbol{0}$<br/>$\boldsymbol{\varepsilon} = \frac{1}{2}(\nabla \boldsymbol{u} + \nabla \boldsymbol{u}^T)$<br/>$\boldsymbol{\sigma} = \mathbb{C} : \boldsymbol{\varepsilon}$ | $\boldsymbol{K}_{ff} \boldsymbol{u}_f = \boldsymbol{f}_f - \boldsymbol{K}_{fp} \boldsymbol{u}_p$<br/>$\boldsymbol{R} = \boldsymbol{K}\boldsymbol{u} - \boldsymbol{f}_{ext} = \boldsymbol{0}$ | Direct sparse SuperLU factorization ($\boldsymbol{P}\boldsymbol{K}\boldsymbol{Q} = \boldsymbol{L}\boldsymbol{U}$) with COLAMD ordering; single substitution $\mathcal{O}(N^{1.5})$ | [`LinearStaticAnalysis.solve()`](../src/psierra/analysis/linear_static.py)<br/>[`SolidDomain.assemble_stiffness_matrix()`](../src/psierra/domain/solid.py)<br/>[`DirichletManager.condense_system()`](../src/psierra/boundary/dirichlet.py) | [`0201_beam.py`](../examples/02_linear_static/0201_beam.py) (`--load tip|gravity|both`)<br/>[`0203_beam_shell.py`](../examples/02_linear_static/0203_beam_shell.py)<br/>Output: `result.vtu` |
+| **Case 1: Linear Static** | Infinitesimal small strains ($\|\nabla \boldsymbol{u}\| \ll 1$), time-independent steady state | $\nabla \cdot \boldsymbol{\sigma} + \boldsymbol{b} = \boldsymbol{0}$<br/>$\boldsymbol{\varepsilon} = \frac{1}{2}(\nabla \boldsymbol{u} + \nabla \boldsymbol{u}^T)$<br/>$\boldsymbol{\sigma} = \mathbb{C} : \boldsymbol{\varepsilon}$ | $\boldsymbol{K}_{ff} \boldsymbol{u}_f = \boldsymbol{f}_f - \boldsymbol{K}_{fp} \boldsymbol{u}_p$<br/>$\boldsymbol{R} = \boldsymbol{K}\boldsymbol{u} - \boldsymbol{f}_{ext} = \boldsymbol{0}$ | Sparse direct factorization ($\boldsymbol{P}\boldsymbol{K}\boldsymbol{P}^T = \boldsymbol{L}\boldsymbol{D}\boldsymbol{L}^T$, §1.4) and one substitution | [`LinearStaticAnalysis.solve()`](../src/psierra/analysis/linear_static.py)<br/>[`SolidDomain.assemble_stiffness_matrix()`](../src/psierra/domain/solid.py)<br/>[`DirichletManager.condense_system()`](../src/psierra/boundary/dirichlet.py) | [`0201_beam.py`](../examples/02_linear_static/0201_beam.py) (`--load tip|gravity|both`)<br/>[`0203_beam_shell.py`](../examples/02_linear_static/0203_beam_shell.py)<br/>Output: `result.vtu` |
 | **Case 2: Linear Dynamic** | Small strains with inertia, Rayleigh viscous damping, and transient vibrations | $\rho \ddot{\boldsymbol{u}} + \mu \dot{\boldsymbol{u}} - \nabla \cdot \boldsymbol{\sigma} = \boldsymbol{b}(t)$<br/>$\boldsymbol{\sigma} = \mathbb{C} : \boldsymbol{\varepsilon}$ | $\boldsymbol{M}\ddot{\boldsymbol{u}} + \boldsymbol{C}\dot{\boldsymbol{u}} + \boldsymbol{K}\boldsymbol{u} = \boldsymbol{f}_{ext}(t)$<br/>$\boldsymbol{K}_{eff}\boldsymbol{u}_{f, n+1} = \boldsymbol{f}_{eff, n+1}$<br/>$\boldsymbol{C} = \alpha \boldsymbol{M} + \beta \boldsymbol{K}$ | Implicit Generalized-$\alpha$ method ($\rho_\infty \in [0, 1]$). $\boldsymbol{K}_{eff}$ is factorized **once** at $t=0$; subsequent time steps execute via back-substitution $\mathcal{O}(N)$ | [`LinearDynamicAnalysis.solve()`](../src/psierra/analysis/linear_dynamic.py)<br/>[`RayleighDamping.assemble_damping_matrix()`](../src/psierra/damping/rayleigh.py)<br/>[`SolidDomain.assemble_mass_matrix()`](../src/psierra/domain/solid.py) | [`0301_beam.py`](../examples/03_linear_dynamic/0301_beam.py)<br/>[`0302_brain.py`](../examples/03_linear_dynamic/0302_brain.py)<br/>Output: `result.pvd` + `step_xxxxx.vtu` |
 | **Case 3: Nonlinear Static** | Finite strains, large 3D rotations, hyperelasticity (Hookean, Neo-Hookean, Mooney-Rivlin, Yeoh), chord preservation, Poynting effect | $\nabla_{\boldsymbol{X}} \cdot (\boldsymbol{F}\boldsymbol{S}) + \boldsymbol{b}_0 = \boldsymbol{0}$ (TL)<br/>$\nabla_{\boldsymbol{x}} \cdot \boldsymbol{\sigma} + \boldsymbol{b} = \boldsymbol{0}$ (UL)<br/>$\boldsymbol{F} = \boldsymbol{R}\boldsymbol{U}$ (CR) | $\boldsymbol{R}(\boldsymbol{u}) = \lambda \boldsymbol{f}_{ext} - \boldsymbol{f}_{int}(\boldsymbol{u}) = \boldsymbol{0}$<br/>$\boldsymbol{K}_{tan}(\boldsymbol{u}_k)\Delta \boldsymbol{u}_k = \boldsymbol{R}(\boldsymbol{u}_k)$<br/>$\boldsymbol{K}_{tan} = \boldsymbol{K}_{mat} + \boldsymbol{K}_{geo}$ | Incremental load stepping ($\lambda = \frac{s}{N_{steps}}$) + Newton-Raphson equilibrium iterations + 16-trial backtracking line search with element inversion guard ($\det(\boldsymbol{F}) > 0$) | [`NonlinearStaticAnalysis.solve()`](../src/psierra/analysis/nonlinear_static.py)<br/>[`SolidDomain.assemble_tangent_stiffness()`](../src/psierra/domain/solid.py)<br/>[`SolidDomain.assemble_internal_force_vector()`](../src/psierra/domain/solid.py) | [`0401_beam.py`](../examples/04_nonlinear_static/0401_beam.py) (`--formulation`, `--element`, `--material`, `--all`)<br/>[`0402_brain.py`](../examples/04_nonlinear_static/0402_brain.py)<br/>Output: `result.vtu` or `result_[variant].vtu` |
 | **Case 4: Nonlinear Dynamic** | Large-strain dynamic vibrations, large-amplitude swinging, shock wave mitigation, finite deformation inertia | $\rho_0 \ddot{\boldsymbol{u}} + \mu_0 \dot{\boldsymbol{u}} - \nabla_{\boldsymbol{X}} \cdot (\boldsymbol{F}\boldsymbol{S}) = \boldsymbol{b}_0(t)$ | $\boldsymbol{R}_{mid} = \boldsymbol{f}_{ext}(t_{n+1-\alpha_f}) - \boldsymbol{M}\ddot{\boldsymbol{u}}_{n+1-\alpha_m}$<br/>$\quad - \boldsymbol{C}\dot{\boldsymbol{u}}_{n+1-\alpha_f} - \boldsymbol{f}_{int}(\boldsymbol{u}_{n+1-\alpha_f}) = \boldsymbol{0}$<br/>$\boldsymbol{K}_{eff}\delta \boldsymbol{u} = \boldsymbol{R}_{mid}$ | Implicit Generalized-$\alpha$ predictor-corrector with inner Newton-Raphson tangent updates and high-frequency spectral filtering ($\rho_\infty$) | [`NonlinearDynamicAnalysis.solve()`](../src/psierra/analysis/nonlinear_dynamic.py)<br/>[`PvdWriter`](../src/psierra/exchange/pvd.py) | [`0501_beam.py`](../examples/05_nonlinear_dynamic/0501_beam.py) (`--formulation`, `--integrator`, `--material`)<br/>[`0502_brain.py`](../examples/05_nonlinear_dynamic/0502_brain.py)<br/>Output: `result.pvd` + `step_xxxxx.vtu` |
-| **Case 5: Interactive Dynamic** | Real-time virtual reality, surgical simulators, haptics ($>1000\text{ Hz}$ physics, $60+\text{ FPS}$ GUI) with asynchronous external user probes | $\boldsymbol{M}\ddot{\boldsymbol{u}} + \boldsymbol{C}\dot{\boldsymbol{u}} + \boldsymbol{K}\boldsymbol{u} = \boldsymbol{f}_{ext} + \boldsymbol{f}_{user}(t)$ | $\boldsymbol{K}_{eff}\boldsymbol{u}_{n+1} = \boldsymbol{f}_{eff}(t, \boldsymbol{f}_{perturb}, \boldsymbol{f}_{harm})$ | Online Generalized-$\alpha$ with decoupled wall-clock / rendering timers (`advance_wall_clock()`), single SuperLU factorization, and in-place VTK grid buffer updates | [`InteractiveDynamicSimulation.step()`](../src/psierra/analysis/interactive_dynamic.py)<br/>[`InteractiveDynamicSimulation.advance_wall_clock()`](../src/psierra/analysis/interactive_dynamic.py)<br/>[`InteractiveDynamicSimulation.update_pyvista_grid()`](../src/psierra/analysis/interactive_dynamic.py) | [`1101_beam.py`](../examples/11_interactive/1101_beam.py) (`--mode bending|torsion`)<br/>Output: Live PyVista 3D UI + optional `result.pvd` |
+| **Case 5: Interactive Dynamic** | Real-time virtual reality, surgical simulators, haptics ($>1000\text{ Hz}$ physics, $60+\text{ FPS}$ GUI) with asynchronous external user probes | $\boldsymbol{M}\ddot{\boldsymbol{u}} + \boldsymbol{C}\dot{\boldsymbol{u}} + \boldsymbol{K}\boldsymbol{u} = \boldsymbol{f}_{ext} + \boldsymbol{f}_{user}(t)$ | $\boldsymbol{K}_{eff}\boldsymbol{u}_{n+1} = \boldsymbol{f}_{eff}(t, \boldsymbol{f}_{perturb}, \boldsymbol{f}_{harm})$ | Online Generalized-$\alpha$ with decoupled wall-clock / rendering timers (`advance_wall_clock()`), a single factorization, and in-place VTK grid buffer updates | [`InteractiveDynamicSimulation.step()`](../src/psierra/analysis/interactive_dynamic.py)<br/>[`InteractiveDynamicSimulation.advance_wall_clock()`](../src/psierra/analysis/interactive_dynamic.py)<br/>[`InteractiveDynamicSimulation.update_pyvista_grid()`](../src/psierra/analysis/interactive_dynamic.py) | [`1101_beam.py`](../examples/11_interactive/1101_beam.py) (`--mode bending|torsion`)<br/>Output: Live PyVista 3D UI + optional `result.pvd` |
 | **Case 6: Contact Mechanics** | Non-penetration (Signorini: $g_N \ge 0, p_N \ge 0, p_N g_N = 0$) regularized by a barrier or penalty potential; rigid obstacles, deformable-deformable and self-contact, lagged smoothed Coulomb friction | $\boldsymbol{t}_c = p_N \boldsymbol{n} + \boldsymbol{t}_T$ on $\Gamma_c$; $\Pi = \Pi_{\text{int}} - \boldsymbol{f}_{\text{ext}}^T\boldsymbol{u} + E_c + E_f$ | $\boldsymbol{g} = \boldsymbol{f}_{\text{int}} - \boldsymbol{f}_{\text{ext}} + \nabla E_c + \nabla E_f = \boldsymbol{0}$<br/>$\boldsymbol{K} = \boldsymbol{K}_{\text{int}} + \nabla^2 E_c + \nabla^2 E_f$ (blocks projected to PSD) | Projected Newton on $\Pi$ with continuous-collision-detection step cap and Armijo backtracking; backward-Euler incremental potential in time; friction lagging loop | [`IncrementalPotentialSolver.solve()`](../src/psierra/analysis/newton.py)<br/>[`SurfaceContact`](../src/psierra/contact/model.py)<br/>[`ObstacleContact`](../src/psierra/contact/model.py)<br/>[`NonlinearDynamicAnalysis.solve()`](../src/psierra/analysis/nonlinear_dynamic.py) | [`0801_beam_floor_barrier.py`](../examples/08_contact/0801_beam_floor_barrier.py)<br/>[`0802_cuboid_self_contact.py`](../examples/08_contact/0802_cuboid_self_contact.py)<br/>[`0804_hertz_sphere_contact.py`](../examples/08_contact/0804_hertz_sphere_contact.py)<br/>[`0805_frictional_stick_slip.py`](../examples/08_contact/0805_frictional_stick_slip.py)<br/>Output: `.vtu` / `.xdmf` (see [Chapter 12](12_contact_mechanics_contracts_and_baselines.md)) |
 
 ---
@@ -414,7 +481,7 @@ flowchart TD
     A4 --> A5["Domain: Assemble Global Sparse Stiffness K"]
     A5 --> A6["DirichletManager: Partition DOFs into Free (f) and Prescribed (p)"]
     A6 --> A7["Static Condensation: f_eff = f_f - K_fp * u_p"]
-    A7 --> A8["Sparse Direct Solver (SuperLU): K_ff * u_f = f_eff"]
+    A7 --> A8["Sparse Direct Solver: K_ff * u_f = f_eff"]
     A8 --> A9["Reconstruct Full Displacement: u = [u_f, u_p]"]
     A9 --> A10["Recover Support Reactions: R = K * u - f_ext"]
     A10 --> A11["Compute Stresses: Cauchy, von Mises, St. Venant"]
@@ -429,10 +496,10 @@ flowchart TD
     B2 --> B3["Calculate Chung-Hulbert Parameters: α_m, α_f, γ, β"]
     B3 --> B4["Assemble Constant Global Matrices: K, M, and C = α M + β K"]
     B4 --> B5["Form Effective Dynamic Matrix: K_eff = (1-α_f) K_ff + (1-α_m) a_0 M_ff + (1-α_f) a_1 C_ff"]
-    B5 --> B6["<b>Single Factorization at t=0</b>: SuperLU factorize(K_eff)"]
+    B5 --> B6["<b>Single Factorization at t=0</b>: DirectSolver.factorize(K_eff)"]
     B6 --> B7["Time Loop: Step n = 0 to N_steps"]
     B7 --> B8["Assemble Dynamic RHS: f_eff,n+1 using u_n, v_n, a_n"]
-    B8 --> B9["Fast Back-Substitution O(N): u_f,n+1 = solve_step(f_eff,n+1)"]
+    B8 --> B9["Fast Back-Substitution O(N): u_f,n+1 = factorization.solve(f_eff,n+1)"]
     B9 --> B10["Newmark Corrections: Update v_n+1, a_n+1"]
     B10 --> B11["Write VTK Snapshot: step_xxxxx.vtu & update result.pvd"]
     B11 --> B12{"More Steps?"}

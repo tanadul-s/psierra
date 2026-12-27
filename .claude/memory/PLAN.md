@@ -4,7 +4,7 @@ What is open, and where we are. Rules are in `CLAUDE.md`, lessons in `OPINION.md
 
 ## 1. Where we are
 
-> **Loop 3 → Task 3.6 Linear solver → Step 2 in progress** (started 2026-12-27). Step 1 is coded; open: the residual check rejects valid stiff-on-soft models (5 tests) and the pivot check a zero-diagonal matrix (1 test), user decision pending. Step 2 is coded and tested; open: `FullOrderShapeSensingSolver` ignores `free_dofs` (1 test) and the symmetry limit refuses tangents of blown-up runs, user decision pending.
+> **Loop 3 → Task 3.6 Linear solver → Steps 1–3 coded, tested and documented** (2026-12-27). Before closing (delete the contract, move the task to the archive), two user decisions: SuperLU back-substitution for small systems (linear `1101` fell from 11 700 to about 2 000 Hz), and a check that sensors and `free_dofs` fix the rigid motions in `FullOrderShapeSensingSolver` (SuperLU returns an arbitrary field).
 >
 > Finished last: Task 3.5 Batched assembly (2026-12-27).
 
@@ -40,7 +40,7 @@ Contracts exist only since Loop 3 (first one on 2026-11-28). "–" means that th
 | 3.3 Surface cleaning | done 2026-12-23 | deleted, see `docs/13` |
 | 3.4 One material per region | done 2026-12-25 | deleted, see `docs/05` §1.3 |
 | 3.5 Batched assembly | done 2026-12-27 | deleted, see `docs/05` §1.4 |
-| **3.6 Linear solver** | **in progress**: Step 2, open decisions (§1) | [linear_solver](contracts/linear_solver.md) |
+| **3.6 Linear solver** | **in progress**: steps done, two open decisions (§1) | [linear_solver](contracts/linear_solver.md) |
 | 3.7 Real-time reduced contact | partly done | – |
 | 3.8 Patient mesh pipeline | open | – |
 | 3.9 Thin corotational shells in static analysis | open | – |
@@ -54,9 +54,9 @@ Larger bug fixes made between the tasks (`Shell3` signs, viscoelastic history, s
 
 SuperLU takes about 90 % of a static solve on the brain. PARDISO replaces it (6.0 → 0.22 s per factorization); SuperLU stays where PARDISO is not available.
 
-- [ ] Step 1: `DirectSolver` with both backends, `Factorization`, Newton with a singular matrix.
-- [ ] Step 2: dynamics, shape sensing, `basis.py`, examples.
-- [ ] Step 3: docs.
+- [x] Step 1: `DirectSolver` with both backends, `Factorization`, Newton with a singular matrix.
+- [x] Step 2: dynamics, shape sensing, `basis.py`, examples.
+- [x] Step 3: docs.
 
 ### 3.7 Real-time reduced contact
 

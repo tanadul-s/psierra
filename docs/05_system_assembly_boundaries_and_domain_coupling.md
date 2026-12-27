@@ -25,11 +25,11 @@ flowchart LR
     ElemK["Element k_e<br/>Dense Array"]
     COO["Coordinate Triplets<br/>(rows, cols, data)"]
     CSR["Compressed Sparse Row (CSR)<br/>scipy.sparse.csr_matrix"]
-    LU["Direct SuperLU Factorization<br/>splu(K_ff)"]
+    LU["Sparse Direct Solver<br/>DirectSolver.solve(K_ff, f)"]
 
     ElemK -- "Mesh Topology Mapping" --> COO
     COO -- "Duplicate Summation" --> CSR
-    CSR -- "Slicing [free_dofs], then CSC" --> LU
+    CSR -- "Slicing [free_dofs]" --> LU
 ```
 
 ### 1.2 From Triplets to Compressed Sparse Row (CSR)
@@ -38,7 +38,7 @@ Once all element contributions are collected into flat 1D arrays, [`assemble_spa
 coo = spsp.coo_matrix((data, (rows, cols)), shape=(total_dofs, total_dofs))
 K = coo.tocsr()
 ```
-The conversion sums the overlapping contributions of elements that share nodes. `rows` and `cols` depend only on the connectivity, so each domain computes them once. The solvers slice the free DOFs and convert that block to Compressed Sparse Column (CSC), the format SuperLU factorizes.
+The conversion sums the overlapping contributions of elements that share nodes. `rows` and `cols` depend only on the connectivity, so each domain computes them once. The solvers slice the free DOFs and pass that block to `DirectSolver` ([Chapter 06, §1.4](06_solvers_and_analysis_pipelines.md)).
 
 #### Physical Meaning of Global Matrix Assembly (Newton's Third Law)
 - **Cancellation of Internal Interface Tractions**: Consider two adjacent tetrahedral elements sharing a triangular facet. By Newton's Third Law (action and reaction), the internal stress traction that Element 1 exerts across the facet onto Element 2 is equal in magnitude and opposite in direction to the traction that Element 2 exerts on Element 1:
@@ -112,9 +112,9 @@ All other elements are evaluated one by one, with the same results. `Tet4Fbar` c
 | Strain energy | 0.99 s | 0.04 s |
 | Tangent of a skin with 12 284 `Shell3Corotational` | 3.8 s | 0.12 s |
 | Element stresses, Neo-Hookean | 5.1 s | 0.53 s |
-| Example `0402`, one load step | 107.7 s | 28.4 s |
+| Example `0402`, one load step, with the SuperLU solver of that time | 107.7 s | 28.4 s |
 
-The whole solve gains less than the assembly, because the sparse factorizations did not change and now take most of the time.
+The whole solve gained less than the assembly, because the sparse factorizations then took most of the time. With PARDISO ([Chapter 06, §1.4](06_solvers_and_analysis_pipelines.md)) the same load step takes 4.1 s.
 
 **Tests.** Batched and single evaluation agree to a relative error below $10^{-11}$, also at the block limits (1023, 1024 and 1025 elements), with interleaved regions, history and inverted elements: [`test_batched_assembly_solid.py`](../tests/test_batched_assembly_solid.py), [`test_batched_assembly_shell_viscoelastic.py`](../tests/test_batched_assembly_shell_viscoelastic.py), [`test_batched_assembly_training_stresses.py`](../tests/test_batched_assembly_training_stresses.py). A test with the `timing` mark requires at least a factor of 10 over the loop.
 
@@ -229,7 +229,7 @@ $$\boldsymbol{K}_{\text{coupled}} = \boldsymbol{K}_{\text{solid}} + \boldsymbol{
 This guarantees:
 - Exact zero-slip kinematic coupling.
 - Symmetric, positive-definite global tangent stiffness matrices.
-- Direct solution using standard sparse direct SuperLU factorization via `LinearStaticAnalysis`.
+- Direct solution with the sparse direct solver via `LinearStaticAnalysis`.
 
 $\boldsymbol{K}_{\text{solid}}$ and $\boldsymbol{M}_{\text{solid}}$ are those of the `SolidDomain`, so regions with their own materials (§1.3) work unchanged. The time step and the material history are passed on to the solid. Shell elements keep no history, so [`ShellDomain`](../src/psierra/domain/shell.py) raises `ValueError` for a viscoelastic material.
 

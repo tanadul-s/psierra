@@ -1,6 +1,6 @@
 # Contract: Sparse Direct Solver
 
-Status: **APPROVED** by the user on 2026-12-27 (decisions D1–D6, §7). Not started: implementation waits for the user's start signal.
+Status: **APPROVED** by the user on 2026-12-27 (decisions D1–D6, §7). Steps 1 and 2 done. **Amended** 2026-12-27 (user): D7–D10, §7.
 Task: 3.6 of Loop 3 ([`PLAN.md`](../PLAN.md)).
 Scope: `src/psierra/solver/`, `analysis/` (`newton.py`, `linear_dynamic.py`, `interactive_dynamic.py`), `inverse/shape_sensing.py`, `reduction/basis.py`, examples that call SciPy's solvers directly, `pyproject.toml`.
 
@@ -130,7 +130,8 @@ PARDISO is called through `pypardiso`, public methods only, with matrix type −
 |---|---|---|
 | Symmetry: max\|A − Aᵀ\| / max\|A\| | 1e-10 | PARDISO reads only the upper triangle, so an unsymmetric A would give a wrong answer. SuperLU could solve it, but a model must not work on one computer and fail on another. Recorded: 1e-15. Cost 16 ms on the brain |
 | Perturbed pivots (PARDISO); "exactly singular" error (SuperLU) | none | §1.5 |
-| Residual ‖A x − b‖ / ‖b‖, per column | 1e-6 | Valid systems reach 6.5e-12, singular ones 0.08 and more. Cost 1 ms |
+| Residual ‖A x − b‖ / ‖b‖, per column | 1e-6 | The recorded systems reach 6.5e-12, singular ones 0.08 and more. Cost 1 ms |
+| Only if the residual fails: correction ‖A⁻¹(b − A x)‖ / ‖x‖, per column | 1e-4 | D7. Aluminium on brain: residual 1e-6 to 7e-6 but correction ≤ 2e-6. Singular systems: correction ≥ 3e-3 |
 | A, b and x finite; no error from the backend (except out of memory, §3.3) | – | |
 
 b = 0 returns x = 0.
@@ -216,7 +217,7 @@ Each step ends with the full test suite.
 
 ## 7. Decisions
 
-D1–D6 approved on 2026-12-27.
+D1–D10 approved on 2026-12-27.
 
 | # | Question | Decision |
 |---|---|---|
@@ -225,6 +226,10 @@ D1–D6 approved on 2026-12-27.
 | D3 | What happens with a singular matrix? | **Raise an error; Newton regularizes** (§3.4). Changes behaviour: a linear static model without enough supports stops with an error instead of returning huge displacements |
 | D4 | Replace `FactorizedSolver` by `DirectSolver.factorize`? | **Yes** |
 | D5 | Also fix the repeated factorizations in `shape_sensing.py` and `basis.py`, and the hidden exceptions in `basis.py`? | **Yes.** `basis.py` stops with an error where it silently dropped a contact mode |
+| D7 | The residual check rejects valid stiff-on-soft models | **Second check** on the correction, limit 1e-4 (§3.2). Slender soft columns (from about 4 times as long as wide) stay refused: their corrections overlap with singular systems |
+| D8 | PARDISO refuses the regular matrix tridiag(−1, 0, −1) for its small pivots | **Keep the pivot check**, document the limit: it finds a loose part under balanced loads |
+| D9 | `FullOrderShapeSensingSolver` ignores `free_dofs` | **Solve on the free DOFs**, zero elsewhere |
+| D10 | Tangents of elements stretched 140 times and more exceed the symmetry limit | **Leave it**, document |
 | D6 | Threads | **The library sets nothing** (MKL default; 4–8 were fastest here). `tests/conftest.py` sets one thread when pytest runs several workers |
 
 **D1 in detail**

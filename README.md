@@ -11,7 +11,7 @@
   - Linear isotropic elasticity ([`Hookean`](src/psierra/material/hookean.py), Saint Venant-Kirchhoff).
   - Compressible hyperelasticity ([`NeoHookean`](src/psierra/material/neohookean.py)) with logarithmic volume penalty resisting element inversion.
 - **Structural Solvers**:
-  - **Linear Static**: Direct sparse factorization via SuperLU.
+  - **Linear Static**: Sparse direct factorization with PARDISO (SuperLU where it is not available).
   - **Linear Dynamic**: Implicit Newmark-$\beta$ with Rayleigh proportional damping.
   - **Nonlinear Static**: Incremental Newton-Raphson with backtracking line search.
   - **Nonlinear Dynamic**: Finite-deformation implicit dynamic integration.
@@ -36,6 +36,8 @@ cd project-sierra/psierra
 # Run test suite
 uv run pytest -n auto
 ```
+
+On Linux and Windows (x86-64) this installs Intel MKL for the PARDISO solver: a 220 MB download, about 740 MB on disk. On other platforms the package uses SuperLU, which is much slower for large models ([details](docs/06_solvers_and_analysis_pipelines.md)).
 
 ---
 
@@ -99,7 +101,7 @@ Comprehensive mathematical derivations, algorithmic notes, and 1:1 code implemen
 3. [**03. Quadratic Tetrahedra (`Tet10`) & Simplex Quadrature**](docs/03_solid_continua_quadratic_tet10_and_quadrature.md)
 4. [**04. Shell Elements (`Shell3`, `Shell6`)**](docs/04_structural_shells_thin_and_thick.md)
 5. [**05. System Assembly, Boundary Conditions & Domain Coupling**](docs/05_system_assembly_boundaries_and_domain_coupling.md): COO/CSC sparsity, Dirichlet condensation, support reactions, gravity loads, and how contact plugs into the global system.
-6. [**06. Solvers & Analysis Pipelines**](docs/06_solvers_and_analysis_pipelines.md): SuperLU, generalized-$\alpha$, Newton-Raphson with Armijo line search on the incremental potential, backward-Euler dynamics with contact, and ParaView PVD exchange.
+6. [**06. Solvers & Analysis Pipelines**](docs/06_solvers_and_analysis_pipelines.md): sparse direct solver (PARDISO), generalized-$\alpha$, Newton-Raphson with Armijo line search on the incremental potential, backward-Euler dynamics with contact, and ParaView PVD exchange.
 7. [**07. Simulation Tutorials & Verification**](docs/07_simulation_tutorials_and_verification.md)
 8. [**08. Model Order Reduction (POD-Galerkin)**](docs/08_model_order_reduction_pod_galerkin.md)
 9. [**09. ECSW Hyper-Reduction**](docs/09_energy_conserving_hyper_reduction_ecsw.md)

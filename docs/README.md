@@ -22,7 +22,7 @@ flowchart TD
 
     subgraph Stage3["Stage III: Assembly, Coupling & Solvers"]
         D05["05. System Assembly, Boundary Conditions & Monolithic Coupling<br/><i>Sparse COO/CSC assembly, Dirichlet condensation, gravity, CoupledSolidShellDomain</i>"]
-        D06["06. Structural Analysis Solvers & Computational Pipelines<br/><i>Direct SuperLU, Generalized-alpha dynamics (spectral radius), Newton-Raphson equilibrium, VTU/PVD</i>"]
+        D06["06. Structural Analysis Solvers & Computational Pipelines<br/><i>Sparse direct solver (PARDISO), Generalized-alpha dynamics (spectral radius), Newton-Raphson equilibrium, VTU/PVD</i>"]
     end
 
     subgraph Stage4["Stage IV: Verification, Clinical Digital Twins & Real-Time MOR"]
@@ -133,11 +133,11 @@ flowchart TD
 - Implementation map: [`Domain`](../src/psierra/domain/base.py), [`SolidDomain`](../src/psierra/domain/solid.py), [`ShellDomain`](../src/psierra/domain/shell.py), [`CoupledSolidShellDomain`](../src/psierra/domain/coupled.py), [`DirichletManager`](../src/psierra/boundary/dirichlet.py).
 
 ### 6. [Structural Analysis Solvers & Computational Pipelines](06_solvers_and_analysis_pipelines.md)
-- **Linear Static Analysis**: direct sparse SuperLU factorization for $\boldsymbol{K}_{ff} \boldsymbol{u}_f = \boldsymbol{f}_{eff}$.
+- **Linear Static Analysis**: sparse direct solver (PARDISO, SuperLU as fallback; Section 1.4) for $\boldsymbol{K}_{ff} \boldsymbol{u}_f = \boldsymbol{f}_{eff}$.
 - **Linear Dynamic Analysis**: Rayleigh damping $\boldsymbol{C} = \alpha \boldsymbol{M} + \beta \boldsymbol{K}$, implicit Generalized-$\alpha$ time integration with controllable high-frequency spectral radius $\rho_\infty$, and pre-factorization of effective stiffness matrix $\boldsymbol{K}_{eff}$.
 - **Nonlinear Static Analysis**: incremental Newton-Raphson iterations, out-of-balance residual $\boldsymbol{R} = \lambda \boldsymbol{f}_{ext} - \boldsymbol{f}_{int}(\boldsymbol{u})$, and 16-trial backtracking line search guarding against element inversion ($\det(\boldsymbol{F}) \le 0$).
 - **Nonlinear Dynamic Analysis**: implicit Generalized-$\alpha$ integration coupled with inner Newton-Raphson equilibrium iterations and high-frequency noise dissipation.
-- **Interactive Dynamic Simulation**: real-time simulation ($>12,000\text{ Hz}$ physics, $60+\text{ FPS}$) with online Generalized-$\alpha$, perturbation handling, and in-place VTK grid buffer mutation.
+- **Interactive Dynamic Simulation**: real-time simulation (about 2,000 to 4,600 steps per second for a 771-DOF linear beam, $60+\text{ FPS}$) with online Generalized-$\alpha$, perturbation handling, and in-place VTK grid buffer mutation.
 - **Master Map of All Analysis Cases (Section 8)**: complete synthesis mapping problem physics, governing equations, discrete algebra, solver strategy, code classes, and canonical examples across all analysis pipelines.
 - Implementation map: [`LinearStaticAnalysis`](../src/psierra/analysis/linear_static.py), [`LinearDynamicAnalysis`](../src/psierra/analysis/linear_dynamic.py), [`NonlinearStaticAnalysis`](../src/psierra/analysis/nonlinear_static.py), [`NonlinearDynamicAnalysis`](../src/psierra/analysis/nonlinear_dynamic.py), [`InteractiveDynamicSimulation`](../src/psierra/analysis/interactive_dynamic.py), [`PvdWriter`](../src/psierra/exchange/pvd.py).
 

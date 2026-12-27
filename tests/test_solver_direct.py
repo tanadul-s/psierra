@@ -2,7 +2,7 @@
 
 Expected values come from prescribed solutions x (b = A x), hand-solved 2x2 systems,
 the bonded-bar solution of linear elasticity, and plain ``scipy.sparse.linalg.spsolve``
-as an independent implementation. Units: mm-g-s (stress in Pa, force in µN).
+as an independent implementation. Behaviour, checks and limits: docs/06, section 1.4. Units: mm-g-s (stress in Pa, force in µN).
 """
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ SYSTEMS = [
 ]  # fmt: skip
 
 
-# ----------------------------------------------------------------- target 1
+# ------------------------------------------------- agreement on real systems
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
@@ -197,7 +197,54 @@ def test_bonded_aluminium_and_brain_is_not_singular(
     assert abs(f_z @ lateral - f_x @ axial) <= 1e-5 * np.sqrt((f_x @ lateral) * (f_z @ axial))
 
 
-# ----------------------------------------------------------------- target 2
+def _refined_solution(A: spsp.csc_matrix, B: np.ndarray) -> np.ndarray:
+    """A⁻¹ B by iterative refinement with extended-precision residuals (Higham 2002, ch. 12).
+
+    The error shrinks by about eps · cond(A) per step, down to eps_extended · cond(A) ≈ 1e-19 · 1e10 = 1e-9.
+    """
+    lu, entries = spspla.splu(A), A.tocoo()
+    X = np.zeros(B.shape, dtype=np.longdouble)
+    for _ in range(5):
+        R = B.astype(np.longdouble)
+        np.subtract.at(R, entries.row, entries.data.astype(np.longdouble)[:, None] * X[entries.col])
+        step = lu.solve(R.astype(np.float64))
+        X += step
+    assert np.all(np.linalg.norm(step, axis=0) <= 1e-8 * np.linalg.norm(X.astype(np.float64), axis=0))
+    return X.astype(np.float64)
+
+
+@pytest.mark.skipif(np.finfo(np.longdouble).eps > 1e-18, reason="needs extended precision")
+def test_accurate_solutions_with_a_large_residual_are_accepted(backend: str) -> None:
+    """Aluminium on brain, ν = 0.45, body forces in x, y, z: ‖Ax − b‖ > 1e-6 ‖b‖, but x is accurate.
+
+    Columns of very different size, and b = 0, must be judged one by one.
+    """
+    dom, free = _bonded_bar(BRAIN, ALUMINIUM, (6, 6, 10), (10.0, 10.0, 10.0), quadratic=True, nu=0.45)
+    A = _cut(dom.assemble_stiffness_matrix(), free)
+    B = np.zeros((dom.n_dofs, 4))
+    for axis, size in enumerate((1.0, 1e-9, 1e6)):
+        B[axis::3, axis] = size
+    B = B[free]
+    X = DirectSolver(backend).solve(A, B)
+    norm = np.linalg.norm(B[:, :3], axis=0)
+    residual = np.linalg.norm(A @ X - B, axis=0)[:3] / norm
+    assert residual.max() > 1e-6, "the second check is not reached"
+    reference = _refined_solution(A, B[:, :3] / norm) * norm
+    error = np.linalg.norm(X[:, :3] - reference, axis=0) / np.linalg.norm(reference, axis=0)
+    assert error.max() <= 1e-4, f"errors {error}, residuals {residual}"  # the documented limit of the correction
+    np.testing.assert_array_equal(X[:, 3], 0.0)
+
+
+def test_too_slender_soft_column_is_refused(backend: str) -> None:
+    """Documented limit: 1×1×20 mm, lateral load. The correction is 1e-3 and more, as for singular systems."""
+    dom, free = _bonded_bar(BRAIN, ALUMINIUM, (2, 2, 20), (1.0, 1.0, 20.0), quadratic=True, nu=0.45)
+    f = np.zeros(dom.n_dofs)
+    f[0::3] = 1.0
+    with pytest.raises(np.linalg.LinAlgError, match="badly conditioned"):
+        DirectSolver(backend).solve(_cut(dom.assemble_stiffness_matrix(), free), f[free])
+
+
+# ----------------------------------------------------------- known solutions
 
 
 def _laplace(n: int, shift: float = 0.0) -> spsp.csr_matrix:
@@ -221,11 +268,8 @@ def test_hand_solved_and_trivial_systems(backend: str) -> None:
     np.testing.assert_array_equal(solver.solve(_laplace(5), np.zeros((5, 2))), np.zeros((5, 2)))
 
 
-@pytest.mark.parametrize(
-    "case", ["definite", "shifted", "zero_diagonal", "saddle_point", "fem_between_eigenfrequencies"]
-)
+@pytest.mark.parametrize("case", ["definite", "shifted", "saddle_point", "fem_between_eigenfrequencies"])
 def test_prescribed_solution_one_and_many_columns(case: str, backend: str) -> None:
-    """zero_diagonal: tridiag(−1, 0, −1), n = 200, eigenvalues −2 cos(kπ/201): regular, cond = 128."""
     if case == "saddle_point":  # [[K, Bᵀ], [B, 0]]: 200 positive and 40 negative eigenvalues
         B = spsp.random(40, 200, 0.1, random_state=2) + spsp.eye(40, 200)
         A = spsp.bmat([[_laplace(200), B.T], [B, None]]).tocsr()
@@ -237,7 +281,7 @@ def test_prescribed_solution_one_and_many_columns(case: str, backend: str) -> No
         k = 10 + int(np.argmax(np.diff(w[10:40]) / w[10:39]))
         A = spsp.csr_matrix(_system("static") - 0.5 * (w[k] + w[k + 1]) * _system("mass"))
     else:
-        A = _laplace(200, {"definite": 0.0, "shifted": 0.5, "zero_diagonal": 2.0}[case])
+        A = _laplace(200, {"definite": 0.0, "shifted": 0.5}[case])
     if case != "definite":
         w = np.linalg.eigvalsh(A.toarray())
         assert w[0] < 0.0 < w[-1]
@@ -255,7 +299,18 @@ def test_prescribed_solution_one_and_many_columns(case: str, backend: str) -> No
     np.testing.assert_allclose(solver.solve(A, np.asfortranarray(B)), many, rtol=1e-9, atol=1e-20)
 
 
-# ------------------------------------------------------------- targets 3, 4
+def test_zero_diagonal_is_refused_by_pardiso_and_solved_by_superlu(backend: str) -> None:
+    """Documented limit (docs/06, section 1.4): tridiag(−1, 0, −1) is regular, eigenvalues −2 cos(kπ/201), cond 128."""
+    A = _laplace(200, 2.0)
+    x = np.random.default_rng(1).normal(size=200)
+    if backend == "pardiso":
+        with pytest.raises(np.linalg.LinAlgError, match="pivot"):
+            DirectSolver(backend).solve(A, A @ x)
+    else:
+        np.testing.assert_allclose(DirectSolver(backend).solve(A, A @ x), x, rtol=0, atol=1e-12)
+
+
+# ---------------------------------------------- singular and invalid systems
 
 
 def _loose_pair() -> tuple[spsp.csr_matrix, np.ndarray]:
@@ -293,6 +348,72 @@ def test_singular_system_raises_and_solver_stays_usable(case: str, backend: str)
         solver.factorize(A).solve(b)
     x = np.linspace(1.0, 2.0, 50)
     np.testing.assert_allclose(solver.solve(_laplace(50), _laplace(50) @ x), x, rtol=1e-10)
+
+
+def test_many_small_singular_systems_raise(backend: str) -> None:
+    """Free bodies and bodies held in x and y only: small systems are the hardest for the correction limit.
+
+    The random loads have a part along the rigid motions, so no x solves A x = b.
+    """
+    rng, solver, accepted = np.random.default_rng(11), DirectSolver(backend), []
+    for cells in np.ndindex(3, 3, 3):
+        cells = tuple(c + 1 for c in cells)
+        for materials in ((BRAIN, BRAIN), (BRAIN, ALUMINIUM), (ALUMINIUM, BRAIN)):
+            if materials[0] != materials[1] and cells[2] != 2:
+                continue  # two layers only where the interface lies between elements
+            if materials[0] == materials[1]:
+                dom = neohookean_block(cells, size=(3.0, 3.0, 3.0), E=BRAIN, nu=0.45)
+            else:
+                dom, _ = _bonded_bar(*materials, cells, (3.0, 3.0, 3.0), quadratic=False, nu=0.45)
+            K = dom.assemble_stiffness_matrix().tocsr()
+            top, _ = top_bottom(dom.mesh.nodes)
+            sliding = np.setdiff1d(np.arange(dom.n_dofs), np.concatenate([3 * top, 3 * top + 1]))
+            for A in (K, K[sliding][:, sliding]):
+                for b in rng.normal(size=(4, A.shape[0])):
+                    try:
+                        solver.solve(A, b)
+                        accepted.append((cells, materials, A.shape[0]))
+                    except np.linalg.LinAlgError:
+                        pass
+    assert not accepted
+
+
+def test_one_bad_column_is_not_hidden_by_good_ones(backend: str) -> None:
+    """A held body beside a free one that passes the pivot check. The good columns load only the held body."""
+    dom, _ = _bonded_bar(BRAIN, ALUMINIUM, (4, 4, 4), (3.0, 3.0, 3.0), quadratic=False, nu=0.3)
+    held = _system("static")
+    A = spsp.block_diag([held, dom.assemble_stiffness_matrix()]).tocsr()
+    good, bad = np.zeros(A.shape[0]), np.zeros(A.shape[0])
+    good[: held.shape[0]] = 1e12
+    bad[held.shape[0] + 2 :: 3] = 1e-15  # net force on the free body
+    factorization = DirectSolver(backend).factorize(A)
+    assert np.all(np.isfinite(factorization.solve(np.column_stack([good, good]))))
+    for columns in ([bad], [good, good, bad], [bad, good, good]):
+        with pytest.raises(np.linalg.LinAlgError):
+            factorization.solve(np.column_stack(columns))
+
+
+@needs_pardiso
+@pytest.mark.parametrize("part", ["pair", "block"])
+def test_pardiso_finds_a_loose_part_under_balanced_loads(part: str) -> None:
+    """A x = b has solutions, so x passes the residual check; only the pivots show the loose part."""
+    if part == "pair":
+        loose = spsp.csr_matrix(7.0 * np.array([[1.0, -1.0], [-1.0, 1.0]]))
+        load = np.array([1.0, -1.0])
+    else:
+        dom = neohookean_block((3, 3, 3), size=(10.0, 10.0, 10.0), E=BRAIN, nu=0.45)
+        loose, X = dom.assemble_stiffness_matrix(), dom.mesh.nodes
+        load = np.zeros(dom.n_dofs)
+        load[0::3] = X[:, 0] - X[:, 0].mean()  # stretching: no net force, and no moment by symmetry of the grid
+        assert np.abs(np.cross(X, load.reshape(-1, 3)).sum(axis=0)).max() < 1e-9 * np.abs(load).sum() * 10.0
+    held = _system("static")
+    A = spsp.block_diag([held, loose]).tocsr()
+    b = np.concatenate([np.ones(held.shape[0]), load])
+    solver = DirectSolver("pardiso")
+    with pytest.raises(np.linalg.LinAlgError, match="pivot"):
+        solver.solve(A, b)
+    with pytest.raises(np.linalg.LinAlgError, match="pivot"):
+        solver.factorize(A)
 
 
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
@@ -333,7 +454,7 @@ def test_wrong_shapes_raise(backend: str) -> None:
         DirectSolver("umfpack")
 
 
-# ----------------------------------------------------------------- target 5
+# ------------------------------------------------------- kept factorizations
 
 
 def test_factorizations_are_independent(backend: str) -> None:
@@ -382,7 +503,7 @@ def test_copy_and_pickle_are_refused(backend: str) -> None:
                 operation(thing)
 
 
-# ----------------------------------------------------------------- target 6
+# -------------------------------------------------------------------- memory
 
 
 _MEMORY_SCRIPT = """
@@ -432,7 +553,7 @@ def test_released_factorizations_return_their_memory(backend: str, tmp_path: Pat
     assert growth < five, f"100 released factorizations grew the process by {growth / 1e6:.0f} MB"
 
 
-# ---------------------------------------------------------------- target 11
+# ----------------------------------------------------- backends and fallback
 
 
 def test_auto_is_pardiso_here() -> None:
@@ -512,7 +633,7 @@ def test_pardiso_error_codes_are_converted(code: int, expected: type, monkeypatc
         solver.factorize(_laplace(10))
 
 
-# --------------------------------------------- decision D3: linear statics
+# ------------------------------------------------------------ linear statics
 
 
 def test_linear_static_without_supports_raises(backend: str) -> None:
@@ -523,7 +644,7 @@ def test_linear_static_without_supports_raises(backend: str) -> None:
         LinearStaticAnalysis(dom, DirectSolver(backend)).solve(DirichletManager(dom.n_dofs), f, verbose=False)
 
 
-# ---------------------------------------------------------------- target 10
+# --------------------------------------------------------------------- speed
 
 
 def _best_time(function, repeats: int) -> float:  # noqa: ANN001

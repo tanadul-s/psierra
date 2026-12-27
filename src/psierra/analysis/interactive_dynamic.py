@@ -39,7 +39,7 @@ class InteractiveDynamicSimulation(Analysis):
 
     Features:
     ---------
-    - Pre-factorizes effective dynamic stiffness K_eff once at setup for ultra-fast O(N) back-substitutions (>10,000 Hz physics rates).
+    - Factorizes the effective dynamic stiffness K_eff once at setup; a linear step is one back-substitution (rates: docs/06 §6.1).
     - Unconditionally stable Generalized-alpha scheme with controllable high-frequency dissipation via spectral_radius in [0, 1].
     - Interactive force perturbations: instantaneous point forces, moving surgical instruments, and harmonic excitations.
     - Decoupled real-time time stepper: physics time step dt is decoupled from rendering frame rate.

@@ -1,4 +1,4 @@
-"""Newton with a singular, or not solvable, K_ff (docs: ``IncrementalPotentialSolver``).
+"""Newton with a singular, or not solvable, K_ff (docs/06, section 1.4; ``IncrementalPotentialSolver``).
 
 ``plane_force`` is a block 0.08 above a rigid plane, outside the barrier range, held only
 in x and y and pushed down: K_ff has a zero-energy motion in z until contact begins.
@@ -94,7 +94,7 @@ def _start(name: str, settings: NewtonSettings, solver: SparseLinearSolver, u0: 
 
 
 def test_regularization_sequence_and_report_when_all_attempts_fail() -> None:
-    """Contract: K_ff, then K_ff + τI with τ = 1e-6 max|K_ii|, five attempts, ×10 each."""
+    """K_ff, then K_ff + τI with τ = 1e-6 max|K_ii|, five attempts, ×10 each."""
     solver = ScriptedSolver()
     dom, u0, result = _start("plane_force", NewtonSettings(exact_contact_hessian=False), solver)
     assert not result.converged

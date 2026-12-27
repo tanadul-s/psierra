@@ -1,5 +1,5 @@
 """
-Verification of the places that use ``DirectSolver`` outside the Newton analyses (sparse direct solver, target 8).
+Verification of the places that use ``DirectSolver`` outside the Newton analyses (docs/06, section 1.4).
 
 Linear and interactive dynamics, full-order shape sensing and the contact-enriched basis are compared with
 dense solutions written here. Factorizations are counted at ``DirectSolver``; SciPy's ``spsolve`` and
@@ -52,7 +52,7 @@ from psierra.material.hookean import Hookean
 from psierra.reduction.basis import EnrichedPODBasis
 from psierra.solver.sparse_linear_solver import DirectSolver
 
-TOL = 1e-9  # agreement required by the contract; conditioning (< 1e6) times roundoff is below it
+TOL = 1e-9  # required agreement; conditioning (< 1e6) times roundoff is below it
 DT = 0.01  # s
 
 
@@ -270,6 +270,59 @@ def test_shape_sensing_solutions_and_factorizations(count: Count) -> None:
         solver.set_alpha(-1.0)
     check(2e-2, np.repeat(per_sensor, 3))
     assert count() == (3, 0)
+
+
+def test_shape_sensing_on_free_dofs(count: Count) -> None:
+    """Clamped body: (H^T W H + alpha K)_ff u_f = (H^T W d)_f and u = 0 elsewhere, against dense solves.
+
+    Two sensors do not fix the rigid motions, so the matrix of all DOFs is singular: only the clamp
+    makes the problem solvable. A third sensor sits on the clamp and must not move.
+    """
+    material = Hookean(elastic_parameters(3000.0, 0.45))
+    mesh = make_box((3, 2, 1))
+    K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
+    clamped = np.flatnonzero(np.isclose(mesh.nodes[:, 0], mesh.nodes[:, 0].min()))
+    others = np.setdiff1d(np.arange(mesh.n_nodes), clamped)
+    fixed = (3 * clamped[:, None] + np.arange(3)).ravel()
+    free = np.setdiff1d(np.arange(3 * mesh.n_nodes), fixed)
+    operator = SensorObservationOperator.from_node_indices(mesh, [others[2], others[-1], clamped[0]])
+    H, rng = operator.matrix.toarray(), np.random.default_rng(5)
+    order = rng.permutation(free)  # the order of free_dofs must not matter
+    solver = FullOrderShapeSensingSolver(operator, K, alpha=1e-3, free_dofs=order)
+
+    def check(alpha: float, weights: np.ndarray) -> None:
+        A = H.T @ np.diag(weights) @ H + alpha * K.toarray()
+        assert np.linalg.cond(A[np.ix_(free, free)]) < 1e6
+        for d in rng.normal(size=(3, 9)):
+            u = np.zeros(len(A))
+            u[free] = np.linalg.solve(A[np.ix_(free, free)], (H.T @ (weights * d))[free])
+            result = solver.solve(d)
+            assert relative_error(result.displacement, u) < TOL
+            np.testing.assert_array_equal(result.displacement[fixed], 0.0)
+            np.testing.assert_allclose(result.measurement_residual[6:], d[6:], rtol=1e-14)
+            assert result.strain_energy == pytest.approx(0.5 * u @ K @ u, rel=1e-8)
+
+    check(1e-3, np.ones(9))
+    assert count() == (1, 0)
+    solver.set_alpha(5e-2)
+    check(5e-2, np.ones(9))
+    assert count() == (2, 0)
+    solver.set_weights(np.arange(1.0, 10.0))
+    check(5e-2, np.arange(1.0, 10.0))
+    assert count() == (3, 0)
+
+
+@pytest.mark.skipif(
+    DirectSolver().backend != "pardiso", reason="SuperLU does not find this case (docs/06, section 1.4)"
+)
+def test_shape_sensing_without_enough_sensors_raises() -> None:
+    """One sensor leaves three rotations free. H^T W d is always balanced, so only the pivots show it."""
+    material = Hookean(elastic_parameters(3000.0, 0.45))
+    mesh = make_box((3, 2, 1))
+    K = SolidDomain(mesh, material, Tet4Linear(material)).assemble_stiffness_matrix()
+    solver = FullOrderShapeSensingSolver(SensorObservationOperator.from_node_indices(mesh, [0]), K, alpha=1e-3)
+    with pytest.raises(np.linalg.LinAlgError):
+        solver.solve(np.array([1.0, 0.0, 0.0]))
 
 
 # =============================================================================

@@ -14,8 +14,12 @@ from psierra.solver.base import SparseLinearSolver
 
 # Largest accepted max|A − Aᵀ| / max|A|. PARDISO reads the upper triangle only.
 SYMMETRY_TOLERANCE = 1e-10
-# Largest accepted ‖A x − b‖ / ‖b‖. Regular systems reach about 1e-11, singular ones 1e-1 and more.
+# ‖A x − b‖ / ‖b‖ up to which x is accepted without a second check.
 RESIDUAL_TOLERANCE = 1e-6
+# Otherwise: largest accepted correction ‖A⁻¹ (b − A x)‖ / ‖x‖. Measured with residuals above the
+# limit: up to 4e-6 for a cube of aluminium bonded on brain tissue, from 3e-3 for bodies without
+# supports in Newton runs. Not a sharp border: slender soft columns lie between.
+CORRECTION_TOLERANCE = 1e-4
 
 # PARDISO matrix type: real, symmetric, indefinite.
 _MATRIX_TYPE = -2
@@ -149,12 +153,17 @@ def _solve_checked(handle: _PardisoHandle | _SuperLUHandle, A: spsp.csr_matrix, 
     x = handle.solve(b)
     if not np.all(np.isfinite(x)):
         raise np.linalg.LinAlgError("the matrix is singular (the solution is not finite)")
-    residual = np.linalg.norm(A @ x - b, axis=0)
+    residual = b - A @ x
+    if np.all(np.linalg.norm(residual, axis=0) <= RESIDUAL_TOLERANCE * np.linalg.norm(b, axis=0)):
+        return x
+    # A stiff body on a soft one moves far under small forces, and rounding x alone then leaves
+    # a residual of about eps ‖A‖ ‖x‖ > 1e-6 ‖b‖. x is still accurate if the residual changes it little.
+    correction = np.linalg.norm(handle.solve(residual), axis=0)
     # Written as "not <=" so that an overflow to NaN fails too.
-    if not np.all(residual <= RESIDUAL_TOLERANCE * np.linalg.norm(b, axis=0)):
+    if not np.all(correction <= CORRECTION_TOLERANCE * np.linalg.norm(x, axis=0)):
         raise np.linalg.LinAlgError(
             "the matrix is singular or too badly conditioned: the solution does not satisfy A x = b "
-            f"(largest residual norm {float(np.max(residual)):.1e})"
+            f"(largest residual norm {float(np.max(np.linalg.norm(residual, axis=0))):.1e})"
         )
     return x
 
@@ -210,12 +219,22 @@ class DirectSolver(SparseLinearSolver):
 
     Errors: ``numpy.linalg.LinAlgError`` if A or b is not finite, A is not
     symmetric (relative 1e-10), the factorization meets a zero or too small pivot, or
-    ‖A x − b‖ > 1e-6 ‖b‖ for any column. ``MemoryError`` if PARDISO runs out of
+    x is not a solution: ‖A x − b‖ > 1e-6 ‖b‖ for a column and also
+    ‖A⁻¹(b − A x)‖ > 1e-4 ‖x‖ for a column. ``MemoryError`` if PARDISO runs out of
     memory. SuperLU is never tried after a failure of PARDISO.
 
-    Limitation: not every singular matrix is detected. For a body without
-    supports whose loads are in equilibrium the system has solutions, so the
-    residual can be small; x then contains an arbitrary rigid motion.
+    Limitations:
+
+    - Not every singular matrix is detected. For a body without supports whose
+      loads are in equilibrium the system has solutions, so the residual can be
+      small; x then contains an arbitrary rigid motion. The pivot check of PARDISO
+      often finds this case, SuperLU does not.
+    - PARDISO refuses some regular indefinite matrices with zeros on the diagonal
+      (e.g. tridiag(−1, 0, −1)), because it meets small pivots there.
+    - A soft column that carries a much stiffer body can be refused as too badly
+      conditioned (measured: from about 4 times as long as wide, aluminium on brain).
+    - Tangents of extremely stretched elements (measured from about 140 times) can
+      exceed the symmetry limit.
 
     Args:
         backend: "auto" uses PARDISO, or SuperLU with a warning where PARDISO is

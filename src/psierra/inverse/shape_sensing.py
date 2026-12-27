@@ -140,7 +140,12 @@ class FullOrderShapeSensingSolver:
             If length N_sensor, automatically broadcasted to (X, Y, Z) channels.
             Default is uniform identity weighting (all 1.0).
         free_dofs : Sequence of int, optional
-            Unconstrained degrees of freedom if Dirichlet constraints are enforced.
+            Indices of the unconstrained degrees of freedom (no boolean mask, no duplicates).
+            The displacement of all others is zero. Default: every DOF is free; the
+            sensors must then fix the rigid motions (at least three that are not on one
+            line). Limitation: otherwise the matrix is singular, but only the PARDISO
+            backend raises ``numpy.linalg.LinAlgError``. SuperLU returns an arbitrary
+            field that fits the sensors, because the load H^T W d is always balanced.
         """
         if alpha <= 0.0:
             raise ValueError(f"Regularization parameter alpha must be strictly positive, got {alpha}.")
@@ -173,7 +178,10 @@ class FullOrderShapeSensingSolver:
 
         # Resolve free DOFs
         if free_dofs is not None:
-            self.free_dofs = np.asarray(free_dofs, dtype=np.int64)
+            free = np.asarray(free_dofs)
+            if free.dtype == bool or np.unique(free).size != free.size:
+                raise ValueError("free_dofs must be DOF indices without duplicates, not a boolean mask.")
+            self.free_dofs = free.astype(np.int64)
         else:
             self.free_dofs = np.arange(self.n_dofs, dtype=np.int64)
 
@@ -235,7 +243,7 @@ class FullOrderShapeSensingSolver:
 
     @property
     def system_matrix(self) -> spsp.csr_matrix:
-        """Full-order normal equations matrix A = H^T W H + alpha * K."""
+        """Normal equations matrix A = H^T W H + alpha * K of all DOFs (``solve`` uses its free rows and columns)."""
         assert self._system_matrix is not None
         return self._system_matrix
 
@@ -267,9 +275,11 @@ class FullOrderShapeSensingSolver:
 
         t0 = time.perf_counter()
         # One factorization per system matrix, used for all measurements
+        free = self.free_dofs
         if self._factorization is None:
-            self._factorization = DirectSolver().factorize(self.system_matrix)
-        u = self._factorization.solve(b)
+            self._factorization = DirectSolver().factorize(self.system_matrix[free, :][:, free])
+        u = np.zeros(self.n_dofs, dtype=np.float64)
+        u[free] = self._factorization.solve(b[free])
         t_solve = time.perf_counter() - t0
 
         # Post-process results

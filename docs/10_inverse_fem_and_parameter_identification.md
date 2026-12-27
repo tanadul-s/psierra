@@ -79,7 +79,7 @@ The resulting full-order observation matrix $\boldsymbol{H} \in \mathbb{R}^{3 N_
 ---
 
 ### 1.3 Subspace-Projected Reduced-Order iFEM (ROM iFEM)
-While full-order iFEM solves the sparse $n \times n$ system in tens of milliseconds, intraoperative navigation and robotic visual servoing require sub-millisecond updates ($> 1{,}000\text{--}50{,}000\text{ Hz}$).
+Full-order iFEM solves a sparse $n \times n$ system, factorized once and then used for every measurement. The sensors must fix the rigid motions (at least three that are not on one line), or `free_dofs` must leave out the clamped DOFs. Otherwise the matrix is singular: with PARDISO `solve` raises `LinAlgError`, but **with the SuperLU backend it returns an arbitrary field that fits the sensors**. Intraoperative navigation and robotic visual servoing require sub-millisecond updates ($> 1{,}000\text{--}50{,}000\text{ Hz}$).
 
 Substituting the low-dimensional POD modal expansion $\boldsymbol{u} \approx \boldsymbol{\Phi} \boldsymbol{u}_r$ ($\boldsymbol{\Phi} \in \mathbb{R}^{n \times r}, r \ll n$) into the functional yields:
 $$\mathcal{J}(\boldsymbol{u}_r) = \frac{1}{2} (\boldsymbol{H}_r \boldsymbol{u}_r - \hat{\boldsymbol{u}})^T \boldsymbol{W} (\boldsymbol{H}_r \boldsymbol{u}_r - \hat{\boldsymbol{u}}) + \frac{\alpha}{2} \boldsymbol{u}_r^T \boldsymbol{K}_r \boldsymbol{u}_r$$
@@ -229,7 +229,7 @@ All classes, operators, and data models are housed in `psierra/src/psierra/inver
 | [`SensorObservationOperator`](../src/psierra/inverse/observation.py) | `psierra.inverse.observation` | Assembles full-order observation operator $\boldsymbol{H} \in \mathbb{R}^{3 N_{\text{sensor}} \times n}$ via KDTree and Voronoi facet localization. |
 | [`ReducedSensorObservationOperator`](../src/psierra/inverse/observation.py) | `psierra.inverse.observation` | Projects observation operator onto modal basis: $\boldsymbol{H}_r = \boldsymbol{H} \boldsymbol{\Phi} \in \mathbb{R}^{3 N_{\text{sensor}} \times r}$. |
 | [`ShapeSensingResult`](../src/psierra/inverse/shape_sensing.py) | `psierra.inverse.shape_sensing` | Container holding reconstructed displacement fields, measurement residuals, RMS errors, and generalized coordinates. |
-| [`FullOrderShapeSensingSolver`](../src/psierra/inverse/shape_sensing.py) | `psierra.inverse.shape_sensing` | High-fidelity sparse Cholesky/LU linear solve: $(\boldsymbol{H}^T \boldsymbol{W} \boldsymbol{H} + \alpha \boldsymbol{K}) \boldsymbol{u} = \boldsymbol{H}^T \boldsymbol{W} \hat{\boldsymbol{u}}$. |
+| [`FullOrderShapeSensingSolver`](../src/psierra/inverse/shape_sensing.py) | `psierra.inverse.shape_sensing` | Sparse direct solve on `free_dofs` (zero elsewhere), factorized once per system matrix: $(\boldsymbol{H}^T \boldsymbol{W} \boldsymbol{H} + \alpha \boldsymbol{K}) \boldsymbol{u} = \boldsymbol{H}^T \boldsymbol{W} \hat{\boldsymbol{u}}$. |
 | [`ReducedOrderShapeSensingSolver`](../src/psierra/inverse/shape_sensing.py) | `psierra.inverse.shape_sensing` | Dense pre-factorized Cholesky solve on $\mathbb{R}^r$ with subcortical target recovery at $> 50{,}000\text{ Hz}$. |
 | [`ParameterBounds`](../src/psierra/inverse/parameter_identification.py) | `psierra.inverse.parameter_identification` | Bounded parameter specification $[\theta_{\text{lower}}, \theta_{\text{upper}}]$ and initial value $\theta_0$. |
 | [`IdentificationResult`](../src/psierra/inverse/parameter_identification.py) | `psierra.inverse.parameter_identification` | Container holding calibrated parameters, parameter history, residual norms, and wall-clock telemetry. |

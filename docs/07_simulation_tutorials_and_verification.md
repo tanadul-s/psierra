@@ -51,7 +51,7 @@ With $L = 200$ mm, $P = 10^6\ \mu$N (1 N) and $q = 2.70 \times 10^4\ \mu$N/mm:
 ### 2.1 `0201` Linear static cantilever
 
 - **Script**: [`0201_beam.py`](../examples/02_linear_static/0201_beam.py), flags `--load tip|gravity|both`.
-- **Solver**: [`LinearStaticAnalysis`](../src/psierra/analysis/linear_static.py) with one sparse SuperLU factorization ($\boldsymbol{K}_{ff}\boldsymbol{u}_f = \boldsymbol{f}_f$).
+- **Solver**: [`LinearStaticAnalysis`](../src/psierra/analysis/linear_static.py) with one sparse factorization ($\boldsymbol{K}_{ff}\boldsymbol{u}_f = \boldsymbol{f}_f$).
 - **Load**: `--load tip` puts 1 N along $-y$, shared equally by the tip nodes (`NodalForce`); `--load gravity` uses the consistent mass, $\boldsymbol{f} = \boldsymbol{M}\bar{\boldsymbol{g}}$ (`GravityLoad`).
 
 | Load | FE Tet4 (example) | FE Tet10, same mesh | Timoshenko (lower bound) |
@@ -101,7 +101,7 @@ The thin stiff skin reduces the sag 5.94×: in bending, a surface layer far from
 
 - **Script**: [`0302_brain.py`](../examples/03_linear_dynamic/0302_brain.py).
 - **Setup**: MRI brain mesh `data/mrbraintumor1` (18 397 nodes, 90 586 Tet4, 55 191 DOFs), `Hookean` $E = 3$ kPa, $\nu = 0.45$, $\rho = 1040 \times 10^{-6}$ g/mm³; cranial base and posterior fossa clamped; gravity step; Rayleigh $\alpha = 1.5$, $\beta = 0.005$; 100 steps of 5 ms.
-- **Result**: 100/100 steps in 23 s; peak cortical displacement 57.1 mm. This is again a linear model under a full gravity step and over-predicts: the converged nonlinear static sag is 10.7 mm (`0402`). Use it to check the pipeline on a real mesh, not as a brain-shift estimate.
+- **Result**: 100/100 steps in 6 s (whole script); peak cortical displacement 57.1 mm. This is again a linear model under a full gravity step and over-predicts: the converged nonlinear static sag is 10.7 mm (`0402`). Use it to check the pipeline on a real mesh, not as a brain-shift estimate.
 
 ### 2.6 `0401` Nonlinear static cantilever: kinematic formulations
 
@@ -138,14 +138,14 @@ The thin stiff skin reduces the sag 5.94×: in bending, a surface layer far from
 
 - **Script**: [`0402_brain.py`](../examples/04_nonlinear_static/0402_brain.py), posture flag (default supine).
 - **Setup**: brain mesh as in `0302`, Neo-Hookean $E = 3$ kPa, $\nu = 0.45$; 8019 cranial-base nodes fixed; supine gravity $(0, -9810, 0)$ mm/s²; 10 load increments.
-- **Result**: 10/10 increments, 3 Newton iterations each; peak parenchymal sag **10.7 mm**; 635 s. Intraoperative brain shift is typically reported at 5–20 mm, so this is plausible in magnitude, but the model has no CSF buoyancy and no skull contact, which both reduce it (see `0502 --buoyancy` and the contact examples in [12](12_contact_mechanics_contracts_and_baselines.md)).
+- **Result**: 10/10 increments, 3 Newton iterations each; peak parenchymal sag **10.7 mm**; 29 s (635 s before the batched assembly and PARDISO). Intraoperative brain shift is typically reported at 5–20 mm, so this is plausible in magnitude, but the model has no CSF buoyancy and no skull contact, which both reduce it (see `0502 --buoyancy` and the contact examples in [12](12_contact_mechanics_contracts_and_baselines.md)).
 
 ### 2.8 `0403` Brain shift with a tumor (one material per region)
 
 - **Script**: [`0403_brain_tumor.py`](../examples/04_nonlinear_static/0403_brain_tumor.py), flags `--stiffness-ratio` (default 3), `--posture` (default supine), `--edge-length` (default 5 mm), `--steps` (default 2).
 - **Setup**: the segmented brain surface contains the tumor as a nested part. [`SurfaceCleaner`](../src/psierra/mesher/clean.py) and [`GmshMesher`](../src/psierra/mesher/gmsh.py) with `embedded_regions=True` give 7263 nodes and 33 546 Tet4: 1406 cm³ of brain (`Region` 0) and 14 cm³ of tumor (`Region` 1). Neo-Hookean with $\nu = 0.45$ and $\rho = 1040 \times 10^{-6}$ g/mm³ in both; $E = 3$ kPa in the brain and $3 \times 3 = 9$ kPa in the tumor. Clamp and gravity as in `0402`. The same mesh is solved again with one material ([Chapter 05, §1.3](05_system_assembly_boundaries_and_domain_coupling.md)).
 - **Why a ratio of 3**: finite element models of brain shift commonly give the tumor three times the shear modulus of healthy brain, and intraoperative shear wave elastography found ratios of 1.6 to 4.5. The sources are in the script's docstring. The tumor type of this data set is unknown, so treat the ratio as an assumption and vary it.
-- **Result** (measured 2026-12-25, supine; every solve converged, 4 Newton iterations per step, about 80 s per solve):
+- **Result** (measured 2026-12-25, supine; every solve converged, 4 Newton iterations per step; about 5 s per solve since 2026-12-27):
 
 | | homogeneous (ratio 1) | ratio 3 | ratio 10 |
 | :--- | :---: | :---: | :---: |
@@ -164,7 +164,7 @@ $$\frac{\varepsilon_{in}}{\varepsilon_\infty} = \frac{1}{1 + \beta\,(r - 1)}, \q
 
 (`compute_inclusion_strain_ratio` in the script). It predicts 0.54 for $r = 3$ and 0.21 for $r = 10$; the model gives 0.58 and 0.24. The tumor is not a sphere, the brain is finite and the strain is not uniform, so this confirms the size of the effect, not the third digit.
 
-Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4, about 17 min for both solves) the ratio-3 case gives a peak of 10.79 mm, a mean tumor displacement of 5.63 mm and a tumor strain of 5.7 % (homogeneous 10.3 %, ratio 0.55). Displacements change by less than 1 % and the tumor strain by 4 %, so 5 mm is enough for this comparison.
+Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4) the ratio-3 case gives a peak of 10.79 mm, a mean tumor displacement of 5.63 mm and a tumor strain of 5.7 % (homogeneous 10.3 %, ratio 0.55). Displacements change by less than 1 % and the tumor strain by 4 %, so 5 mm is enough for this comparison.
 
 **Limits**: as in `0402`, no CSF buoyancy and no skull contact. The tumor is bonded to the brain (shared nodes), and there is no edema, mass effect or pre-stress. The clamp holds only the posterior side ($y < -20$ mm), which suits the supine posture: `--posture upright` converges too, but with a peak displacement of 65 mm, which is not physical without skull and CSF. The comparison still holds there (tumor strain ratio 0.55).
 
@@ -220,7 +220,7 @@ Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4, about 17 min for both
 
 - **Script**: [`0702_brain.py`](../examples/07_quasi_static/0702_brain.py).
 - **Setup**: brain mesh, viscoelastic parenchyma (Franceschini et al. Prony spectrum), supine gravity ramp then hold, 3 increments of 0.05 s.
-- **Result**: 268 s. Peak sag 13.7 mm after the ramp and 15.1 mm at the end, $t = 0.15$ s (creep ratio 1.11); the tumor centroid moves 8.1 mm. (Before 2026-12-25 the adaptive steps overshot the end time: 16.0 mm and 8.5 mm.) Three increments is a coarse time discretization; refine with `--dt`, `--ramp-time` and `--total-time` before using the relaxation curve quantitatively.
+- **Result**: 12 s. Peak sag 13.7 mm after the ramp and 15.1 mm at the end, $t = 0.15$ s (creep ratio 1.11); the tumor centroid moves 8.1 mm. (Before 2026-12-25 the adaptive steps overshot the end time: 16.0 mm and 8.5 mm.) Three increments is a coarse time discretization; refine with `--dt`, `--ramp-time` and `--total-time` before using the relaxation curve quantitatively.
 
 ### 2.15 `1101` Interactive cantilever
 
@@ -230,9 +230,11 @@ Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4, about 17 min for both
 
 | Mode | Kinematics | Steps | Physics rate | Result |
 | :--- | :--- | :---: | :---: | :--- |
-| Bending | linear (default) | 1000 | 10 018 Hz | peak tip sag −1379 mm |
+| Bending | linear (default) | 1000 | 2 000 Hz (4 600 Hz) | peak tip sag −1379 mm |
 | Bending | `--nonlinear` (TL) | 1000 | 8 Hz | peak tip sag −280.7 mm |
-| Torsion | linear (default) | 1000 | 6 859 Hz | max tip twist 23.95° |
+| Torsion | linear (default) | 1000 | 1 900 Hz (3 800 Hz) | max tip twist 23.95° |
+
+Linear rates: default MKL threads, in brackets `MKL_NUM_THREADS=1` (2026-12-27). With SuperLU they were 11 700 and 7 800 Hz: for a system this small PARDISO is slower ([Chapter 06, §1.4](06_solvers_and_analysis_pipelines.md)).
 
 **What this shows.** The linear engine is fast enough for interaction (> 1 kHz), but on this soft beam it is not physical: −1379 mm is about seven times the 200 mm span. The nonlinear engine gives a plausible −281 mm but runs at 8 Hz, far from real time; making nonlinear (and contact) models interactive is what the reduced models of chapters 08, 09 and 12 are for.
 
@@ -257,7 +259,7 @@ Mesh: with `--edge-length 3.5` (18 993 nodes, 93 490 Tet4, about 17 min for both
 | `0602` | `0602_brain.py` | dynamic relaxation, brain | aperture +3.1 mm | converged (tol 10⁻²) |
 | `0701` | `0701_beam.py` | quasi-static viscoelastic | max displacement 50.2 → 76.1 mm at 1.0 s | 15 steps |
 | `0702` | `0702_brain.py` | quasi-static viscoelastic, brain | 13.7 → 15.1 mm at 0.15 s, tumor 8.1 mm | 3 steps |
-| `1101` | `1101_beam.py --headless` | interactive dynamic | 10 kHz linear; 8 Hz nonlinear | linear result unphysical on this beam |
+| `1101` | `1101_beam.py --headless` | interactive dynamic | 2 kHz linear (4.6 kHz with one MKL thread); 8 Hz nonlinear | linear result unphysical on this beam |
 
 ### 3.1 Problems found while writing this chapter (2026-12-02)
 
