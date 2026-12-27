@@ -72,9 +72,10 @@ Open:
 - [ ] **`Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 
-### 4.4 Docs as a course (requested 2026-12-27, structure not approved yet)
+### 4.4 Docs and course (user decision 2026-12-27: two separate things, CLAUDE.md §4)
 
-- [ ] Rewrite `docs/` as a course from continuum physics to data handling (CLAUDE.md §4). Remove or test unsupported claims on the way, e.g. `docs/05` §1.2 (facet tractions "cancel out identically": for Tet4 only the nodal forces balance) and `docs/09` §2.1 (reduced solve "in nanoseconds", r ≈ 5, while the brain models use r ≥ 100).
+- [ ] `course/`: lessons that teach FEM through the package. Lesson 00 is the sample; the user judges its style before more lessons are written. On hold until the current development loop is finished (user, 2026-12-27).
+- [ ] `docs/` stays the reference and usage guide. Remove or test unsupported claims, e.g. `docs/05` §1.2 (facet tractions "cancel out identically": for Tet4 only the nodal forces balance) and `docs/09` §2.1 (reduced solve "in nanoseconds", r ≈ 5, while the brain models use r ≥ 100).
 
 ### 4.5 Code quality backlog
 

@@ -61,15 +61,21 @@ Scripts in `examples/` are templates that users copy. Follow the six printed sta
 - Load soft tissue with gravity or pressure patches, also for training snapshots. Single-node forces give singular displacements.
 - After changing an example, run it, check convergence, and look at rendered images of the result. Past errors were visible at once although the numbers looked plausible: spikes, a brain passing through the skull. Some examples have tests: run those too.
 
-## 4. Docstrings and docs
+## 4. Docstrings, docs and course
 
-Public classes and kernels state the governing equation, symbols with shapes and units, how the computation is accelerated, and a reference with chapter or section. Describe what the code does, and mark where it differs from the textbook or has no test.
+Three kinds of text with different purposes. Do not mix them; link between them instead.
 
-`docs/` is a course, not a reference manual: the user wants to understand everything from the physics to the hardware. A chapter uses the same symbols as the docstrings, links to the implementing method, and moves through these levels as far as they apply: continuum physics → discretized physics → numerical solution → acceleration of the physics (reduction) → computer techniques (sparsity, vectorization, memory, threads) → data handling.
+- **Docstrings**: public classes and kernels state the governing equation, symbols with shapes and units, how the computation is accelerated, and a reference with chapter or section.
+- **`docs/`** is the reference and usage guide, for people and AI who need to look something up quickly: what a part does, its equations, how to call it, its options and limits, and links to the code and an example. Keep it short and easy to scan. Use the same symbols as the docstrings.
+- **`course/`** teaches the user FEM through this package, from the physics to the hardware. Read it in order. It never has to be read to use the package.
+
+In all three, describe what the code does, and mark where it differs from the textbook or has no test.
+
+Course lessons follow these levels: continuum physics → discretized physics → computed physics (solvers, time, contact) → accelerated physics (reduction) → computer techniques (sparsity, vectorization, memory, threads) → data handling.
 
 - Introduce each technique by the problem that forces it: what goes wrong without it, what causes that, the idea, then the derivation without skipped steps, and finally its cost and limits.
 - Define a symbol or term before using it. Show a small case with numbers that can be followed by hand before the general form.
-- End with an experiment on a real example, including one that makes the technique fail, and a few questions with answers.
+- Each lesson has a script beside it that uses `psierra` and prints every computed number quoted in the text. Include an experiment that makes the technique fail, and end with a few questions with answers.
 
 ## 5. Commands and memory
 

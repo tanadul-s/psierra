@@ -90,6 +90,8 @@ python examples/11_interactive/1103_brain_twin.py --headless
 
 ## Theoretical Documentation
 
+To learn FEM step by step through this package, start with the course: [Lesson 00, the whole journey](course/00_the_whole_journey.md). The chapters below are the reference.
+
 Comprehensive mathematical derivations, algorithmic notes, and 1:1 code implementation maps are available in [`docs/`](docs/):
 
 1. [**01. Continuum Mechanics & Constitutive Models**](docs/01_continuum_mechanics_and_materials.md): Kinematics, strain measures, stress tensors, Hookean and hyperelastic models, and 4th-order tangents.
