@@ -72,6 +72,10 @@ Open:
 - [ ] **`Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 
-### 4.4 Code quality backlog
+### 4.4 Docs as a course (requested 2026-12-27, structure not approved yet)
+
+- [ ] Rewrite `docs/` as a course from continuum physics to data handling (CLAUDE.md §4). Remove or test unsupported claims on the way, e.g. `docs/05` §1.2 (facet tractions "cancel out identically": for Tet4 only the nodal forces balance) and `docs/09` §2.1 (reduced solve "in nanoseconds", r ≈ 5, while the brain models use r ≥ 100).
+
+### 4.5 Code quality backlog
 
 - [ ] 110 remaining `ruff check` findings (2026-12-05): unused variables (mostly plot handles in examples), `zip()` without `strict=`, semicolon statements. Fix by hand; do not use `--unsafe-fixes` blindly.

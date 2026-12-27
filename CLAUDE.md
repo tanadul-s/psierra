@@ -63,7 +63,13 @@ Scripts in `examples/` are templates that users copy. Follow the six printed sta
 
 ## 4. Docstrings and docs
 
-Public classes and kernels state the governing equation, symbols with shapes and units, how the computation is accelerated, and a reference with chapter or section. The chapter in `docs/` uses the same symbols, gives the derivation, and links to the implementing method. Take `docs/13` as the model for a chapter. Describe what the code does, and mark where it differs from the textbook or has no test.
+Public classes and kernels state the governing equation, symbols with shapes and units, how the computation is accelerated, and a reference with chapter or section. Describe what the code does, and mark where it differs from the textbook or has no test.
+
+`docs/` is a course, not a reference manual: the user wants to understand everything from the physics to the hardware. A chapter uses the same symbols as the docstrings, links to the implementing method, and moves through these levels as far as they apply: continuum physics → discretized physics → numerical solution → acceleration of the physics (reduction) → computer techniques (sparsity, vectorization, memory, threads) → data handling.
+
+- Introduce each technique by the problem that forces it: what goes wrong without it, what causes that, the idea, then the derivation without skipped steps, and finally its cost and limits.
+- Define a symbol or term before using it. Show a small case with numbers that can be followed by hand before the general form.
+- End with an experiment on a real example, including one that makes the technique fail, and a few questions with answers.
 
 ## 5. Commands and memory
 
