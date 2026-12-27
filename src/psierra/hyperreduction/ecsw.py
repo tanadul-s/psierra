@@ -21,6 +21,7 @@ import scipy.optimize as spopt
 
 from psierra.domain.base import Domain
 from psierra.hyperreduction.elements import check_elements_are_local
+from psierra.hyperreduction.training import compute_projected_forces, compute_projected_stiffness
 from psierra.reduction.basis import PODBasis
 
 
@@ -168,6 +169,8 @@ class ECSWTrainingMatrix:
 
     The training matrix A in R^{(m * r) x N_e} and target exact virtual work vector b in R^{m * r}:
         b = sum_{e=0}^{N_e - 1} a_e = A * 1_{N_e}
+
+    Acceleration: the elements are evaluated and projected in blocks (``hyperreduction/training.py``).
     """
 
     @staticmethod
@@ -249,7 +252,7 @@ class ECSWTrainingMatrix:
         else:
             raise ValueError(f"Snapshots must be a 2D array or sequence of 1D vectors, got type {type(snapshots)}")
 
-        n_dofs, m_snapshots = snap_mat.shape
+        n_dofs = snap_mat.shape[0]
         if n_dofs != domain.n_dofs:
             raise ValueError(f"Snapshot DOF count ({n_dofs}) does not match domain DOF count ({domain.n_dofs}).")
 
@@ -258,162 +261,20 @@ class ECSWTrainingMatrix:
         if free_dofs is not None:  # as in the models: no modal part at prescribed DOFs
             Phi = np.zeros_like(basis.basis_matrix)
             Phi[free_dofs, :] = basis.basis_matrix[free_dofs, :]
-        is_coupled = hasattr(domain, "solid_domain") and hasattr(domain, "shell_domain")
-
-        if is_coupled:
-            n_solid_elems = domain.solid_domain.mesh.n_elements
-            n_shell_elems = domain.shell_domain.mesh.n_elements
-            n_elems = n_solid_elems + n_shell_elems
-            solid_nodes = domain.solid_domain.mesh.nodes
-            solid_elems = domain.solid_domain.mesh.elements
-
-            shell_elems = domain.shell_domain.mesh.elements
-            shell_coupled_dofs = domain._shell_coupled_dofs
-            shell_node_indices = domain.shell_domain.mesh.node_indices
-
-            coords_list = []
-            form_list = []
-            dpn_list = []
-            dofs_list = []
-            Phi_e_list = []
-
-            for e in range(n_solid_elems):
-                enodes = solid_elems[e]
-                coords_list.append(solid_nodes[enodes])
-                form_list.append(domain.solid_domain.element_at(e))
-                dpn_list.append(3)
-                edofs = np.concatenate([np.arange(3 * nid, 3 * nid + 3) for nid in enodes])
-                dofs_list.append(edofs)
-                Phi_e_list.append(Phi[edofs, :])
-
-            for s in range(n_shell_elems):
-                s_conn = shell_elems[s]
-                g_conn = shell_node_indices[s_conn]
-                coords_list.append(solid_nodes[g_conn])
-                form_list.append(domain.shell_domain.element_at(s))
-                dpn_list.append(6)
-                edofs = shell_coupled_dofs[s]
-                dofs_list.append(edofs)
-                Phi_e_list.append(Phi[edofs, :])
-
-            M_rows = m_snapshots * r
-            A = np.zeros((M_rows, n_elems), dtype=np.float64)
-
-            for k in range(m_snapshots):
-                u_k = snap_mat[:, k]
-                row_start = k * r
-                row_end = row_start + r
-
-                for e in range(n_elems):
-                    coords = coords_list[e]
-                    form = form_list[e]
-                    dpn = dpn_list[e]
-                    edofs = dofs_list[e]
-                    u_elem = u_k[edofs].reshape(-1, dpn)
-
-                    _, f_int_e = form.compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-                    f_int_e = f_int_e.ravel()
-
-                    c_e = Phi_e_list[e].T @ f_int_e
-                    A[row_start:row_end, e] = c_e
-
-            if normalize_snapshots:
-                ECSWTrainingMatrix._normalize_snapshot_rows(A, r)
-
-            if include_stiffness:
-                triu_idx = np.triu_indices(r)
-                n_triu = len(triu_idx[0])
-                A_stiff = np.zeros((n_triu, n_elems), dtype=np.float64)
-
-                for e in range(n_elems):
-                    coords = coords_list[e]
-                    form = form_list[e]
-                    dpn = dpn_list[e]
-                    u_zero = np.zeros((coords.shape[0], dpn), dtype=np.float64)
-                    K_0_e, _ = form.compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
-                    Phi_e = Phi_e_list[e]
-                    K_r_e = Phi_e.T @ K_0_e @ Phi_e
-                    A_stiff[:, e] = K_r_e[triu_idx]
-
-                s_force = float(np.linalg.norm(A)) / np.sqrt(max(A.shape[0], 1))
-                s_stiff = float(np.linalg.norm(A_stiff)) / np.sqrt(max(n_triu, 1))
-                if s_force > 1e-12 and s_stiff > 1e-12:
-                    weight = float(stiffness_weight) if stiffness_weight is not None else 1.0
-                    scale = (s_force / s_stiff) * weight
-                    A_stiff *= scale
-
-                A = np.vstack([A, A_stiff])
-
-            b = A.sum(axis=1)
-            return A, b
-
-        n_elems = domain.mesh.n_elements
-        nodes = domain.mesh.nodes
-        elements = domain.mesh.elements
-        form_list = [domain.element_at(e) for e in range(n_elems)]
-        dofs_per_node = form_list[0].dofs_per_node
-
-        M_rows = m_snapshots * r
-        A = np.zeros((M_rows, n_elems), dtype=np.float64)
-
-        # Precompute elemental DOFs and elemental modal sub-bases Phi_e = Phi[elem_dofs, :]
-        elem_dofs_list = []
-        Phi_e_list = []
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            # Concatenate node DOFs
-            edofs = np.concatenate(
-                [np.arange(dofs_per_node * nid, dofs_per_node * nid + dofs_per_node) for nid in elem_nodes]
-            )
-            elem_dofs_list.append(edofs)
-            Phi_e_list.append(Phi[edofs, :])  # shape: (n_elem_dofs, r)
-
-        # Evaluate elemental virtual work for each snapshot
-        for k in range(m_snapshots):
-            u_k = snap_mat[:, k]
-            u_k_nodes = u_k.reshape(-1, dofs_per_node)
-            row_start = k * r
-            row_end = row_start + r
-
-            for e in range(n_elems):
-                elem_nodes = elements[e]
-                coords = nodes[elem_nodes]
-                u_elem = u_k_nodes[elem_nodes]
-
-                # Compute elemental internal force
-                _, f_int_e = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-                f_int_e = f_int_e.ravel()
-
-                # Elemental contribution: c_e = Phi_e^T * f_int_e in R^r
-                Phi_e = Phi_e_list[e]
-                c_e = Phi_e.T @ f_int_e
-
-                A[row_start:row_end, e] = c_e
-
+        A = compute_projected_forces(domain, Phi, snap_mat)
         if normalize_snapshots:
             ECSWTrainingMatrix._normalize_snapshot_rows(A, r)
 
         # Optional linear stiffness matrix augmentation (Farhat et al. 2014, Sec 3.2)
         if include_stiffness:
-            triu_idx = np.triu_indices(r)
-            n_triu = len(triu_idx[0])
-            A_stiff = np.zeros((n_triu, n_elems), dtype=np.float64)
-            u_zero = np.zeros((elements.shape[1], dofs_per_node), dtype=np.float64)
-
-            for e in range(n_elems):
-                coords = nodes[elements[e]]
-                K_0_e, _ = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
-                Phi_e = Phi_e_list[e]
-                K_r_e = Phi_e.T @ K_0_e @ Phi_e
-                A_stiff[:, e] = K_r_e[triu_idx]
+            A_stiff = compute_projected_stiffness(domain, Phi)
 
             # Scale stiffness block to balance virtual work force block
             s_force = float(np.linalg.norm(A)) / np.sqrt(max(A.shape[0], 1))
-            s_stiff = float(np.linalg.norm(A_stiff)) / np.sqrt(max(n_triu, 1))
+            s_stiff = float(np.linalg.norm(A_stiff)) / np.sqrt(max(A_stiff.shape[0], 1))
             if s_force > 1e-12 and s_stiff > 1e-12:
                 weight = float(stiffness_weight) if stiffness_weight is not None else 1.0
-                scale = (s_force / s_stiff) * weight
-                A_stiff *= scale
+                A_stiff *= (s_force / s_stiff) * weight
 
             A = np.vstack([A, A_stiff])
 

@@ -24,6 +24,7 @@ class Material:
             ("compute_batch_stresses_and_tangents", "compute_stress_and_tangent"),
             ("compute_batch_stresses", "compute_stress_and_tangent"),
             ("compute_batch_strain_energies", "compute_strain_energy"),
+            ("compute_batch_output_stresses", "compute_stress"),
         ):
             if not is_batched_method_current(cls, batched, (single,)):
                 setattr(cls, batched, vars(Material)[batched])
@@ -141,6 +142,28 @@ class Material:
             Element indices, passed on when the material supports element indexing.
         """
         return self.compute_batch_stresses_and_tangents(deformation_gradients, elem_indices)[1]
+
+    def compute_batch_output_stresses(self, deformation_gradients: np.ndarray, elem_indices: np.ndarray) -> np.ndarray:
+        """
+        ``compute_stress`` for p deformation gradients: S (p, 3, 3) for post-processing; changes no state.
+
+        Without an own ``compute_stress`` the material has no history, and S is that of
+        ``compute_batch_stresses``. Otherwise this default loops over the points.
+
+        Parameters:
+        -----------
+        deformation_gradients : np.ndarray of shape (p, 3, 3)
+        elem_indices : np.ndarray of shape (p,)
+            Elements whose history applies.
+        """
+        if type(self).compute_stress is Material.compute_stress:
+            return self.compute_batch_stresses(deformation_gradients)
+        return np.stack(
+            [
+                self.compute_stress(F, elem_index=int(e))
+                for F, e in zip(deformation_gradients, elem_indices, strict=True)
+            ]
+        )
 
     def compute_batch_strain_energies(self, deformation_gradients: np.ndarray) -> np.ndarray:
         """``compute_strain_energy`` for p deformation gradients (p, 3, 3): energy densities (p,) [F/L^2]."""

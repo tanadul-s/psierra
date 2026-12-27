@@ -21,6 +21,7 @@ from psierra.utility.assembly import (
     create_coo_sparsity_indices,
 )
 from psierra.utility.indexing import compute_element_dofs
+from psierra.utility.tensor import VOIGT_MAP_3D
 
 # Elements evaluated together. The temporary arrays of one block stay in the CPU cache: tangents of
 # 90 586 Tet4 took 151 ms with 1024 elements per block and 240 ms with all elements at once.
@@ -531,11 +532,14 @@ class SolidDomain(Domain):
         Computes element-wise Cauchy stresses, Von Mises stress, hydrostatic pressure,
         principal stresses, and Green-Lagrange strains for the current deformed state.
 
-        Uses the history of each element and leaves it unchanged (``Material.compute_stress``),
+        Uses the history of each element and leaves it unchanged (``Material.compute_batch_output_stresses``),
         so it can be called before or after ``commit_state``. In a new time step, evaluate
         the internal force first (see ``Viscoelastic.compute_stress``). F is taken at the
         element centroid. Tet4Fbar provides ``compute_cauchy_stresses`` instead, because
         its stress depends on neighbouring elements; the reported strain is that of F.
+        Elements with det(F) <= 0 are reported as 0.
+
+        Acceleration: evaluated in blocks; only the gradients of Tet10 are computed one element at a time.
 
         Returns:
         --------
@@ -548,85 +552,52 @@ class SolidDomain(Domain):
             - 'Green-Lagrange Strain': (n_elements, 6) array in Voigt order
         """
         n_elems = self.mesh.n_elements
-        nodes = self.mesh.nodes
-        elements = self.mesh.elements
         disp = self.displacement
+        cauchy = np.zeros((n_elems, 3, 3), dtype=np.float64)
+        strain = np.zeros((n_elems, 3, 3), dtype=np.float64)  # Green-Lagrange strain E = (F^T F - I)/2
 
-        von_mises = np.zeros(n_elems, dtype=np.float64)
-        pressure = np.zeros(n_elems, dtype=np.float64)
-        max_principal = np.zeros(n_elems, dtype=np.float64)
-        min_principal = np.zeros(n_elems, dtype=np.float64)
-        cauchy_voigt = np.zeros((n_elems, 6), dtype=np.float64)
-        gl_strain_voigt = np.zeros((n_elems, 6), dtype=np.float64)
+        for element, ids in self._groups:
+            has_own_stress = hasattr(element, "compute_cauchy_stresses")
+            if has_own_stress:
+                sigma = element.compute_cauchy_stresses(self.mesh, disp, ids)
+            for start in range(0, len(ids), _BLOCK_SIZE):
+                block = ids[start : start + _BLOCK_SIZE]
+                F = self._compute_centroid_deformation_gradients(element, block)
+                J = np.linalg.det(F)
+                valid = ~(J <= 0.0)
+                F, J, elems = F[valid], J[valid], block[valid]
+                strain[elems] = 0.5 * (F.transpose(0, 2, 1) @ F - np.identity(3))
+                if has_own_stress:
+                    cauchy[elems] = sigma[start : start + _BLOCK_SIZE][valid]
+                elif len(elems):
+                    S = element.material.compute_batch_output_stresses(F, elems)
+                    cauchy[elems] = F @ S @ F.transpose(0, 2, 1) / J[:, None, None]
 
-        element_stresses = None
-        if hasattr(self._groups[0][0], "compute_cauchy_stresses"):
-            element_stresses = np.empty((n_elems, 3, 3), dtype=np.float64)
-            for element, ids in self._groups:
-                element_stresses[ids] = element.compute_cauchy_stresses(self.mesh, disp, ids)
-
-        for e in range(n_elems):
-            element = self._groups[self._group_index[e]][0]
-            elem_nodes = elements[e]
-            X_elem = nodes[elem_nodes]
-            u_elem = disp[elem_nodes]
-            x_elem = X_elem + u_elem
-
-            # 1. Deformation gradient F
-            _, H = element.compute_volume_and_gradients(X_elem)
-            F = x_elem.T @ H
-            J = float(np.linalg.det(F))
-            if J <= 0.0:
-                continue
-
-            # 2. Green-Lagrange Strain E = 0.5 * (F^T F - I)
-            C_tensor = F.T @ F
-            E_tensor = 0.5 * (C_tensor - np.identity(3, dtype=np.float64))
-            gl_strain_voigt[e] = [
-                E_tensor[0, 0],
-                E_tensor[1, 1],
-                E_tensor[2, 2],
-                2.0 * E_tensor[0, 1],
-                2.0 * E_tensor[1, 2],
-                2.0 * E_tensor[2, 0],
-            ]
-
-            # 3. 2nd Piola-Kirchhoff Stress S and Cauchy Stress sigma = (1/J) * F @ S @ F.T
-            if element_stresses is not None:
-                sigma = element_stresses[e]
-            else:
-                S = element.material.compute_stress(F, elem_index=e)
-                sigma = (1.0 / J) * (F @ S @ F.T)
-            cauchy_voigt[e] = [
-                sigma[0, 0],
-                sigma[1, 1],
-                sigma[2, 2],
-                sigma[0, 1],
-                sigma[1, 2],
-                sigma[2, 0],
-            ]
-
-            # 4. Hydrostatic Pressure p = -1/3 * tr(sigma)
-            p = -(1.0 / 3.0) * float(np.trace(sigma))
-            pressure[e] = p
-
-            # 5. Von Mises Stress = sqrt(1.5 * dev(sigma) : dev(sigma))
-            dev_s = sigma + p * np.identity(3, dtype=np.float64)
-            von_mises[e] = np.sqrt(1.5 * np.tensordot(dev_s, dev_s))
-
-            # 6. Principal Stresses (Eigenvalues of Cauchy tensor)
-            eigvals = np.linalg.eigvalsh(sigma)
-            min_principal[e] = eigvals[0]
-            max_principal[e] = eigvals[2]
+        pressure = -np.trace(cauchy, axis1=1, axis2=2) / 3.0
+        deviator = cauchy + pressure[:, None, None] * np.identity(3)
+        von_mises = np.sqrt(1.5 * np.einsum("eij,eij->e", deviator, deviator))
+        principal = np.linalg.eigvalsh(cauchy)  # ascending
+        i, j = np.array([VOIGT_MAP_3D[a] for a in range(6)]).T
+        engineering = np.array([1.0, 1.0, 1.0, 2.0, 2.0, 2.0])  # shear strains are doubled in Voigt order
 
         return {
             "Von Mises Stress": von_mises,
             "Hydrostatic Pressure": pressure,
-            "Max Principal Stress": max_principal,
-            "Min Principal Stress": min_principal,
-            "Cauchy Stress": cauchy_voigt,
-            "Green-Lagrange Strain": gl_strain_voigt,
+            "Max Principal Stress": principal[:, 2],
+            "Min Principal Stress": principal[:, 0],
+            "Cauchy Stress": cauchy[:, i, j],
+            "Green-Lagrange Strain": engineering * strain[:, i, j],
         }
+
+    def _compute_centroid_deformation_gradients(self, element: Element, ids: np.ndarray) -> np.ndarray:
+        """F = (X + u)^T H (p, 3, 3) at the centroids of the elements ``ids``."""
+        connectivity = self.mesh.elements[ids]
+        X = self.mesh.nodes[connectivity]
+        if has_batch_kernel(element, "compute_batch_reference"):
+            H = element.compute_batch_reference(X).gradients
+        else:
+            H = np.stack([element.compute_volume_and_gradients(X_e)[1] for X_e in X])
+        return (X + self.displacement[connectivity]).transpose(0, 2, 1) @ H
 
     # =========================================================================
     # Visualization & ParaView Export (Updated with include_stresses)

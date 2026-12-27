@@ -590,6 +590,32 @@ class Viscoelastic(Material):
             S = S + self._Q_trial[m, points].mean(axis=0) + term.relative_modulus * self._beta[m] * delta_S0
         return S
 
+    def compute_batch_output_stresses(self, deformation_gradients: np.ndarray, elem_indices: np.ndarray) -> np.ndarray:
+        """
+        Vectorized ``compute_stress`` for p elements: S (p, 3, 3), same equation and limitations; changes no state.
+
+        Parameters:
+        -----------
+        deformation_gradients : np.ndarray of shape (p, 3, 3)
+        elem_indices : np.ndarray of shape (p,)
+            Elements whose history applies.
+        """
+        F = np.asarray(deformation_gradients, dtype=np.float64)
+        S0 = self._base_material.compute_batch_stresses(F)
+        if self._dt is None:
+            return S0
+        ids = np.asarray(elem_indices, dtype=np.int64)
+        outside = ids[(ids < 0) | (ids >= self._n_elements)]
+        if outside.size:
+            raise ValueError(f"Element {outside[0]} has no history: it covers {self._n_elements} element(s).")
+        _, S_vol = self._compute_batch_volumetric_response(F, tangents=False)
+        S0 = S0 - S_vol
+        points = ids[:, None] * self._points_per_element + np.arange(self._points_per_element)  # (p, points)
+        delta_S0 = S0 - self._S0_trial[points].mean(axis=1)
+        g_beta = np.array([term.relative_modulus for term in self._prony_terms]) @ self._beta
+        Q = self._Q_trial[:, points].mean(axis=2).sum(axis=0)
+        return S_vol + self._g_infinity * S0 + Q + g_beta * delta_S0
+
     def _resize_history(self, n_elements: int) -> None:
         """Enlarges the history to n_elements; existing points keep their values."""
         old = (self._Q, self._S0_prev, self._Q_trial, self._S0_trial)

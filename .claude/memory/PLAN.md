@@ -6,7 +6,7 @@ Open work only. Rules are in `CLAUDE.md`, lessons in `OPINION.md`, finished work
 
 - **Loop 1** ([archive](archive/PLAN_LOOP1.md)): linear and nonlinear FEM core, POD and ECSW, inverse FEM.
 - **Loop 2** ([archive](archive/PLAN_LOOP2.md)): F-bar, viscoelasticity, output and checkpoints, dynamic relaxation, DEIM, interactive brain shift.
-- **Loop 3 so far** ([archive](archive/PLAN_LOOP3.md)): contact rewrite, meshers and surface checks, surface cleaning, one material per region, batched assembly phases 1 and 2, `Shell3` signs, viscoelastic history and solver fixes.
+- **Loop 3 so far** ([archive](archive/PLAN_LOOP3.md)): contact rewrite, meshers and surface checks, surface cleaning, one material per region, batched assembly phases 1 to 3, `Shell3` signs, viscoelastic history and solver fixes.
 
 ## 2. Phase 2 — real time, meshing, flagship
 
@@ -22,8 +22,7 @@ Open work only. Rules are in `CLAUDE.md`, lessons in `OPINION.md`, finished work
   - [ ] Mesh manifest: source, cleaning steps, tool versions, settings.
   - [ ] Booleans for several bodies (e.g. abdomen and aorta).
   - Data note: `mrbraintumor1` `brain.stl` and `brain_remeshed.stl` contain the lesion surface as a nested, outward-wound component.
-- [ ] **Batched full-order assembly** (contract [`contracts/batched_assembly.md`](contracts/batched_assembly.md), approved 2026-12-26, phases 1 and 2 done; the user starts phase 3). On the 90 586-element brain: internal force 6.5 → 0.08 s, tangent 6.8 → 0.41 s, whole `0402` solve with one load step 107.7 → 28.4 s, viscoelastic `0702` 302 → 54 s, same results. Phases (contract §6):
-  - [ ] 3. ECSW training and element stresses.
+- [ ] **Batched full-order assembly** (contract [`contracts/batched_assembly.md`](contracts/batched_assembly.md), approved 2026-12-26, phases 1 to 3 done; the user starts phase 4). On the 90 586-element brain: internal force 6.5 → 0.08 s, tangent 6.8 → 0.41 s, whole `0402` solve with one load step 107.7 → 28.4 s, viscoelastic `0702` 302 → 54 s, ECSW training 22.6 → 0.54 s for 2 snapshots, same results. Phases (contract §6):
   - [ ] 4. Docs: `docs/05`, `docs/02`, and `docs/09` §3.1 (still names `NeoHookean` as the only vectorized material).
 - [ ] **Thin corotational shells in `NonlinearStaticAnalysis`** (found 2026-12-26): on the large-deflection cantilever of `tests/test_element_shell3_equilibrium.py`, residual backtracking (no shell energy, tangent without geometric stiffness) needs about 83 iterations per small load step and fails at larger ones (reported as not converged); plain Newton needs about 9.
 - [ ] **Linear solver** (after batched assembly, needs its own contract): SuperLU will then take about 90 % of a static solve. Symmetric ordering: 4.6 instead of 6.8 s per factorization on the brain, but restricted pivoting needs tests with contact matrices (contract `batched_assembly.md` §8).
@@ -69,6 +68,8 @@ Open:
 - [ ] **Static force scale includes reactions** (`newton.py` step 5, older): a stiff prescribed body strained by 1e-3 next to loaded brain leaves an error of 4.4e-3 at `nr_tol=1e-6`, reported as converged. Tighten `nr_tol` in such models. The dynamic solvers use the free DOFs only.
 - [ ] **Barrier contact from a start with a far too small gap**: the large first residual sets the force scale, so one solve gives a contact force 2 % off at 1 mm/s² and useless at 1e-6 mm/s² (older). A second solve from the result is right.
 - [ ] **ECSW training ignores the history of viscoelastic materials** (contract non-goal): it uses the instantaneous elastic force and raises once a time step was set on the material, so train on a new domain. The online models and the reduced dynamic solver follow the history since 2026-12-25 (`tests/test_region_materials_phase3.py`: with a complete basis they reproduce the full-order run).
+- [ ] **ECSW training does not always refuse a viscoelastic material with a time step** (found 2026-12-27, older): `Tet4Linear` trains with the relaxed stiffness, and a mesh of one element trains and writes the trial history. The `ValueError` only comes from the missing element index. Option: check `material.dt` in the training.
+- [ ] **HGO with `tension_only=True` at rest** (found 2026-12-27, older): the tangent jumps at E = 0, so round-off decides which fibers are active in K_e(0) (up to 1.8 % per element). It affects the ECSW stiffness rows. Options: accept it, or define the state at E = 0 in `hgo.py`, which changes the material law.
 - [ ] **`Tet4Fbar` in ECSW and DEIM** raises `ValueError` since 2026-12-25. Supporting it needs the J of the neighbouring elements online and a cubature for the averaged pressure term.
 - [ ] **`mesh.surface` of a Tet10 mesh** has three-node triangles, so `Shell6` cannot be built from it (IndexError). A six-node skin has to be made by hand.
 

@@ -24,12 +24,18 @@ import scipy.optimize as spopt
 
 from psierra.boundary.dirichlet import DirichletConstraint, DirichletManager
 from psierra.damping.rayleigh import RayleighDamping
-from psierra.domain.solid import SolidDomain
+from psierra.domain.solid import SolidDomain, _split_into_blocks
 from psierra.hyperreduction.contact import ReducedObstacleContact
 from psierra.hyperreduction.ecsw import ReducedIntegrationDomain
 from psierra.hyperreduction.ecsw_model import HyperReducedECSWModel
 from psierra.hyperreduction.elements import check_elements_are_local
+from psierra.hyperreduction.training import (
+    compute_projected_forces,
+    compute_projected_stiffness,
+    project_element_vectors,
+)
 from psierra.reduction.basis import EnrichedPODBasis, PODBasis
+from psierra.utility.indexing import compute_element_dofs
 
 
 @dataclass
@@ -244,51 +250,19 @@ class ContactAwareECSWTrainingMatrix:
 
         r = basis.n_modes
         n_elems = domain.mesh.n_elements
-        nodes = domain.mesh.nodes
         elements = domain.mesh.elements
-        form_list = [domain.element_at(e) for e in range(n_elems)]
         dofs_per_node = domain.dofs_per_node
         Phi = basis.basis_matrix
         if free_dofs is not None:  # as in the models: no modal part at prescribed DOFs
             Phi = np.zeros_like(basis.basis_matrix)
             Phi[free_dofs, :] = basis.basis_matrix[free_dofs, :]
 
-        # 1. Precompute elemental DOFs and elemental modal sub-bases Phi_e
-        elem_dofs_list: list[np.ndarray] = []
-        Phi_e_list: list[np.ndarray] = []
-        for e in range(n_elems):
-            elem_nodes = elements[e]
-            edofs = np.concatenate(
-                [np.arange(dofs_per_node * nid, dofs_per_node * nid + dofs_per_node) for nid in elem_nodes]
-            )
-            elem_dofs_list.append(edofs)
-            Phi_e_list.append(Phi[edofs, :])
-
-        # 2. Build Volumetric Virtual Work Block A_vol
+        # 1. Volumetric Virtual Work Block A_vol
         M_vol_rows = m_snapshots * r
-        A_vol = np.zeros((M_vol_rows, n_elems), dtype=np.float64)
-
-        for k in range(m_snapshots):
-            u_k = snap_mat[:, k]
-            u_k_nodes = u_k.reshape(-1, dofs_per_node)
-            row_start = k * r
-            row_end = row_start + r
-
-            for e in range(n_elems):
-                elem_nodes = elements[e]
-                coords = nodes[elem_nodes]
-                u_elem = u_k_nodes[elem_nodes]
-
-                _, f_int_e = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_elem)
-                f_int_e = f_int_e.ravel()
-
-                Phi_e = Phi_e_list[e]
-                c_e = Phi_e.T @ f_int_e
-                A_vol[row_start:row_end, e] = c_e
-
+        A_vol = compute_projected_forces(domain, Phi, snap_mat)
         b_vol = A_vol.sum(axis=1)
 
-        # 3. Build Contact Interface Virtual Work Block A_contact
+        # 2. Contact Interface Virtual Work Block A_contact
         A_contact = np.zeros((0, n_elems), dtype=np.float64)
         b_contact = np.zeros(0, dtype=np.float64)
         contact_elem_indices: np.ndarray = np.array([], dtype=np.int64)
@@ -307,48 +281,28 @@ class ContactAwareECSWTrainingMatrix:
 
             # Resolve contact candidate nodes
             if contact_nodes is not None:
-                c_nodes_set = set(np.asarray(contact_nodes, dtype=np.int64).ravel())
+                is_contact_node = np.isin(np.arange(domain.mesh.n_nodes), np.asarray(contact_nodes, dtype=np.int64))
             else:
                 # Infer from active contact force entries
-                fc_norms = np.linalg.norm(fc_mat.reshape(-1, dofs_per_node, m_contact), axis=(1, 2))
-                c_nodes_set = set(np.flatnonzero(fc_norms > 1e-12))
+                is_contact_node = np.linalg.norm(fc_mat.reshape(-1, dofs_per_node, m_contact), axis=(1, 2)) > 1e-12
 
-            # Compute node valences (number of elements sharing each node)
-            valences = np.zeros(domain.mesh.n_nodes, dtype=np.int64)
-            for e in range(n_elems):
-                valences[elements[e]] += 1
-            valences_safe = np.maximum(valences, 1)
+            # Contact elements touch a candidate contact node
+            contact_elem_indices = np.flatnonzero(is_contact_node[elements].any(axis=1))
 
-            # Identify contact elements (elements touching candidate contact nodes)
-            c_elem_list = [e for e in range(n_elems) if any(nid in c_nodes_set for nid in elements[e])]
-            contact_elem_indices = np.array(c_elem_list, dtype=np.int64)
+            # Each element of a node takes the share 1 / valence of its contact force
+            valences = np.maximum(np.bincount(elements.ravel(), minlength=domain.mesh.n_nodes), 1)
+            share = np.repeat(is_contact_node / valences, dofs_per_node)
+            nodal_shares = share[:, None] * fc_mat  # (n_dofs, m_contact)
 
-            # Assemble A_contact: (m_contact * r, N_e)
-            M_contact_rows = m_contact * r
-            A_contact = np.zeros((M_contact_rows, n_elems), dtype=np.float64)
-
-            for j in range(m_contact):
-                fc_j = fc_mat[:, j]
-                fc_j_nodes = fc_j.reshape(-1, dofs_per_node)
-                row_start = j * r
-                row_end = row_start + r
-
-                for e in contact_elem_indices:
-                    elem_nodes = elements[e]
-                    f_c_e = np.zeros((len(elem_nodes), dofs_per_node), dtype=np.float64)
-
-                    for loc_idx, nid in enumerate(elem_nodes):
-                        if nid in c_nodes_set:
-                            f_c_e[loc_idx] = fc_j_nodes[nid] / valences_safe[nid]
-
-                    f_c_e_flat = f_c_e.ravel()
-                    Phi_e = Phi_e_list[e]
-                    c_c_e = Phi_e.T @ f_c_e_flat
-                    A_contact[row_start:row_end, e] = c_c_e
+            A_contact = np.zeros((m_contact * r, n_elems), dtype=np.float64)
+            element_dofs = compute_element_dofs(elements, dofs_per_node)
+            for block in _split_into_blocks(contact_elem_indices):
+                dofs = element_dofs[block]
+                A_contact[:, block] = project_element_vectors(Phi[dofs], nodal_shares[dofs])
 
             b_contact = A_contact.sum(axis=1)
 
-        # 4. Resolve Interface Weighting Factor alpha_c
+        # 3. Resolve Interface Weighting Factor alpha_c
         resolved_alpha_c = 1.0
         if has_contact_data and A_contact.shape[0] > 0:
             norm_vol = float(np.linalg.norm(A_vol)) / np.sqrt(max(A_vol.shape[0], 1))
@@ -369,22 +323,11 @@ class ContactAwareECSWTrainingMatrix:
             A_joint = A_vol
             b_joint = b_vol
 
-        # 5. Optional Linear Stiffness Augmentation
+        # 4. Optional Linear Stiffness Augmentation
         if include_stiffness:
-            triu_idx = np.triu_indices(r)
-            n_triu = len(triu_idx[0])
-            A_stiff = np.zeros((n_triu, n_elems), dtype=np.float64)
-            u_zero = np.zeros((elements.shape[1], dofs_per_node), dtype=np.float64)
-
-            for e in range(n_elems):
-                coords = nodes[elements[e]]
-                K_0_e, _ = form_list[e].compute_nonlinear_force_and_tangent_stiffness(coords, u_zero)
-                Phi_e = Phi_e_list[e]
-                K_r_e = Phi_e.T @ K_0_e @ Phi_e
-                A_stiff[:, e] = K_r_e[triu_idx]
-
+            A_stiff = compute_projected_stiffness(domain, Phi)
             s_force = float(np.linalg.norm(A_joint)) / np.sqrt(max(A_joint.shape[0], 1))
-            s_stiff = float(np.linalg.norm(A_stiff)) / np.sqrt(max(n_triu, 1))
+            s_stiff = float(np.linalg.norm(A_stiff)) / np.sqrt(max(A_stiff.shape[0], 1))
             if s_force > 1e-12 and s_stiff > 1e-12:
                 weight = float(stiffness_weight) if stiffness_weight is not None else 1.0
                 A_stiff *= (s_force / s_stiff) * weight

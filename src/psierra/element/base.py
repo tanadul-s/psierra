@@ -27,6 +27,7 @@ _BATCH_KERNELS: dict[str, tuple[str, ...]] = {
     "compute_batch_forces": ("compute_nonlinear_force_and_tangent_stiffness", *_NONLINEAR),
     "compute_batch_strain_energies": ("compute_strain_energy", *_NONLINEAR),
     "compute_batch_linear_stiffness_matrices": _LINEAR_STIFFNESS,
+    "compute_batch_reference": ("compute_volume_and_gradients",),
     "compute_batch_mass_matrices": ("compute_mass_matrix",),
 }
 

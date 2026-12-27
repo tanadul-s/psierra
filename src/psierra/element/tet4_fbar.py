@@ -354,7 +354,7 @@ class Tet4Fbar(Tet4TotalLagrangian):
         ids, F, J, J_bar = self._compute_kinematics(mesh, displacement, element_ids)
         assert self._V_list is not None and self._M is not None
         F_bar = np.cbrt(J_bar / J)[:, None, None] * F
-        S = np.stack([self._material.compute_stress(F_bar[k], elem_index=int(e)) for k, e in enumerate(ids)])
+        S = self._material.compute_batch_output_stresses(F_bar, ids)
         tau_bar = F_bar @ S @ F_bar.transpose(0, 2, 1)
         mean = np.trace(tau_bar, axis1=1, axis2=2) / 3.0
         p = (self._M.T @ (self._V_list * mean / J_bar)) / self._V_list

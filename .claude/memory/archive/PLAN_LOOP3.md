@@ -34,6 +34,7 @@
 
 - [x] 1. Solid: kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Done 2026-12-26 (`tests/test_batched_assembly_solid.py`, 297 tests).
 - [x] 2. Shell and viscoelastic: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Done 2026-12-26 (`tests/test_batched_assembly_shell_viscoelastic.py`, 274 tests). Shell force of the brain skin 3.7 → 0.07 s.
+- [x] 3. ECSW training (`hyperreduction/training.py`) and element stresses. Done 2026-12-27 (`tests/test_batched_assembly_training_stresses.py`, 194 tests). Training on the coupled brain with 30 snapshots: about 5 min → 6 s.
 
 ## Shell3 signs
 

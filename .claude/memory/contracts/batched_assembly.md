@@ -1,7 +1,7 @@
 # Contract: Batched Full-Order Assembly
 
-Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phases 1 and 2 done 2026-12-26; the user starts phase 3.
-Scope: `src/psierra/domain/` (`solid.py`, `shell.py`, `coupled.py`), `element/` (`base.py`, `tet4_base.py`, `tet4_linear.py`, `tet4_total_lagrangian.py`), `material/` (`base.py`, `neohookean.py`, `hookean.py`, `viscoelastic.py`), `hyperreduction/` (`ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`).
+Status: **APPROVED** by the user on 2026-12-26 (decisions D1–D4, §7). Phases 1 and 2 done 2026-12-26, phase 3 on 2026-12-27; the user starts phase 4 (docs).
+Scope: `src/psierra/domain/` (`solid.py`, `shell.py`, `coupled.py`), `element/` (`base.py`, `tet4_base.py`, `tet4_linear.py`, `tet4_total_lagrangian.py`), `material/` (`base.py`, `neohookean.py`, `hookean.py`, `viscoelastic.py`), `hyperreduction/` (`ecsw.py`, `ecsw_model.py`, `contact_ecsw.py`, `training.py`).
 
 ---
 
@@ -83,6 +83,7 @@ p elements at once; `reference` holds X, V and H = dN/dX. `ids` are global eleme
 | `Material` | `compute_batch_stresses_and_tangents(F, ids)` | (p, 6, 6), (p, 3, 3) | exists |
 | `Material` | `compute_batch_stresses(F, ids)` | (p, 3, 3) | new |
 | `Material` | `compute_batch_strain_energies(F)` | (p,) | new |
+| `Material` | `compute_batch_output_stresses(F, ids)`: batched `compute_stress` for output, writes no trial state | (p, 3, 3) | new (phase 3) |
 
 Equations, with F = (X + u)ᵀH and P = F S:
 
@@ -141,7 +142,7 @@ All existing tests must pass unmodified.
 
 1. **Solid**: new kernels for `Tet4TotalLagrangian` and `Tet4Linear`, `SolidDomain`, vectorized `NeoHookean` and `Hookean`. Tests 1–3, 5, 7–11. This gives the 3.5 times measured above. **Done 2026-12-26**; result below.
 2. **Shell and viscoelastic**: `ShellDomain`, `CoupledSolidShellDomain`, vectorized `Viscoelastic`. Tests 4, 6 and 11 (`0702`). **Done 2026-12-26**; result below.
-3. **ECSW training and stresses**: snapshot evaluation in `ecsw.py` and `contact_ecsw.py`; `compute_element_stresses`. The selected elements and weights may change in the last digits, because NNLS is sensitive to round-off; the error bound must still hold.
+3. **ECSW training and stresses**: snapshot evaluation in `ecsw.py` and `contact_ecsw.py`; `compute_element_stresses`. The selected elements and weights may change in the last digits, because NNLS is sensitive to round-off; the error bound must still hold. **Done 2026-12-27**; result below.
 4. **Docs**: `docs/05` (assembly in blocks), `docs/02` (force without B), PLAN and OPINION.
 
 Each phase ends with the full test suite.
@@ -175,6 +176,22 @@ Each phase ends with the full test suite.
 - `0702`: 160 → 54 s (302 s before phase 1), same table.
 - The shell part evaluates tangents also for a force; the local stiffness is recomputed every time (D2).
 - Tests: `tests/test_batched_assembly_shell_viscoelastic.py`.
+
+**Result of phase 3** (same brain; coupled: with the skin, 102 870 elements, basis of 1102):
+
+| Evaluation | Loop | Batched |
+|---|---|---|
+| ECSW training, coupled, r = 100, 2 snapshots | 22.6 s | 0.54 s |
+| Same, 30 snapshots | about 5 min (extrapolated) | 6.0 s |
+| ECSW training with stiffness rows, solid, r = 20, 2 snapshots | 21.7 s | 0.58 s |
+| Joint contact training, solid, r = 20, 2 snapshots | 14.6 s | 0.23 s |
+| Element stresses, Neo-Hookean / viscoelastic | 5.1 / 6.5 s | 0.53 / 0.36 s |
+
+- Largest relative difference to the loop: 5e-14 (training matrices), 9e-12 (stresses). Two training sets on the brain (tolerance 0.02) give the same elements, weights equal to 6e-13. `0903` and `0905` print the same results.
+- The three training loops are one module, `hyperreduction/training.py`. The sub-bases are gathered per block, so they are never all in memory.
+- Tet10: the gradients at the centroid are still computed one element at a time (D1).
+- Exception to target 1 of §5: the stiffness rows of HGO with `tension_only=True`. Its tangent jumps at E = 0, so round-off in F decides which fibers are active in K_e(0); the loop has the same scatter (up to 1.8 % for a change of one ulp in the coordinates). Open in PLAN §4.3.
+- Tests: `tests/test_batched_assembly_training_stresses.py`.
 
 ---
 
